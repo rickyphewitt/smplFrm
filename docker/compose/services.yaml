@@ -1,6 +1,6 @@
 services:
     cache:
-      image: redis:7.4.1-alpine
+      image: redis:7.4.12-alpine
       command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
       restart: always
       env_file:

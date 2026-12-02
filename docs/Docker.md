@@ -21,7 +21,7 @@ services:
           - cache
 
     cache:
-        image: redis:7.4.1-alpine
+        image: redis:7.4.12-alpine
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
             - REDIS_PASSWORD=change-me
@@ -71,7 +71,7 @@ services:
           - cache
 
     cache:
-        image: redis:7.4.1-alpine
+        image: redis:7.4.12-alpine
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
             - REDIS_PASSWORD=change-me
@@ -91,9 +91,12 @@ See [Environment Variables](Environment-Variables) for the full reference of all
 
 | Tag | Description |
 |-----|-------------|
-| `vX.X.X` | Official releases. Recommended for production. |
-| `latest` | Most recent code on `main`. Useful for development and testing. |
-| `<commit-hash>` | Pinned to a specific commit on `main`. |
+| `vX.Y.Z` | Releases, for example `v0.6.0`. Recommended for production. |
+| `latest` | Newest commit on `main`. Pin a release tag instead. |
+| `main` | Newest commit on `main`, for testing. |
+| `pr-<number>` | Pull requests from branches in this repo, for testing. |
+
+Releases before v0.5.0 use tags without the `v` (`0.4.0`).
 
 ## Updating
 

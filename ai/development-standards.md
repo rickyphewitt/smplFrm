@@ -60,7 +60,7 @@
 - Use .gitignore to exclude generated files and secrets
 
 ## Pull Requests
-- When creating a PR that includes AI-generated or AI-assisted code, include the label `AI Assisted` on the PR
+- When creating a PR that includes AI-generated or AI-assisted code, include the label `ai assisted` on the PR
 - Always squash commits so there is only one commit per PR
 - PR titles should be concise (under 70 characters) — use the description for details
 - Structure PR descriptions with a summary of changes, what was tested, and any blocked features
