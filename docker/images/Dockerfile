@@ -1,4 +1,4 @@
-FROM python:3.14
+FROM python:3.15
 
 # Install system packages
 RUN apt-get update && apt-get install -y --no-install-recommends \
