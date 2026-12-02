@@ -1,0 +1,92 @@
+# Contributing to smplFrm
+
+Thanks for helping. smplFrm is a small project with one maintainer, so short, focused pull requests get reviewed fastest.
+
+## Where to start
+
+- **New here?** Pick an issue labeled [`good first issue`](https://github.com/rickyphewitt/smplFrm/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [`help wanted`](https://github.com/rickyphewitt/smplFrm/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22).
+- **Found a bug?** [Open an issue](https://github.com/rickyphewitt/smplFrm/issues/new) with the smplFrm version (Settings → About), your browser and device, and the steps to reproduce it.
+- **Have a bigger idea?** Open an issue first so we can agree on the approach before you write code.
+- **Found a security problem?** Do not open a public issue. Use [private vulnerability reporting](https://github.com/rickyphewitt/smplFrm/security/advisories/new).
+
+## Development setup
+
+You need:
+
+| Tool | Version | Where it is set |
+|------|---------|-----------------|
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | 0.12.18 or newer | `pyproject.toml` (`[tool.uv] required-version`) |
+| Python | 3.14 (uv downloads it for you) | `.python-version` |
+| Node.js | 24 | `.nvmrc` |
+| Docker with Compose | any recent | runs Redis for local development |
+
+Then, from the repo root:
+
+```bash
+make packages         # create .venv from uv.lock (includes dev tools)
+make packages-js      # install JavaScript dev tools into node_modules
+make docker-services  # start Redis (docker/compose/services.yaml)
+make pre-commit       # install the pre-commit hook (Ruff, ESLint, Prettier)
+make run              # collect static files, migrate, and serve on :8321
+```
+
+Browse to `http://localhost:8321`. The sample photos in `library/` are shown by default.
+
+Background jobs (library scans, image cache) run in Celery. Start them in two more terminals when you work on tasks:
+
+```bash
+make start-celery
+make start-celery-beat
+```
+
+To run the full app as a container instead, use `make docker-run` (builds from `docker/compose/compose.yaml`).
+
+## Tests, lint and format
+
+Run these before you open a pull request. CI runs the same checks.
+
+```bash
+make test             # Python tests (pytest)
+make test-js          # JavaScript tests (Vitest)
+make lint             # Ruff lint + format check, no changes
+npm run lint          # ESLint
+npm run format:check  # Prettier check
+```
+
+- Run `make packages-js` before `make test`. Some Python tests compare vendored static assets against the npm packages and skip themselves when `node_modules` is missing.
+- `make format`, `npm run lint:fix` and `npm run format` fix what they can. The pre-commit hook also runs them on staged files.
+- JavaScript tests live in `tests/javascript/`.
+
+## How we work
+
+- **Tests first.** Write a failing test, then the fix or feature. A regression gets a test that fails before the fix.
+- **Branch per change.** Name it after the issue, for example `feature/133-plugin-architecture` or `fix/174-image-dimension-bounds`.
+- **Conventional Commits.** `type(scope): description`, imperative mood, title under 72 characters. Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`.
+- **Docs with the change.** If you change something a user sees, update the matching page in `docs/` (it syncs to the [wiki](https://github.com/rickyphewitt/smplFrm/wiki)). New environment variables go in `docs/Environment-Variables.md`.
+- **Config fields.** If you add or remove a field on the `Config` model, update every preset JSON in `src/smplfrm/smplfrm/presets/`.
+- **API changes** follow [`ai/api-standards.md`](ai/api-standards.md): JSON:API, `PUT` for updates (no `PATCH`), views call the service layer, and list endpoints are paginated.
+- **No new dependencies without asking.** Open an issue or mention it in the PR first. If you add one, run `make lock` and commit both `pyproject.toml` and `uv.lock`.
+
+The full guidelines live in [`ai/`](ai/), which is also what the project's AI tools read.
+
+## Pull requests
+
+- **One change per PR, squashed to one commit.**
+- **Title** under 70 characters. Put details in the description.
+- **Description** has three parts: what changed, how you tested it, and anything blocked or left out.
+- **Link the issue** it closes (`Closes #123`).
+- All CI checks must pass.
+
+### AI-assisted pull requests
+
+AI-generated code is welcome. It gets the same review as any other code. In addition:
+
+- **You must understand the code.** Be ready to explain what it does and which bug or feature it addresses.
+- **Write your own PR comments and replies.** Comments on a PR must come from a human, not an AI.
+- **Add the `ai assisted` label** to the PR.
+
+See the [AI section of the README](README.md#ai) for the policy and how the `ai/`, `.kiro/` and `.claude/` guidance files fit together.
+
+## License
+
+smplFrm is licensed under [Apache-2.0](LICENSE). By submitting a pull request you agree that your contribution is licensed under the same terms (section 5 of the license).

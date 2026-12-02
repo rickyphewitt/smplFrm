@@ -1,0 +1,9 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/rickyphewitt/smplFrm/security/advisories/new
+    about: Report privately, not as an issue.
+  # Uncomment once Discussions are enabled (Settings -> General -> Features).
+  # - name: Question or help
+  #   url: https://github.com/rickyphewitt/smplFrm/discussions
+  #   about: Ask in Discussions.

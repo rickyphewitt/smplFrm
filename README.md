@@ -1,5 +1,8 @@
 [![CI](https://github.com/rickyphewitt/smplFrm/actions/workflows/ci.yml/badge.svg)](https://github.com/rickyphewitt/smplFrm/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![Release](https://img.shields.io/github/v/release/rickyphewitt/smplFrm)](https://github.com/rickyphewitt/smplFrm/releases/latest)
+[![Docker Pulls](https://img.shields.io/docker/pulls/dke39vsh3gghs/smplfrm)](https://hub.docker.com/r/dke39vsh3gghs/smplfrm)
+[![License](https://img.shields.io/github/license/rickyphewitt/smplFrm)](LICENSE)
 ___
 
 <p align="center">
@@ -23,7 +26,7 @@ ___
 * Run the server
   * `make run`
 * Browse to `http://localhost:8321`
-* Add your own assets to the `assets` folder and re-run the server to display your own photos
+* Put your photos in the `library` folder (or set `SMPL_FRM_LIBRARY_DIRS`) and re-run the server
 
 ### Docker
 The recommended way to run smplFrm is with Docker Compose. The image bundles the web server, Celery worker, and Celery beat into a single container — only Redis is needed as a separate service.
@@ -47,7 +50,7 @@ services:
           - cache
 
     cache:
-        image: redis:7.4.1-alpine
+        image: redis:7.4.12-alpine
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
             - REDIS_PASSWORD=change-me
@@ -68,21 +71,18 @@ The following environment variables ship with insecure defaults and **must be ch
 
 ### Docker Hub Labels
 Repo: https://hub.docker.com/r/dke39vsh3gghs/smplfrm
-* `vX.X.X`
-  * Official releases. This is the recommended tag to use.
-* `latest`
-  * This is the most recent code on `main`. Useful for development and testing.
-* `<commit-hash>`
-  * For each commit merged into `main` an image is created with the corresponding git hash. Useful for pinning to a specific version outside the release cycle. 
-* `pr-<pr-number>`
-  * Each PR builds an image as well to aid in development and testing.
+* `vX.Y.Z` – releases, for example `v0.6.0`. Recommended.
+* `latest` – newest commit on `main`. Pin a release tag instead.
+* `main` – newest commit on `main`, for testing.
+* `pr-<number>` – pull requests from branches in this repo, for testing.
+* Releases before v0.5.0 use tags without the `v` (`0.4.0`).
 
 ### Verifying Image Provenance
-Every image pushed to Docker Hub carries a [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations) signed by the publish workflow. It binds the image digest to the commit, workflow, and run that built it, so you can confirm an image came from this repository rather than from someone holding registry credentials.
+Every image pushed to Docker Hub carries a [build provenance attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) signed by the publish workflow. It binds the image digest to the commit, workflow, and run that built it, so you can confirm an image came from this repository rather than from someone holding registry credentials.
 
 Verify a tag with the [GitHub CLI](https://cli.github.com/):
 ```bash
-gh attestation verify oci://dke39vsh3gghs/smplfrm:v1.2.3 \
+gh attestation verify oci://dke39vsh3gghs/smplfrm:v0.6.0 \
   --owner rickyphewitt \
   --signer-workflow rickyphewitt/smplFrm/.github/workflows/docker.yml
 ```
@@ -159,11 +159,6 @@ make test                 # Run the Python test suite
 * `make format` applies lint fixes and formats all Python files
 * To mostly ignore the commits that formatted the repo run `make ignore-format-commit`
 
-
-### Environment Variables
-
-See the [Environment Variables](https://github.com/rickyphewitt/smplFrm/wiki/Environment-Variables) wiki page for the full reference of all application, infrastructure, and plugin environment variables.
-
 ## AI
 PR's that include AI generated code is permitted. They undergo the same scrutiny as PR's that are unassisted by AI.
 However, there are some additional guidelines that should be used for AI commits:
@@ -191,3 +186,9 @@ This project uses a three-layer pattern for AI coding guidelines:
 **Adding a new topic:** Create `ai/<topic>.md`, then add adapter files for each tool.
 
 **Onboarding a new AI tool:** See [`ai/README.md`](ai/README.md) for step-by-step instructions.
+
+## Contributing and security
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately via [SECURITY.md](SECURITY.md).
+
+## License
+Apache-2.0. See [LICENSE](LICENSE).
