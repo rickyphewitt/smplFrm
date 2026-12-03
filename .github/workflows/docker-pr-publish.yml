@@ -1,0 +1,172 @@
+# Pushes the pull request images that docker.yml builds to the separate
+# Docker Hub repo smplfrm/smplfrm-pr as pr-<number>, for every PR to
+# this repo: same-repo branches, Dependabot and forks.
+#
+# docker.yml builds PR code on `pull_request` with no secrets. This workflow
+# runs after it, in this repo. It never checks out or runs PR code. It
+# downloads the image artifact, treats it as untrusted data, and pushes it
+# as smplfrm-pr:pr-<number> only. The PR number and the trusted/fork
+# decision come from the GitHub API, never from the artifact.
+#
+# - Same-repo PRs (this includes Dependabot) use environment `pr-images`
+#   and push at once.
+# - Fork PRs use environment `pr-images-fork`, which has a required
+#   reviewer, so the push waits for a maintainer to approve it.
+# Both environments hold DOCKERHUB_PR_USERNAME and DOCKERHUB_PR_TOKEN.
+#
+# workflow_run always uses this file from the default branch, so a PR cannot
+# change what this workflow does. It takes effect once merged to main.
+#
+# PR images carry no attestation: an attestation from this workflow would
+# name this repo's main branch as the source of code it never built.
+
+name: Publish PR Docker image
+
+on:
+  workflow_run:
+    workflows: [ Publish Docker image ]
+    types: [ completed ]
+
+permissions: {}
+
+env:
+  # The only image this workflow ever pushes to. A future move edits this line.
+  PR_IMAGE: smplfrm/smplfrm-pr
+
+concurrency:
+  group: docker-pr-publish-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  find_pr:
+    name: Find the pull request
+    # Skip runs inside forks of this repo, and anything but a green PR build.
+    if: >-
+      github.repository == 'rickyphewitt/smplFrm' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    # Runner image pinned to match ci.yml; see the comment there before bumping.
+    runs-on: ubuntu-26.04
+    permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+      trusted: ${{ steps.pr.outputs.trusted }}
+    steps:
+      - name: Look up the PR by head branch and sha
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          if [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Unexpected head sha: $HEAD_SHA"
+            exit 1
+          fi
+          # workflow_run.pull_requests is empty for fork PRs, so ask the API
+          # for the open PR into main whose head is this branch at this sha.
+          # Trusted means the PR's head branch is in this repo. Dependabot
+          # PRs are, so they count as trusted. github.actor alone is not
+          # used: a fork owner's own Dependabot can push to a fork PR branch.
+          found=$(gh api -X GET "repos/$REPO/pulls" \
+            -f state=open -f base=main -f head="$HEAD_OWNER:$HEAD_BRANCH" -F per_page=100 \
+            --jq "[.[] | select(.head.sha == \"$HEAD_SHA\")
+                  | \"\(.number) \(.head.repo.full_name == \"$REPO\")\"] | join(\",\")")
+          if [[ -z "$found" ]]; then
+            echo "::notice::No open PR has head $HEAD_SHA (closed, or a newer commit was pushed). Not publishing."
+            exit 0
+          fi
+          if [[ ! "$found" =~ ^([1-9][0-9]*)\ (true|false)$ ]]; then
+            echo "::error::Expected one PR for $HEAD_SHA, got: $found"
+            exit 1
+          fi
+          echo "number=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "trusted=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+          echo "PR #${BASH_REMATCH[1]}, head $HEAD_SHA, same repo: ${BASH_REMATCH[2]}"
+
+  publish_trusted:
+    name: Push same-repo PR image
+    needs: find_pr
+    if: needs.find_pr.outputs.number != '' && needs.find_pr.outputs.trusted == 'true'
+    runs-on: ubuntu-26.04
+    environment: pr-images
+    permissions:
+      actions: read # download the artifact from the docker.yml run
+    steps:
+      - name: Download image artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docker-image-pr-${{ needs.find_pr.outputs.number }}-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/pr-image
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Push smplfrm-pr:pr-${{ needs.find_pr.outputs.number }}
+        env:
+          HUB_USER: ${{ secrets.DOCKERHUB_PR_USERNAME }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_PR_TOKEN }}
+          NUMBER: ${{ needs.find_pr.outputs.number }}
+          DIR: ${{ runner.temp }}/pr-image
+        run: &push |
+          # Untrusted input: PR code chose what went into image.tar.
+          f="$DIR/image.tar"
+          if [[ "$(find "$DIR" -mindepth 1 | wc -l)" -ne 1 || -L "$f" || ! -f "$f" ]]; then
+            echo "::error::Artifact must hold exactly one regular file, image.tar"
+            exit 1
+          fi
+          size=$(stat -c %s "$f")
+          if (( size > 5 * 1024 * 1024 * 1024 )); then
+            echo "::error::image.tar is $size bytes; the limit is 5 GiB"
+            exit 1
+          fi
+          # Fails unless the tarball holds exactly one image.
+          skopeo inspect --format '{{.Os}}/{{.Architecture}}' "docker-archive:$f"
+
+          if [[ -z "$HUB_USER" || -z "$HUB_TOKEN" ]]; then
+            echo "::warning::DOCKERHUB_PR_USERNAME / DOCKERHUB_PR_TOKEN are not available to this run. Not publishing; the image stays a workflow artifact."
+            exit 0
+          fi
+          # The only destination this workflow ever pushes to.
+          dest="docker://docker.io/$PR_IMAGE:pr-$NUMBER"
+          auth="$RUNNER_TEMP/skopeo-auth.json"
+          trap 'rm -f "$auth"' EXIT
+          printf '%s' "$HUB_TOKEN" | skopeo login --authfile "$auth" \
+            --username "$HUB_USER" --password-stdin docker.io
+          skopeo copy --authfile "$auth" --retry-times 3 \
+            --digestfile "$RUNNER_TEMP/digest" "docker-archive:$f" "$dest"
+          {
+            echo "### PR image published"
+            echo
+            echo "\`$PR_IMAGE:pr-$NUMBER\` -> \`$(cat "$RUNNER_TEMP/digest")\`"
+            echo
+            echo "For testing only. Not attested. Deleted when the PR closes."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish_fork:
+    name: Push fork PR image (needs approval)
+    needs: find_pr
+    if: needs.find_pr.outputs.number != '' && needs.find_pr.outputs.trusted == 'false'
+    runs-on: ubuntu-26.04
+    # Required reviewer: the job waits here until a maintainer approves.
+    environment: pr-images-fork
+    permissions:
+      actions: read # download the artifact from the docker.yml run
+    steps:
+      - name: Download image artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docker-image-pr-${{ needs.find_pr.outputs.number }}-${{ github.event.workflow_run.head_sha }}
+          path: ${{ runner.temp }}/pr-image
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Push smplfrm-pr:pr-${{ needs.find_pr.outputs.number }}
+        env:
+          HUB_USER: ${{ secrets.DOCKERHUB_PR_USERNAME }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_PR_TOKEN }}
+          NUMBER: ${{ needs.find_pr.outputs.number }}
+          DIR: ${{ runner.temp }}/pr-image
+        run: *push
