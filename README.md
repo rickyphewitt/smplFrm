@@ -1,7 +1,7 @@
 [![CI](https://github.com/rickyphewitt/smplFrm/actions/workflows/ci.yml/badge.svg)](https://github.com/rickyphewitt/smplFrm/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Release](https://img.shields.io/github/v/release/rickyphewitt/smplFrm)](https://github.com/rickyphewitt/smplFrm/releases/latest)
-[![Docker Pulls](https://img.shields.io/docker/pulls/dke39vsh3gghs/smplfrm)](https://hub.docker.com/r/dke39vsh3gghs/smplfrm)
+[![Docker Pulls](https://img.shields.io/docker/pulls/smplfrm/smplfrm)](https://hub.docker.com/r/smplfrm/smplfrm)
 [![License](https://img.shields.io/github/license/rickyphewitt/smplFrm)](LICENSE)
 ___
 
@@ -32,11 +32,11 @@ ___
 The recommended way to run smplFrm is with Docker Compose. The image bundles the web server, Celery worker, and Celery beat into a single container — only Redis is needed as a separate service.
 
 ### Docker Compose
-Create a `compose.yaml` with the following (or use the one at [docker/compose/compose.yaml](docker/compose/compose.yaml)):
+Create a `compose.yaml` with the following (or use the one at [docker/compose/compose.yaml](docker/compose/compose.yaml)). Until the first release after v0.6.0 is out, use `dke39vsh3gghs/smplfrm:latest` (see [the image name note](#docker-hub-labels)).
 ```yaml
 services:
     smpl_frm:
-        image: dke39vsh3gghs/smplfrm:latest
+        image: smplfrm/smplfrm:latest
         ports:
           - "8321:8321"
         environment:
@@ -70,19 +70,24 @@ The following environment variables ship with insecure defaults and **must be ch
 | `REDIS_PASSWORD` | `change-me` | `openssl rand -base64 32` |
 
 ### Docker Hub Labels
-Repo: https://hub.docker.com/r/dke39vsh3gghs/smplfrm
+Repo: https://hub.docker.com/r/smplfrm/smplfrm
+
+> **New image name.** Images move from `dke39vsh3gghs/smplfrm` to `smplfrm/smplfrm`, starting with the first release after v0.6.0. Until that release, `v0.6.0` and older exist only as `dke39vsh3gghs/smplfrm`: use that name in the commands here. The old name keeps getting the same tags for two more releases, so current setups keep working.
+
 * `vX.Y.Z` – releases, for example `v0.6.0`. Recommended.
-* `latest` – newest commit on `main`. Pin a release tag instead.
+* `vX.Y` – minor alias, pushed from the next release on. None exists yet.
+* `latest` – newest release, from the next release on.
 * `main` – newest commit on `main`, for testing.
-* `pr-<number>` – pull requests from branches in this repo, for testing.
 * Releases before v0.5.0 use tags without the `v` (`0.4.0`).
+
+Pull request images live in a separate repo, [`smplfrm/smplfrm-pr`](https://hub.docker.com/r/smplfrm/smplfrm-pr), tagged `pr-<number>`. Every PR to this repo gets one. They are for testing only and are deleted when the PR closes. Images from fork PRs contain code from outside this project and are untrusted; they are pushed only after a maintainer approves.
 
 ### Verifying Image Provenance
 Every image pushed to Docker Hub carries a [build provenance attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) signed by the publish workflow. It binds the image digest to the commit, workflow, and run that built it, so you can confirm an image came from this repository rather than from someone holding registry credentials.
 
 Verify a tag with the [GitHub CLI](https://cli.github.com/):
 ```bash
-gh attestation verify oci://dke39vsh3gghs/smplfrm:v0.6.0 \
+gh attestation verify oci://smplfrm/smplfrm:v0.6.0 \
   --owner rickyphewitt \
   --signer-workflow rickyphewitt/smplFrm/.github/workflows/docker.yml
 ```
@@ -90,7 +95,7 @@ Add `--bundle-from-oci` to read the attestation from Docker Hub instead of the G
 
 * Verification applies to the digest a tag currently resolves to, not to the tag itself. If a tag is moved, re-run the command to check whether the new image is attested.
 * `--signer-workflow` is what makes the result meaningful. Without it you only prove that something in the organization signed the image.
-* Pull request builds (`pr-<number>` tags) are attested as well. An attestation records where an image came from, not that it was intended for release.
+* An attestation records where an image came from, not that it was intended for release. `main` images are attested too. PR images in `smplfrm-pr` are not.
 
 ### Environment variables
 For a full list of environment variables see the [Environment Variable wiki page](https://github.com/rickyphewitt/smplFrm/wiki/Environment-Variables)

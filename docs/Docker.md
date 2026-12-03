@@ -4,10 +4,12 @@ smplFrm is distributed as a single Docker image that bundles the Django web serv
 
 ## Quick Start
 
+Until the first release after v0.6.0 is out, use `dke39vsh3gghs/smplfrm:latest` (see [Docker Hub](#docker-hub)).
+
 ```yaml
 services:
     smpl_frm:
-        image: dke39vsh3gghs/smplfrm:latest
+        image: smplfrm/smplfrm:latest
         ports:
           - "8321:8321"
         environment:
@@ -56,7 +58,7 @@ On startup the entrypoint also runs database migrations and collects static file
 ```yaml
 services:
     smpl_frm:
-        image: dke39vsh3gghs/smplfrm:latest
+        image: smplfrm/smplfrm:latest
         ports:
           - "8321:8321"
         environment:
@@ -87,16 +89,20 @@ See [Environment Variables](Environment-Variables) for the full reference of all
 
 ## Docker Hub
 
-**Repo:** https://hub.docker.com/r/dke39vsh3gghs/smplfrm
+**Repo:** https://hub.docker.com/r/smplfrm/smplfrm
+
+> **New image name.** Images move from `dke39vsh3gghs/smplfrm` to `smplfrm/smplfrm`, starting with the first release after v0.6.0. Until that release, `v0.6.0` and older exist only as `dke39vsh3gghs/smplfrm`: use that name in the commands here. The old name keeps getting the same tags for two more releases, so current setups keep working.
 
 | Tag | Description |
 |-----|-------------|
 | `vX.Y.Z` | Releases, for example `v0.6.0`. Recommended for production. |
-| `latest` | Newest commit on `main`. Pin a release tag instead. |
+| `vX.Y` | Minor alias, pushed from the next release on. None exists yet. |
+| `latest` | Newest release, from the next release on. |
 | `main` | Newest commit on `main`, for testing. |
-| `pr-<number>` | Pull requests from branches in this repo, for testing. |
 
 Releases before v0.5.0 use tags without the `v` (`0.4.0`).
+
+Pull request images are in a separate repo, [`smplfrm/smplfrm-pr`](https://hub.docker.com/r/smplfrm/smplfrm-pr), tagged `pr-<number>`. Every PR to this repo gets one. They are for testing only and are deleted when the PR closes. Images from fork PRs are untrusted and are pushed only after a maintainer approves.
 
 ## Updating
 
