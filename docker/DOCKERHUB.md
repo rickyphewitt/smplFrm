@@ -11,16 +11,19 @@ See the [README](https://github.com/rickyphewitt/smplFrm#docker-compose) for the
 
 ## Tags
 
+**New name:** `smplfrm/smplfrm` from the first release after v0.6.0. `v0.6.0` and older are at [`dke39vsh3gghs/smplfrm`](https://hub.docker.com/r/dke39vsh3gghs/smplfrm), which gets the same new tags for two more releases.
+
 | Tag | What it is |
 |-----|------------|
 | `v0.6.0` | Current release. Pin a release tag. |
-| `latest` | Newest commit on `main`. Pin a release tag instead. |
+| `latest` | Newest release, from the next release on. |
 | `main` | Newest commit on `main`. For testing. |
-| `pr-<number>` | Pull request builds. For testing. |
+
+Pull request images are in [`smplfrm/smplfrm-pr`](https://hub.docker.com/r/smplfrm/smplfrm-pr) as `pr-<number>`: for testing only, untrusted for fork PRs, deleted when the PR closes.
 
 ## Verify an image
 
-    gh attestation verify oci://dke39vsh3gghs/smplfrm:v0.6.0 \
+    gh attestation verify oci://smplfrm/smplfrm:v0.6.0 \
       --owner rickyphewitt \
       --signer-workflow rickyphewitt/smplFrm/.github/workflows/docker.yml
 

@@ -1,0 +1,112 @@
+# Deletes smplfrm/smplfrm-pr:pr-<number> from Docker Hub when a PR
+# closes (merged or not).
+#
+# pull_request_target runs this file from main, with secrets. That is safe
+# here only because no step checks out, builds or runs PR code: the job
+# reads the PR number from the event and calls the Docker Hub API. Keep it
+# that way. Never add actions/checkout or anything that uses PR files.
+#
+# Optional weekly sweep (schedule / manual run): deletes pr-<number> tags
+# whose PR the GitHub API reports as closed, in case a close event was
+# missed. Delete the `schedule:` and `workflow_dispatch:` lines to turn it off.
+#
+# Uses environment `pr-images-cleanup` with DOCKERHUB_PR_USERNAME and
+# DOCKERHUB_PR_CLEANUP_TOKEN (a token with delete permission). No other job
+# uses that token.
+
+name: Delete PR Docker image
+
+on:
+  pull_request_target:
+    types: [ closed ]
+    branches: [ main ]
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  # The only image this workflow deletes tags from. A future move edits this line.
+  PR_IMAGE: smplfrm/smplfrm-pr
+
+concurrency:
+  group: docker-pr-cleanup-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: false
+
+jobs:
+  delete_pr_tags:
+    name: Delete PR image tags
+    # Skip runs inside forks of this repo.
+    if: github.repository == 'rickyphewitt/smplFrm'
+    # Runner image pinned to match ci.yml; see the comment there before bumping.
+    runs-on: ubuntu-26.04
+    environment: pr-images-cleanup
+    permissions:
+      pull-requests: read # sweep: check whether each PR is closed
+    steps:
+      - name: Delete tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HUB_USER: ${{ secrets.DOCKERHUB_PR_USERNAME }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_PR_CLEANUP_TOKEN }}
+        run: |
+          set -euo pipefail
+          hub=https://hub.docker.com/v2
+          if [[ -z "$HUB_USER" || -z "$HUB_TOKEN" ]]; then
+            echo "::warning::DOCKERHUB_PR_USERNAME / DOCKERHUB_PR_CLEANUP_TOKEN are not available to this run. Nothing deleted."
+            exit 0
+          fi
+          jwt=$(jq -n --arg id "$HUB_USER" --arg secret "$HUB_TOKEN" '{identifier: $id, secret: $secret}' \
+            | curl -fsS -X POST "$hub/auth/token" -H 'Content-Type: application/json' --data-binary @- \
+            | jq -r '.access_token // empty')
+          if [[ -z "$jwt" ]]; then
+            echo "::error::Docker Hub login failed"
+            exit 1
+          fi
+          echo "::add-mask::$jwt"
+
+          delete_tag() {
+            local code
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+              -H "Authorization: Bearer $jwt" "$hub/repositories/$PR_IMAGE/tags/$1/")
+            case "$code" in
+              2??) echo "Deleted $PR_IMAGE:$1" ;;
+              404) echo "$PR_IMAGE:$1 is already gone" ;;
+              *) echo "::error::Deleting $PR_IMAGE:$1 returned HTTP $code"; return 1 ;;
+            esac
+          }
+
+          if [[ "$EVENT" == "pull_request_target" ]]; then
+            if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Unexpected PR number: $PR_NUMBER"
+              exit 1
+            fi
+            delete_tag "pr-$PR_NUMBER"
+            exit 0
+          fi
+
+          # Sweep: list pr-<number> tags, delete those whose PR is closed.
+          url="$hub/namespaces/${PR_IMAGE%%/*}/repositories/${PR_IMAGE#*/}/tags?page_size=100"
+          tags=()
+          while [[ -n "$url" ]]; do
+            if [[ "$url" != "$hub/"* ]]; then
+              echo "::error::Unexpected next page URL: $url"
+              exit 1
+            fi
+            page=$(curl -fsS -H "Authorization: Bearer $jwt" "$url")
+            mapfile -t -O "${#tags[@]}" tags < <(jq -r '.results[].name' <<< "$page")
+            url=$(jq -r '.next // empty' <<< "$page")
+          done
+          for tag in "${tags[@]}"; do
+            [[ "$tag" =~ ^pr-([1-9][0-9]*)$ ]] || continue
+            state=$(gh api "repos/$REPO/pulls/${BASH_REMATCH[1]}" --jq .state 2>/dev/null || echo unknown)
+            if [[ "$state" == "closed" ]]; then
+              delete_tag "$tag"
+            else
+              echo "Keeping $tag (PR state: $state)"
+            fi
+          done
