@@ -22,12 +22,12 @@ jobs:
         python-version: [3.14]
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       # Pinned by SHA (v10.2.0). Keep `version` in sync with
       # docker/images/Dockerfile and lint-python.yml; it must be >= pyproject.toml
       # ([tool.uv] required-version).
       - name: Set up uv
-        uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           version: "0.12.20"
           python-version: ${{ matrix.python-version }}
@@ -40,7 +40,7 @@ jobs:
       # Keep this step and `npm ci` here even though `npm test` runs in the
       # test-javascript job. Node version comes from .nvmrc.
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
       - name: Install JavaScript dependencies
@@ -56,7 +56,7 @@ jobs:
       # report is published.
       - name: Report test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: python-test-results
           path: tests/test-reports/
@@ -66,11 +66,11 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       # Node version comes from .nvmrc, shared with the test job and
       # lint-javascript.yml.
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -84,7 +84,7 @@ jobs:
       # worth reading, and cancelled runs publish nothing.
       - name: Report JavaScript test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: javascript-test-results
           path: tests/test-reports/

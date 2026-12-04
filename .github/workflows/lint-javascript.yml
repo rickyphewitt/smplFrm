@@ -19,10 +19,10 @@ jobs:
     # Runner image pinned to match ci.yml; see the comment there before bumping.
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # Node version comes from .nvmrc, shared with ci.yml.
       - name: Set up Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
           cache: npm

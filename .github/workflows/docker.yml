@@ -45,7 +45,7 @@ jobs:
       contents: read
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           # COPY . /app puts .git in the image; keep the token out of .git/config.
           persist-credentials: false
@@ -121,7 +121,7 @@ jobs:
       id-token: write
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Validate release tag
         if: github.event_name == 'release'
