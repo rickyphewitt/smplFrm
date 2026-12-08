@@ -58,14 +58,10 @@ format: check-uv
 run: staticfiles migrations
 	cd ./src/smplfrm; $(UV_RUN) python manage.py runserver 0.0.0.0:8321
 
+# Settings (bind, workers, timeouts) come from src/smplfrm/gunicorn.conf.py,
+# shared with docker/images/entrypoint.sh.
 run-gunicorn: staticfiles migrations
-	cd ./src/smplfrm; \
-	WORKERS=$$($(UV_RUN) python -c "import os; print(max(2, min(8, 2 * os.cpu_count() + 1)))"); \
-	$(UV_RUN) gunicorn smplfrm.wsgi:application \
-		--bind 0.0.0.0:8321 \
-		--workers $$WORKERS \
-		--graceful-timeout 30 \
-		--timeout 30
+	cd ./src/smplfrm; $(UV_RUN) gunicorn smplfrm.wsgi:application
 
 staticfiles: check-uv
 	cd ./src/smplfrm; $(UV_RUN) python manage.py collectstatic --noinput
