@@ -38,13 +38,20 @@ Browse to `http://localhost:8321`.
 
 ## Architecture
 
-The container runs three processes via an entrypoint script:
+On start, the entrypoint script first:
+
+1. Writes the version file.
+2. Collects static files and runs database migrations. If either fails, the container exits.
+
+Only then does it start three processes:
 
 1. **Celery worker** — processes background tasks (image caching, library scanning)
 2. **Celery beat** — schedules periodic tasks
-3. **Django server** — serves the web UI and REST API (foreground process)
+3. **Gunicorn** — serves the web UI and REST API
 
-On startup the entrypoint also runs database migrations and collects static files.
+The entrypoint watches all three. If one of them exits, it stops the other two and the container exits with a non-zero code, so a `restart:` policy such as `unless-stopped` brings it back.
+
+`docker stop` sends `SIGTERM` to all three. Gunicorn gives in-flight requests up to 30 seconds, and the Celery worker finishes its running tasks. Docker's default stop timeout is 10 seconds; raise it with `docker stop -t 40` or `stop_grace_period: 40s` in compose if you want the full 30 seconds.
 
 ## Volume Mounts
 
