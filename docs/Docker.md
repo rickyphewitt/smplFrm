@@ -23,7 +23,7 @@ services:
           - cache
 
     cache:
-        image: redis:7.4.12-alpine
+        image: redis:8.12.0-alpine
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
             - REDIS_PASSWORD=change-me
@@ -73,7 +73,7 @@ services:
           - cache
 
     cache:
-        image: redis:7.4.12-alpine
+        image: redis:8.12.0-alpine
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
             - REDIS_PASSWORD=change-me
@@ -112,6 +112,8 @@ docker compose up -d
 ```
 
 Migrations run automatically on container startup.
+
+Redis 7.4 cannot read data saved by Redis 8 ("Can't handle RDB format version"). If you keep Redis data in a volume and need to go back to Redis 7.4, remove that volume first. It holds only the image cache, which refills on demand, and queued background tasks, which are lost.
 
 ## Troubleshooting
 
