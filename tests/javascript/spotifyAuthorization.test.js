@@ -87,7 +87,7 @@ function setupDOM() {
   );
 
   global.window = dom.window;
-  global.document = dom.window.document;
+  vi.stubGlobal('document', dom.window.document);
   global.Image = dom.window.Image;
   dom.window.SMPL_CONFIG = {
     transitionInterval: 1000,

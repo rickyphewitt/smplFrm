@@ -76,7 +76,7 @@ describe('Spotify polling resilience to 429 responses', () => {
     );
 
     global.window = dom.window;
-    global.document = dom.window.document;
+    vi.stubGlobal('document', dom.window.document);
     global.Image = dom.window.Image;
 
     dom.window.SMPL_CONFIG = {

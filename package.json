@@ -29,6 +29,6 @@
     "iconoir": "7.12.2"
   },
   "overrides": {
-    "minimatch": "11.0.5"
+    "minimatch": "11.0.11"
   }
 }

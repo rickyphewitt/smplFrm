@@ -44,7 +44,7 @@ describe('main.js', () => {
     window = dom.window;
     document = window.document;
     global.window = window;
-    global.document = document;
+    vi.stubGlobal('document', document);
     global.Image = window.Image;
 
     window.SMPL_CONFIG = {
