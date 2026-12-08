@@ -167,7 +167,7 @@ describe('idle cursor wiring in init()', () => {
     window_ = dom.window;
     document_ = window_.document;
     global.window = window_;
-    global.document = document_;
+    vi.stubGlobal('document', document_);
     global.Image = window_.Image;
     global.Headers = window_.Headers;
     window_.SMPL_CONFIG = SMPL_CONFIG;

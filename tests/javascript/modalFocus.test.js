@@ -46,7 +46,7 @@ describe('settings modal accessibility', () => {
     window = dom.window;
     document = window.document;
     global.window = window;
-    global.document = document;
+    vi.stubGlobal('document', document);
     global.Image = window.Image;
     global.Headers = window.Headers;
 
