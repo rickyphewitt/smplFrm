@@ -11,7 +11,7 @@ Environment variables seed the initial configuration on first startup. After tha
 | `SMPL_FRM_IMAGE_REFRESH_INTERVAL` | `30000` | How long to display each image (milliseconds). |
 | `SMPL_FRM_IMAGE_TRANSITION_INTERVAL` | `10000` | Transition duration between images (milliseconds). |
 | `SMPL_FRM_EXTERNAL_PORT` | `8321` | Set when the external port differs from the server port. |
-| `SMPL_FRM_HOST` | `localhost` | Hostname for the application. |
+| `SMPL_FRM_HOST` | `localhost` | The name or IP of the machine running Docker. Every screen must open that same name. See [Choosing SMPL_FRM_HOST](#choosing-smpl_frm_host). |
 | `SMPL_FRM_PROTOCOL` | `http://` | Set to `https://` for SSL. |
 | `SMPL_FRM_DISPLAY_DATE` | `True` | Show photo date overlay. |
 | `SMPL_FRM_FORCE_DATE_FROM_PATH` | `True` | Use file path (`YYYY/MM`) for photo date instead of EXIF. |
@@ -23,6 +23,20 @@ Environment variables seed the initial configuration on first startup. After tha
 | `SMPL_FRM_IMAGE_ZOOM_EFFECT` | `True` | Enable slow zoom animation on images. |
 | `SMPL_FRM_IMAGE_TRANSITION_TYPE` | `random` | Transition effect: `fade`, `slide-left`, `slide-right`, `zoom`, `none`, or `random`. |
 | `SMPL_FRM_THEME` | `classic` | Visual theme id (`classic`, or `gallery` for the beta Gallery theme), applied on first config creation only. Must match a registered theme id (see [Settings](Settings#display)); an unknown value falls back to the default theme and logs a warning rather than failing startup. |
+
+### Choosing SMPL_FRM_HOST
+
+smplFrm only answers to `localhost` and the name in `SMPL_FRM_HOST`. Set it to the name or IP of the machine running Docker, and open that same name on every screen.
+
+For example, if the machine running Docker has the IP `192.168.1.20`:
+
+```
+SMPL_FRM_HOST = 192.168.1.20
+```
+
+Then open `http://192.168.1.20:8321` on every screen. A screen that opens a different name or IP gets a 400 page that names `SMPL_FRM_HOST`, and the log shows a WARNING line with the name it used.
+
+The Spotify redirect URI also uses `SMPL_FRM_HOST` (see [Spotify](#spotify)), so update the redirect URI in your Spotify app when you change this value.
 
 ## Infrastructure
 
