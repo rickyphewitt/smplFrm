@@ -274,6 +274,19 @@ LOGGING = {
             "class": "logging.StreamHandler",
             "formatter": "default",
         },
+        "null": {
+            "class": "logging.NullHandler",
+        },
+    },
+    "loggers": {
+        # The 400 handler in smplfrm/views/errors.py logs a clearer WARNING
+        # for a rejected host, so drop Django's own ERROR line for it. A
+        # NullHandler is needed: with no handler, logging.lastResort prints it.
+        # https://docs.djangoproject.com/en/stable/topics/logging/#django-security
+        "django.security.DisallowedHost": {
+            "handlers": ["null"],
+            "propagate": False,
+        },
     },
     "root": {
         "handlers": ["console"],

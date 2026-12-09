@@ -64,6 +64,8 @@ api_v1_router.register(
 
 api_v1_plugins_router = get_plugin_router()
 
+handler400 = "smplfrm.views.errors.bad_request"
+
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/plugins/", include(api_v1_plugins_router.urls)),
