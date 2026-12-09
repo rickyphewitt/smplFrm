@@ -7,6 +7,7 @@ when env vars are unset, and non-boolean settings remain unchanged.
 """
 
 import importlib
+import logging
 import os
 from unittest.mock import patch
 
@@ -220,6 +221,23 @@ class TestPreservationNonBooleanSettings:
         with patch.dict(os.environ, {"SMPL_FRM_IMAGE_FORMATS": "JPG,, png,"}):
             settings = _reload_settings()
             assert settings.SMPL_FRM_IMAGE_FORMATS == ["jpg", "png"]
+
+    def test_image_formats_strip_a_leading_dot(self):
+        """An entry written as '.jpg' is read as 'jpg'."""
+        with patch.dict(os.environ, {"SMPL_FRM_IMAGE_FORMATS": ".jpg, .PNG"}):
+            settings = _reload_settings()
+            assert settings.SMPL_FRM_IMAGE_FORMATS == ["jpg", "png"]
+
+    @pytest.mark.parametrize("value", ["", ","])
+    def test_image_formats_empty_value_falls_back_to_default(self, value, caplog):
+        """A value with no formats uses the default and logs one warning."""
+        with patch.dict(os.environ, {"SMPL_FRM_IMAGE_FORMATS": value}):
+            with caplog.at_level(logging.WARNING, logger="smplfrm.settings"):
+                settings = _reload_settings()
+            assert settings.SMPL_FRM_IMAGE_FORMATS == ["jpg", "jpeg", "png"]
+        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert "SMPL_FRM_IMAGE_FORMATS" in warnings[0].getMessage()
 
     def test_integer_settings_are_ints(self):
         """Integer non-boolean settings are parsed as int."""

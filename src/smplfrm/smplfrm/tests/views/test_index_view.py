@@ -331,6 +331,10 @@ class TestIndexViewEmptyLibraryCard(TestCase):
         self.assertEqual(response.context["image_formats"], ".jpg, .jpeg or .png")
         self.assertIn("Use .jpg, .jpeg or .png", response.content.decode())
 
+    @override_settings(SMPL_FRM_IMAGE_FORMATS=["jpg", "png"])
+    def test_two_formats_join_with_or(self):
+        self.assertEqual(self.render().context["image_formats"], ".jpg or .png")
+
     @override_settings(SMPL_FRM_IMAGE_FORMATS=["png"])
     def test_one_format_has_no_or(self):
         self.assertEqual(self.render().context["image_formats"], ".png")

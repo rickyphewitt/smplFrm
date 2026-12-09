@@ -84,6 +84,8 @@ These actions run asynchronously in the background. A progress toast appears in 
 
 When the scan finds no photos, the frame shows **No photos found** with each folder it looks in and the file types it reads (`SMPL_FRM_IMAGE_FORMATS`, any case). The message goes away by itself once a rescan finds a photo.
 
+The folder paths are in the frame's page source on every load, even while photos show. Anyone who can open the frame can read them, not only people who see the screen.
+
 ## Filters
 
 The Filters tab chooses which photos the frame shows, using the keyword tags embedded in your photos. Tags are read from each photo's EXIF, IPTC, and XMP metadata (for example, keywords set in Lightroom, Apple Photos, digiKam, or Windows Explorer) every time the library is scanned.

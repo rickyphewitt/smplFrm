@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/4.2/ref/settings/
 """
 
+import logging
 import os
 from pathlib import Path
 
@@ -33,13 +34,25 @@ def _parse_bool_env(var_name: str, default: bool) -> bool:
     return value.lower() == "true"
 
 
+_DEFAULT_IMAGE_FORMATS = "jpg,jpeg,png"
+
+
 def _parse_image_formats(value: str) -> list[str]:
     """Parse a comma-separated list of image file extensions.
 
-    Each entry is trimmed and lower-cased so the scan can compare it with a
-    lower-cased file extension; blank entries are dropped.
+    Each entry is trimmed, lower-cased and stripped of a leading dot, so the
+    scan can compare it with a lower-cased file extension; blank entries are
+    dropped. A value with no entries falls back to the default, with a warning.
     """
-    return [entry.strip().lower() for entry in value.split(",") if entry.strip()]
+    entries = [entry.strip().lower().lstrip(".") for entry in value.split(",")]
+    formats = [entry for entry in entries if entry]
+    if formats:
+        return formats
+    logging.getLogger(__name__).warning(
+        "SMPL_FRM_IMAGE_FORMATS has no formats; using the default %s.",
+        _DEFAULT_IMAGE_FORMATS,
+    )
+    return _DEFAULT_IMAGE_FORMATS.split(",")
 
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -55,7 +68,7 @@ default_library = os.path.abspath(
 
 SMPL_FRM_LIBRARY_DIRS = os.getenv("SMPL_FRM_LIBRARY_DIRS", default_library).split(",")
 SMPL_FRM_IMAGE_FORMATS = _parse_image_formats(
-    os.getenv("SMPL_FRM_IMAGE_FORMATS", "jpg,jpeg,png")
+    os.getenv("SMPL_FRM_IMAGE_FORMATS", _DEFAULT_IMAGE_FORMATS)
 )
 SMPL_FRM_EXTERNAL_PORT = int(os.getenv("SMPL_FRM_EXTERNAL_PORT", "8321"))
 SMPL_FRM_HOST = os.getenv("SMPL_FRM_HOST", "localhost")

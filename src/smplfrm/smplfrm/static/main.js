@@ -277,11 +277,14 @@ async function updateSetupCards(meta) {
 
   const visible = meta?.pagination?.count;
   const showEmpty = visible === 0 && !meta?.library_count;
-  const showFilter = visible === 0 && meta?.library_count > 0;
+  // A failed lookup keeps the card's last text; with none yet, the card
+  // stays hidden rather than showing blank lines.
+  const filterLine = document.getElementById('setup-card-filter-line');
+  const showFilter =
+    visible === 0 &&
+    meta?.library_count > 0 &&
+    ((await fillFilterCard()) || Boolean(filterLine?.textContent));
 
-  if (showFilter) {
-    await fillFilterCard();
-  }
   emptyCard.hidden = !showEmpty;
   filterCard.hidden = !showFilter;
   middle.classList.toggle(SETUP_CARD_CLASS, showEmpty || showFilter);
@@ -291,6 +294,8 @@ async function updateSetupCards(meta) {
  * Writes the active filter's name into the filter card. Filtering can be on
  * with no active filter (its last rule was removed), so that case gets its
  * own step. On a failed lookup the card keeps its last text.
+ *
+ * @returns {Promise<boolean>} true when the text was written
  */
 async function fillFilterCard() {
   try {
@@ -304,11 +309,13 @@ async function fillFilterCard() {
     document.getElementById('setup-card-filter-step').textContent = name
       ? `Settings → Filters → edit or turn off ${name}`
       : 'Settings → Filters → turn off Filtering';
+    return true;
   } catch (error) {
     reportError(error, {
       channel: 'silent',
       fallback: 'Active filter lookup failed.',
     });
+    return false;
   }
 }
 

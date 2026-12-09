@@ -140,6 +140,35 @@ describe('Setup cards', () => {
     );
   });
 
+  it('leaves the filter card hidden when the first filter lookup fails', async () => {
+    global.fetch
+      .mockResolvedValueOnce(imagesPage([], 4))
+      .mockRejectedValue(new Error('Network error'));
+
+    expect(await getNextImage()).toBeNull();
+
+    expect(filterCard.hidden).toBe(true);
+    expect(emptyCard.hidden).toBe(true);
+    expect(middle.classList.contains('has-setup-card')).toBe(false);
+  });
+
+  it('keeps the last filter text when a later lookup fails', async () => {
+    global.fetch
+      .mockResolvedValueOnce(imagesPage([], 4))
+      .mockResolvedValueOnce(activeFilters(['Beach']));
+    await getNextImage();
+
+    global.fetch
+      .mockResolvedValueOnce(imagesPage([], 4))
+      .mockRejectedValue(new Error('Network error'));
+    await getNextImage();
+
+    expect(filterCard.hidden).toBe(false);
+    expect(document.getElementById('setup-card-filter-line').textContent).toBe(
+      'Active filter: Beach',
+    );
+  });
+
   it('hides the cards once photos appear, with no page reload', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([], 0))
