@@ -44,7 +44,8 @@ supervise_wait() {
     local timeout=${SMPL_FRM_STOP_TIMEOUT:-8}
     local -A running=()
 
-    if [[ ! $timeout =~ ^[0-9]+$ ]]; then
+    # At least 1: a 0 would SIGKILL every child without a graceful stop.
+    if [[ ! $timeout =~ ^[1-9][0-9]*$ ]]; then
         _supervise_log "invalid SMPL_FRM_STOP_TIMEOUT '$timeout', using 8"
         timeout=8
     fi

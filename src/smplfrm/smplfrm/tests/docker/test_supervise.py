@@ -226,7 +226,9 @@ def test_sigterm_with_a_stubborn_child_still_exits_zero(tmp_path):
     assert "sending SIGKILL" in stdout
 
 
-def test_invalid_stop_timeout_falls_back_to_the_default(tmp_path):
+@pytest.mark.parametrize("value", ["soon", "0", "00", "-5", "2.5"])
+def test_invalid_stop_timeout_falls_back_to_the_default(tmp_path, value):
+    # 0 would SIGKILL every child at once and skip graceful shutdown.
     script = _script(
         tmp_path,
         """\
@@ -235,7 +237,7 @@ def test_invalid_stop_timeout_falls_back_to_the_default(tmp_path):
         """,
     )
 
-    result = _run(script, env=_env("soon"))
+    result = _run(script, env=_env(value))
 
     assert result.returncode == 2, result.stderr
-    assert "invalid SMPL_FRM_STOP_TIMEOUT 'soon', using 8" in result.stdout
+    assert f"invalid SMPL_FRM_STOP_TIMEOUT '{value}', using 8" in result.stdout

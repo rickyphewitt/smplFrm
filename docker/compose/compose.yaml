@@ -5,16 +5,14 @@ services:
             dockerfile: ./docker/images/Dockerfile
         restart: unless-stopped
         # Gunicorn allows 30 s for in-flight requests. The entrypoint sends
-        # SIGKILL after SMPL_FRM_STOP_TIMEOUT; Docker's grace period must be
-        # longer so the entrypoint exits on its own.
+        # SIGKILL after SMPL_FRM_STOP_TIMEOUT (set in config.env); Docker's
+        # grace period must be longer so the entrypoint exits on its own.
         stop_grace_period: 40s
         ports:
          - "8321:8321"
         env_file:
           - config.env
           - redis.env
-        environment:
-            - SMPL_FRM_STOP_TIMEOUT=35
         volumes:
             - ../../library:/app/library
             - db:/app/src/smplfrm/db
