@@ -82,6 +82,8 @@ These actions run asynchronously in the background. A progress toast appears in 
 | Clear Cache | Clears all cached processed images. Images will be re-processed on next display. |
 | Rescan Library | Re-scans the configured library directories for new, removed, or restored images. |
 
+When the scan finds no photos, the frame shows **No photos found** with each folder it looks in and the file types it reads (`SMPL_FRM_IMAGE_FORMATS`, any case). The message goes away by itself once a rescan finds a photo.
+
 ## Filters
 
 The Filters tab chooses which photos the frame shows, using the keyword tags embedded in your photos. Tags are read from each photo's EXIF, IPTC, and XMP metadata (for example, keywords set in Lightroom, Apple Photos, digiKam, or Windows Explorer) every time the library is scanned.
@@ -124,6 +126,7 @@ Pick a tag and click **Save**. The Photos column shows how many photos carry eac
 - Tag matching ignores case and spacing: `Family`, `FAMILY`, and ` family ` are the same tag.
 - Filters only change which photos are shown. The library scan still reads every photo, so new tags appear without changing any filter.
 - After any filter change, closing settings reloads the frame so the new selection takes effect.
+- If the library has photos but the active filter matches none of them, the frame shows **No photos match this filter** with the filter's name. Edit or turn off the filter, or add photos with its tags and rescan.
 
 ## Presets
 

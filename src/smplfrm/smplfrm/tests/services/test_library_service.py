@@ -414,3 +414,43 @@ class TestLibraryScanIgnoresFiltering(TestCase):
         self.assertEqual(off, (3, 2, 2))
         self.assertEqual(on_without_filter, off)
         self.assertEqual(on_with_filter, off)
+
+
+class TestLibraryScanFormats(TestCase):
+    """The scan matches file extensions case-insensitively."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+
+    def write(self, name, image_format="JPEG"):
+        write_tagged_image(os.path.join(self._tmp.name, name), image_format)
+
+    def scanned_names(self, formats):
+        with override_settings(
+            SMPL_FRM_LIBRARY_DIRS=[self._tmp.name], SMPL_FRM_IMAGE_FORMATS=formats
+        ):
+            LibraryService().scan()
+        return set(
+            ImageService().list(deleted=False).values_list("file_name", flat=True)
+        )
+
+    def test_default_formats_find_upper_case_and_jpeg_extensions(self):
+        self.write("a.jpg")
+        self.write("b.JPG")
+        self.write("c.jpeg")
+
+        self.assertEqual(
+            self.scanned_names(["jpg", "jpeg", "png"]), {"a.jpg", "b.JPG", "c.jpeg"}
+        )
+
+    def test_mixed_case_formats_from_the_environment_match(self):
+        from smplfrm.settings import _parse_image_formats
+
+        self.write("x.jpg")
+        self.write("y.PNG", image_format="PNG")
+        self.write("z.gif", image_format="GIF")
+
+        self.assertEqual(
+            self.scanned_names(_parse_image_formats(" JPG, Png ")), {"x.jpg", "y.PNG"}
+        )

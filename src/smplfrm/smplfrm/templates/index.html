@@ -29,6 +29,25 @@
 </div>
 <div id="middle-section" class="text-box">
     <img src="{% static 'assets/smplfrm-logo-1200x400.png' %}" alt="smplFrm" class="splash-logo">
+    <div class="setup-card" id="setup-card-empty" role="status" hidden>
+        <h2 class="setup-card-title">No photos found</h2>
+        {% for library_dir in library_dirs %}
+        <p class="setup-card-line">smplFrm looks in <code class="setup-card-path">{{ library_dir }}</code></p>
+        {% endfor %}
+        <ol class="setup-card-steps">
+            <li>Put photos in that folder</li>
+            <li>Use {{ image_formats }}</li>
+            <li>Settings → Library → Rescan</li>
+        </ol>
+    </div>
+    <div class="setup-card" id="setup-card-filter" role="status" hidden>
+        <h2 class="setup-card-title">No photos match this filter</h2>
+        <p class="setup-card-line" id="setup-card-filter-line"></p>
+        <ol class="setup-card-steps">
+            <li id="setup-card-filter-step"></li>
+            <li>Or add photos with its tags, then Settings → Library → Rescan</li>
+        </ol>
+    </div>
 </div>
  <div id="bottom-bar" class="text-box">
     <div class="info-group" id="photo-date-group">

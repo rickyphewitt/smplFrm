@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 import smplfrm.themes as themes
 from smplfrm.models import Config
@@ -294,4 +294,61 @@ class TestIndexViewThemePreloadFonts(TestCase):
         response = self.client.get("/")
         self.assertEqual(
             response.context["theme_preload_fonts"], GalleryTheme().preload_fonts
+        )
+
+
+class TestIndexViewEmptyLibraryCard(TestCase):
+    """The page carries the empty-library card, filled in server-side."""
+
+    def setUp(self):
+        Config.objects.all().delete()
+        Config.objects.create(name="smplFrm Default", is_active=True)
+
+    def render(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        return response
+
+    @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/library", "/app/assets"])
+    def test_lists_each_library_path(self):
+        response = self.render()
+        self.assertEqual(
+            response.context["library_dirs"], ["/app/library", "/app/assets"]
+        )
+        content = response.content.decode()
+        self.assertIn(
+            'smplFrm looks in <code class="setup-card-path">/app/library</code>',
+            content,
+        )
+        self.assertIn(
+            'smplFrm looks in <code class="setup-card-path">/app/assets</code>',
+            content,
+        )
+
+    @override_settings(SMPL_FRM_IMAGE_FORMATS=["jpg", "jpeg", "png"])
+    def test_lists_the_supported_formats(self):
+        response = self.render()
+        self.assertEqual(response.context["image_formats"], ".jpg, .jpeg or .png")
+        self.assertIn("Use .jpg, .jpeg or .png", response.content.decode())
+
+    @override_settings(SMPL_FRM_IMAGE_FORMATS=["png"])
+    def test_one_format_has_no_or(self):
+        self.assertEqual(self.render().context["image_formats"], ".png")
+
+    @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/<b>photos</b>"])
+    def test_library_path_is_escaped(self):
+        content = self.render().content.decode()
+        self.assertIn("/app/&lt;b&gt;photos&lt;/b&gt;", content)
+        self.assertNotIn("/app/<b>photos</b>", content)
+
+    def test_cards_start_hidden_with_their_steps(self):
+        content = self.render().content.decode()
+        self.assertRegex(content, r'<div[^>]*id="setup-card-empty"[^>]*\bhidden\b')
+        self.assertRegex(content, r'<div[^>]*id="setup-card-filter"[^>]*\bhidden\b')
+        self.assertIn("No photos found", content)
+        self.assertIn("Put photos in that folder", content)
+        self.assertIn("Settings → Library → Rescan", content)
+        self.assertIn("No photos match this filter", content)
+        self.assertIn(
+            "Or add photos with its tags, then Settings → Library → Rescan", content
         )

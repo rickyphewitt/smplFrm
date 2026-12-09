@@ -136,7 +136,7 @@ Redis 7.4 cannot read data saved by Redis 8 ("Can't handle RDB format version").
 |-------|----------|
 | Container exits immediately | Check logs: `docker compose logs smpl_frm` |
 | Redis connection refused | Ensure `REDIS_HOST` matches the Redis service name and `depends_on` is set. |
-| Photos not showing | Verify the volume mount path and `SMPL_FRM_LIBRARY_DIRS` match. Check supported formats with `SMPL_FRM_IMAGE_FORMATS`. |
+| Photos not showing | The frame shows "No photos found" with the folder it looks in. Verify the volume mount path and `SMPL_FRM_LIBRARY_DIRS` match, check that your files use a format in `SMPL_FRM_IMAGE_FORMATS` (default `jpg,jpeg,png`, any case), then run Settings → Library → Rescan. If it says "No photos match this filter", edit or turn off that filter under Settings → Filters. |
 | Port already in use | Stop any local dev server or change the host port mapping. |
 
 ## Building from Source

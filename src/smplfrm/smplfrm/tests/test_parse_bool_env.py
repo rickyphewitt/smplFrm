@@ -201,11 +201,23 @@ class TestPreservationNonBooleanSettings:
             assert isinstance(settings.SMPL_FRM_LIBRARY_DIRS, list)
 
     def test_image_formats_default(self):
-        """SMPL_FRM_IMAGE_FORMATS defaults to ['jpg', 'png']."""
+        """SMPL_FRM_IMAGE_FORMATS defaults to ['jpg', 'jpeg', 'png']."""
         env_clean = {
             k: v for k, v in os.environ.items() if not k.startswith("SMPL_FRM_")
         }
         with patch.dict(os.environ, env_clean, clear=True):
+            settings = _reload_settings()
+            assert settings.SMPL_FRM_IMAGE_FORMATS == ["jpg", "jpeg", "png"]
+
+    def test_image_formats_are_trimmed_and_lower_cased(self):
+        """Each SMPL_FRM_IMAGE_FORMATS entry is trimmed and lower-cased."""
+        with patch.dict(os.environ, {"SMPL_FRM_IMAGE_FORMATS": " JPG, Png "}):
+            settings = _reload_settings()
+            assert settings.SMPL_FRM_IMAGE_FORMATS == ["jpg", "png"]
+
+    def test_image_formats_drop_blank_entries(self):
+        """Blank entries, such as one left by a trailing comma, are dropped."""
+        with patch.dict(os.environ, {"SMPL_FRM_IMAGE_FORMATS": "JPG,, png,"}):
             settings = _reload_settings()
             assert settings.SMPL_FRM_IMAGE_FORMATS == ["jpg", "png"]
 

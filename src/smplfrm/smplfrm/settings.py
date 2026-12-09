@@ -33,6 +33,15 @@ def _parse_bool_env(var_name: str, default: bool) -> bool:
     return value.lower() == "true"
 
 
+def _parse_image_formats(value: str) -> list[str]:
+    """Parse a comma-separated list of image file extensions.
+
+    Each entry is trimmed and lower-cased so the scan can compare it with a
+    lower-cased file extension; blank entries are dropped.
+    """
+    return [entry.strip().lower() for entry in value.split(",") if entry.strip()]
+
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -45,7 +54,9 @@ default_library = os.path.abspath(
 )
 
 SMPL_FRM_LIBRARY_DIRS = os.getenv("SMPL_FRM_LIBRARY_DIRS", default_library).split(",")
-SMPL_FRM_IMAGE_FORMATS = os.getenv("SMPL_FRM_IMAGE_FORMATS", "jpg,png").split(",")
+SMPL_FRM_IMAGE_FORMATS = _parse_image_formats(
+    os.getenv("SMPL_FRM_IMAGE_FORMATS", "jpg,jpeg,png")
+)
 SMPL_FRM_EXTERNAL_PORT = int(os.getenv("SMPL_FRM_EXTERNAL_PORT", "8321"))
 SMPL_FRM_HOST = os.getenv("SMPL_FRM_HOST", "localhost")
 SMPL_FRM_PROTOCOL = os.getenv("SMPL_FRM_PROTOCOL", "http://")

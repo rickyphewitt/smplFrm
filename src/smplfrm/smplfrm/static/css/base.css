@@ -131,6 +131,56 @@ img {
     height: auto;
 }
 
+/* Setup cards. main.js shows one in place of the large splash logo when
+ * there is no photo to show (an empty library, or an active filter that
+ * matches nothing) and adds .has-setup-card to #middle-section, which
+ * stacks a smaller logo above the card. Layout only: each theme colours the
+ * card. No `display` is set on .setup-card, so its `hidden` attribute keeps
+ * working. The widths are fluid, so the card holds under 768px. */
+#middle-section.has-setup-card {
+    flex-direction: column;
+    gap: 24px;
+}
+
+/* margin: 0 overrides the global `img { margin: auto }`, whose auto margins
+ * would split the free height and push the card to the bottom edge. */
+#middle-section.has-setup-card .splash-logo {
+    max-width: min(240px, 50%);
+    margin: 0;
+}
+
+.setup-card {
+    box-sizing: border-box;
+    width: min(560px, 90vw);
+    padding: 24px 28px;
+    text-align: left;
+}
+
+.setup-card-title {
+    margin: 0 0 12px;
+    font-size: 1.5rem;
+    font-weight: 500;
+}
+
+.setup-card-line {
+    margin: 0 0 8px;
+    font-size: 1rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.setup-card-steps {
+    margin: 16px 0 0;
+    padding-left: 1.5em;
+    font-size: 1rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.setup-card-path {
+    font-size: 0.95em;
+}
+
 
 #bottom-bar {
     position: fixed;

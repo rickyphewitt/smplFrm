@@ -3,6 +3,11 @@ from rest_framework.test import APIClient
 
 from smplfrm.models import Image
 from smplfrm.services import ImageService, LibraryService
+from smplfrm.tests.library_filter_fixtures import (
+    activate_filter,
+    make_image,
+    set_filtering,
+)
 
 
 class TestImageAPI(TestCase):
@@ -60,6 +65,45 @@ class TestImageAPI(TestCase):
         self.assertEqual(body["data"]["type"], "images")
         self.assertEqual(body["data"]["id"], self.image.external_id)
         self.assertIn("attributes", body["data"])
+
+
+class TestImageListLibraryCount(TestCase):
+    """The image list reports how many live images the library holds.
+
+    The frame compares it with the filtered count to tell an empty library
+    from an active filter that matches nothing.
+    """
+
+    def setUp(self):
+        self.client = APIClient()
+
+    def library_count(self):
+        response = self.client.get("/api/v1/images")
+        self.assertEqual(response.status_code, 200)
+        return response.json()["meta"]["library_count"]
+
+    def test_empty_library_counts_zero(self):
+        self.assertEqual(self.library_count(), 0)
+
+    def test_counts_live_images_and_skips_deleted_ones(self):
+        make_image("a.jpg")
+        make_image("b.jpg")
+        make_image("gone.jpg", deleted=True)
+
+        self.assertEqual(self.library_count(), 2)
+
+    def test_counts_images_the_active_filter_hides(self):
+        make_image("a.jpg", tags=["beach"])
+        make_image("b.jpg")
+        set_filtering(True)
+        activate_filter("frame")
+
+        response = self.client.get("/api/v1/images")
+        body = response.json()
+
+        self.assertEqual(body["data"], [])
+        self.assertEqual(body["meta"]["pagination"]["count"], 0)
+        self.assertEqual(body["meta"]["library_count"], 2)
 
 
 class TestImageDimensionBoundsExploration(TestCase):

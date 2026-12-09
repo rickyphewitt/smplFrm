@@ -84,6 +84,7 @@ Theme-neutral signals `main.js` provides for every theme; a theme may use or ign
 - `--progress` on `#progress-bar`: a 0 to 1 number, updated on a 100-step interval per photo
 - `body.photo-changed`: replayed (removed, reflowed, re-added) each time a new photo is shown, after its photo date is in place, so `body.photo-changed #bottom-bar { animation: ... }` restarts on every photo
 - Corner toasts (`.task-toast`, `.rate-limit-toast`, `.app-toast`) are placed and stacked by `base.css`; JavaScript only toggles their visibility, so a theme styles them with ordinary selectors
+- Setup cards: `#setup-card-empty` (empty library) and `#setup-card-filter` (active filter matches nothing) sit in `#middle-section` with the `hidden` attribute. `main.js` only toggles `hidden` and adds `.has-setup-card` to `#middle-section`, where `base.css` stacks a smaller `.splash-logo` above the card. A theme colours `.setup-card`, `.setup-card-title`, `.setup-card-line`, `.setup-card-steps` and `.setup-card-path`, and must not set `display` on `.setup-card`
 - `body.cursor-idle`: set after 30 seconds without pointer movement or a press (never while the settings modal is open) and removed on the next one; `base.css` turns it into `cursor: none` on every element, so a theme needs no rule of its own
 
 ### Theme fonts
