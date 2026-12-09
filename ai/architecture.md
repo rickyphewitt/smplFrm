@@ -32,6 +32,7 @@ src/smplfrm/smplfrm/
     themes/        # Theme registry tests
     views/
     tasks/
+    docker/        # Contract tests for docker/images scripts
 ```
 
 ## Plugin System

@@ -37,6 +37,8 @@ Create a `compose.yaml` with the following (or use the one at [docker/compose/co
 services:
     smpl_frm:
         image: smplfrm/smplfrm:latest
+        restart: unless-stopped
+        stop_grace_period: 40s
         ports:
           - "8321:8321"
         environment:
@@ -44,6 +46,7 @@ services:
             - REDIS_HOST=cache
             - REDIS_PASSWORD=change-me
             - PYTHONUNBUFFERED=1
+            - SMPL_FRM_STOP_TIMEOUT=35
         volumes:
             - /path/to/your/photos:/app/library
         depends_on:

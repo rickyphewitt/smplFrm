@@ -1,14 +1,16 @@
 """Tests for docker/images/supervise.sh, the container's process supervisor.
 
-Regression for #317: the entrypoint started Celery worker and beat with `&`
-and nothing watched them, so beat could die while the container kept running.
-`docker stop` also never reached Gunicorn or Celery, so it always hit the
-timeout and ended with SIGKILL (exit 137).
+The entrypoint used to start Celery worker and beat with `&` and nothing
+watched them, so beat could die while the container kept running. `docker stop`
+also never reached Gunicorn or Celery, so it always hit the timeout and ended
+with SIGKILL (exit 137). A child that ignores SIGTERM, such as a Celery worker
+waiting for a long task, must not keep the supervisor from exiting.
 
 Each test runs a small bash script that sources supervise.sh and starts fake
 children. A fake child records the signal it received in a marker file.
 """
 
+import os
 import shutil
 import signal
 import subprocess
@@ -48,14 +50,27 @@ def _script(tmp_path, body):
     return script
 
 
-def _run(script, timeout=10):
+def _run(script, timeout=10, env=None):
     return subprocess.run(
-        ["bash", str(script)], capture_output=True, text=True, timeout=timeout
+        ["bash", str(script)],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=env,
     )
+
+
+def _env(stop_timeout):
+    return {**os.environ, "SMPL_FRM_STOP_TIMEOUT": str(stop_timeout)}
 
 
 def _service(tmp_path, name):
     return f"bash {tmp_path / 'service.sh'} {tmp_path / name}"
+
+
+# A child that ignores SIGTERM. Its own child (sleep) keeps the output pipe
+# open, so the test only finishes if SIGKILL reaches the whole process group.
+STUBBORN = "bash -c 'trap \"\" TERM; sleep 60'"
 
 
 def test_child_failure_stops_the_others_and_returns_its_status(tmp_path):
@@ -150,3 +165,77 @@ def test_sigterm_reaches_every_child_and_exits_zero(tmp_path):
     assert "svc-b exited with status 0" in stdout
     assert (tmp_path / "a").read_text().strip() == "term"
     assert (tmp_path / "b").read_text().strip() == "term"
+
+
+def test_child_ignoring_sigterm_is_killed_after_the_deadline(tmp_path):
+    script = _script(
+        tmp_path,
+        f"""\
+        supervise_start svc-a {_service(tmp_path, "a")}
+        supervise_start stubborn {STUBBORN}
+        supervise_start crasher bash -c 'sleep 0.5; exit 3'
+        supervise_wait
+        """,
+    )
+
+    started = time.monotonic()
+    result = _run(script, env=_env(1))
+    elapsed = time.monotonic() - started
+
+    # The first failure's status, not the SIGKILL status (137).
+    assert result.returncode == 3, result.stderr
+    # 0.5 s until the crash, 1 s deadline, plus margin for a slow runner.
+    assert elapsed < 4
+    assert "stubborn still running after 1s, sending SIGKILL" in result.stdout
+    assert "stubborn exited with status 137" in result.stdout
+    assert (tmp_path / "a").read_text().strip() == "term"
+
+
+def test_sigterm_with_a_stubborn_child_still_exits_zero(tmp_path):
+    ready = tmp_path / "ready"
+    script = _script(
+        tmp_path,
+        f"""\
+        supervise_start stubborn {STUBBORN}
+        touch {ready}
+        supervise_wait
+        """,
+    )
+    proc = subprocess.Popen(
+        ["bash", str(script)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=_env(1),
+    )
+    try:
+        deadline = time.monotonic() + 5
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.3)
+
+        started = time.monotonic()
+        proc.send_signal(signal.SIGTERM)
+        stdout, stderr = proc.communicate(timeout=10)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+    assert proc.returncode == 0, stderr
+    assert time.monotonic() - started < 4
+    assert "sending SIGKILL" in stdout
+
+
+def test_invalid_stop_timeout_falls_back_to_the_default(tmp_path):
+    script = _script(
+        tmp_path,
+        """\
+        supervise_start quitter bash -c 'exit 2'
+        supervise_wait
+        """,
+    )
+
+    result = _run(script, env=_env("soon"))
+
+    assert result.returncode == 2, result.stderr
+    assert "invalid SMPL_FRM_STOP_TIMEOUT 'soon', using 8" in result.stdout
