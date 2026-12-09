@@ -14,7 +14,7 @@ chown -R smplfrm:smplfrm /app/src/smplfrm/db
 gosu smplfrm ./scripts/generate_version.sh
 
 # Collect static files and migrate before any process starts: beat and the
-# worker_ready startup tasks read the database (#317). A failure exits here.
+# worker_ready startup tasks read the database. A failure exits here.
 gosu smplfrm make staticfiles migrations
 
 # Start each process directly, not through make: make does not pass SIGTERM

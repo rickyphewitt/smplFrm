@@ -1,8 +1,8 @@
 """Contract tests for docker/images/entrypoint.sh and gunicorn.conf.py.
 
-Regression for #317: Celery worker and beat started before `migrate`, so on an
-empty or upgraded database beat crashed with `no such table` and the startup
-scan failed. Migrations must finish before any supervised process starts.
+Celery worker and beat used to start before `migrate`, so on an empty or
+upgraded database beat crashed with `no such table` and the startup scan
+failed. Migrations must finish before any supervised process starts.
 """
 
 import runpy
@@ -53,3 +53,12 @@ def test_gunicorn_config_keeps_the_previous_flags():
     assert conf["graceful_timeout"] == 30
     assert conf["timeout"] == 30
     assert 2 <= conf["workers"] <= 8
+
+
+def test_gunicorn_config_survives_unknown_cpu_count(monkeypatch):
+    # os.cpu_count() returns None when the count cannot be determined.
+    monkeypatch.setattr("os.cpu_count", lambda: None)
+
+    conf = runpy.run_path(str(GUNICORN_CONF))
+
+    assert conf["workers"] == 3

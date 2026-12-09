@@ -5,7 +5,8 @@ updates:
     schedule:
       interval: "daily"
     groups:
-      python-packages:
+      # Short group names keep Dependabot PR titles under 70 characters.
+      python:
         patterns:
           - "*"
   - package-ecosystem: "github-actions"
@@ -21,7 +22,7 @@ updates:
     schedule:
       interval: "weekly"
     groups:
-      npm-packages:
+      npm:
         patterns:
           - "*"
   - package-ecosystem: "docker"

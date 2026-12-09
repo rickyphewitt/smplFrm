@@ -10,6 +10,8 @@ Until the first release after v0.6.0 is out, use `dke39vsh3gghs/smplfrm:latest` 
 services:
     smpl_frm:
         image: smplfrm/smplfrm:latest
+        restart: unless-stopped
+        stop_grace_period: 40s
         ports:
           - "8321:8321"
         environment:
@@ -17,6 +19,7 @@ services:
             - REDIS_HOST=cache
             - REDIS_PASSWORD=change-me
             - PYTHONUNBUFFERED=1
+            - SMPL_FRM_STOP_TIMEOUT=35
         volumes:
             - /path/to/your/photos:/app/library
         depends_on:
@@ -49,9 +52,11 @@ Only then does it start three processes:
 2. **Celery beat** — schedules periodic tasks
 3. **Gunicorn** — serves the web UI and REST API
 
-The entrypoint watches all three. If one of them exits, it stops the other two and the container exits with a non-zero code, so a `restart:` policy such as `unless-stopped` brings it back.
+The entrypoint watches all three. If one of them exits, it stops the other two and the container exits with a non-zero code. The examples here set `restart: unless-stopped` on the smplFrm service, so Docker starts it again. Without a `restart:` policy the container stays stopped.
 
-`docker stop` sends `SIGTERM` to all three. Gunicorn gives in-flight requests up to 30 seconds, and the Celery worker finishes its running tasks. Docker's default stop timeout is 10 seconds; raise it with `docker stop -t 40` or `stop_grace_period: 40s` in compose if you want the full 30 seconds.
+`docker stop` sends `SIGTERM` to all three. Gunicorn gives in-flight requests up to 30 seconds, and the Celery worker finishes its running tasks.
+
+Stopping is bounded: after `SIGTERM`, the entrypoint waits up to `SMPL_FRM_STOP_TIMEOUT` seconds (default `8`) for all three, then sends `SIGKILL` to any still running. This applies both to `docker stop` and to the case where one process exits. The default stays under Docker's 10 second stop timeout, so a long library scan cannot keep a failed container from exiting and restarting. The examples here raise both so Gunicorn gets its full 30 seconds: `SMPL_FRM_STOP_TIMEOUT=35` with `stop_grace_period: 40s`. Keep `stop_grace_period` a few seconds above `SMPL_FRM_STOP_TIMEOUT`. With compose, nothing else is needed: `stop_grace_period` also sets the container's stop timeout, so a plain `docker stop` waits 40 seconds too. The shipped [docker/compose](https://github.com/rickyphewitt/smplFrm/tree/main/docker/compose) setup sets `SMPL_FRM_STOP_TIMEOUT` in `config.env`. With plain `docker run`, set both: `-e SMPL_FRM_STOP_TIMEOUT=35 --stop-timeout 40`.
 
 ## Volume Mounts
 
@@ -66,6 +71,8 @@ The entrypoint watches all three. If one of them exits, it stops the other two a
 services:
     smpl_frm:
         image: smplfrm/smplfrm:latest
+        restart: unless-stopped
+        stop_grace_period: 40s
         ports:
           - "8321:8321"
         environment:
@@ -73,6 +80,7 @@ services:
             - REDIS_HOST=cache
             - REDIS_PASSWORD=change-me
             - PYTHONUNBUFFERED=1
+            - SMPL_FRM_STOP_TIMEOUT=35
         volumes:
             - /path/to/your/photos:/app/library
             - smplfrm-db:/app/src/smplfrm/db
