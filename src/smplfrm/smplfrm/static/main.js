@@ -258,6 +258,9 @@ async function refillQueue() {
 /** Class on #middle-section while a setup card shows; shrinks the logo. */
 const SETUP_CARD_CLASS = 'has-setup-card';
 
+/** The frame bars' fade-in (base.css), reused for the setup cards. */
+const FADE_IN_CLASS = 'bar-fade-in';
+
 /**
  * Shows a setup card in place of the splash logo when there is no photo to
  * show, and hides it once there is one. With 0 visible images the filtering
@@ -285,9 +288,32 @@ async function updateSetupCards(meta) {
     filtering === true &&
     ((await fillFilterCard()) || Boolean(filterLine?.textContent));
 
+  const logo = middle.querySelector('.splash-logo');
+  const hadCard = middle.classList.contains(SETUP_CARD_CLASS);
+  const hasCard = showEmpty || showFilter;
+  fadeInOnShow(emptyCard, !emptyCard.hidden, showEmpty);
+  fadeInOnShow(filterCard, !filterCard.hidden, showFilter);
+  // The logo stays on screen; it fades in only as the small card logo.
+  if (logo) fadeInOnShow(logo, hadCard, hasCard);
+
   emptyCard.hidden = !showEmpty;
   filterCard.hidden = !showFilter;
-  middle.classList.toggle(SETUP_CARD_CLASS, showEmpty || showFilter);
+  middle.classList.toggle(SETUP_CARD_CLASS, hasCard);
+}
+
+/**
+ * Gives an element the frame bars' fade-in as it appears. The class is
+ * dropped on hide, so the next show starts the animation again, and kept
+ * while the element stays shown, so a refill does not replay it. The theme
+ * turns the animation off for reduced motion.
+ *
+ * @param {Element} el - the element being shown or hidden
+ * @param {boolean} wasShown - whether it was shown before this update
+ * @param {boolean} shown - whether it is shown after this update
+ */
+function fadeInOnShow(el, wasShown, shown) {
+  if (!shown) el.classList.remove(FADE_IN_CLASS);
+  else if (!wasShown) el.classList.add(FADE_IN_CLASS);
 }
 
 /**

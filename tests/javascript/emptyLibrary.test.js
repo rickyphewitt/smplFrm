@@ -261,6 +261,97 @@ describe('Setup cards', () => {
     ).toHaveLength(1);
   });
 
+  describe('fade-in', () => {
+    const FADE = 'bar-fade-in';
+    let logo;
+
+    beforeEach(() => {
+      logo = middle.querySelector('.splash-logo');
+    });
+
+    function showEmpty() {
+      global.fetch
+        .mockResolvedValueOnce(imagesPage([]))
+        .mockResolvedValueOnce(filterSettings(false));
+      return getNextImage();
+    }
+
+    function showFilter() {
+      global.fetch
+        .mockResolvedValueOnce(imagesPage([]))
+        .mockResolvedValueOnce(filterSettings(true))
+        .mockResolvedValueOnce(activeFilters(['Beach']));
+      return getNextImage();
+    }
+
+    function showPhoto() {
+      global.fetch
+        .mockResolvedValueOnce(imagesPage(['img-1']))
+        .mockResolvedValueOnce({ status: 201, ok: true });
+      return getNextImage();
+    }
+
+    it('fades a card and the small logo in when the card appears', async () => {
+      expect(emptyCard.classList.contains(FADE)).toBe(false);
+      expect(logo.classList.contains(FADE)).toBe(false);
+
+      await showEmpty();
+
+      expect(emptyCard.classList.contains(FADE)).toBe(true);
+      expect(logo.classList.contains(FADE)).toBe(true);
+      expect(filterCard.classList.contains(FADE)).toBe(false);
+    });
+
+    it('does not replay the fade on a refill while the card stays shown', async () => {
+      await showEmpty();
+      const cardAdd = vi.spyOn(emptyCard.classList, 'add');
+      const cardRemove = vi.spyOn(emptyCard.classList, 'remove');
+      const logoAdd = vi.spyOn(logo.classList, 'add');
+      const logoRemove = vi.spyOn(logo.classList, 'remove');
+
+      await showEmpty();
+
+      expect(emptyCard.hidden).toBe(false);
+      expect(emptyCard.classList.contains(FADE)).toBe(true);
+      expect(cardAdd).not.toHaveBeenCalledWith(FADE);
+      expect(cardRemove).not.toHaveBeenCalledWith(FADE);
+      expect(logoAdd).not.toHaveBeenCalledWith(FADE);
+      expect(logoRemove).not.toHaveBeenCalledWith(FADE);
+    });
+
+    it('drops the fade on hide and adds it again when the card returns', async () => {
+      await showEmpty();
+      await showPhoto();
+
+      expect(emptyCard.hidden).toBe(true);
+      expect(emptyCard.classList.contains(FADE)).toBe(false);
+      expect(logo.classList.contains(FADE)).toBe(false);
+
+      await showEmpty();
+
+      expect(emptyCard.classList.contains(FADE)).toBe(true);
+      expect(logo.classList.contains(FADE)).toBe(true);
+    });
+
+    it('fades the new card in on a switch between the cards', async () => {
+      await showEmpty();
+      const logoAdd = vi.spyOn(logo.classList, 'add');
+
+      await showFilter();
+
+      expect(filterCard.hidden).toBe(false);
+      expect(filterCard.classList.contains(FADE)).toBe(true);
+      expect(emptyCard.classList.contains(FADE)).toBe(false);
+      // The small logo stays on screen, so it does not fade again.
+      expect(logoAdd).not.toHaveBeenCalledWith(FADE);
+
+      await showEmpty();
+
+      expect(emptyCard.classList.contains(FADE)).toBe(true);
+      expect(filterCard.classList.contains(FADE)).toBe(false);
+    });
+  });
+
   it('keeps the cards as they are when the request fails', async () => {
     global.fetch.mockRejectedValueOnce(new Error('Network error'));
 
