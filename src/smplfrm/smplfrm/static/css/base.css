@@ -136,10 +136,17 @@ img {
  * matches nothing) and adds .has-setup-card to #middle-section, which
  * stacks a smaller logo above the card. Layout only: each theme colours the
  * card. No `display` is set on .setup-card, so its `hidden` attribute keeps
- * working. The widths are fluid, so the card holds under 768px. */
+ * working. The widths are fluid, so the card holds under 768px.
+ * The padding keeps the card clear of the fixed top bar (about 70px) and
+ * bottom bar (about 110px in either theme). `safe center` and overflow-y
+ * let a card taller than the space scroll instead of sliding under a bar. */
 #middle-section.has-setup-card {
     flex-direction: column;
+    justify-content: safe center;
     gap: 24px;
+    box-sizing: border-box;
+    padding: 80px 0 120px;
+    overflow-y: auto;
 }
 
 /* margin: 0 overrides the global `img { margin: auto }`, whose auto margins
@@ -147,6 +154,13 @@ img {
 #middle-section.has-setup-card .splash-logo {
     max-width: min(240px, 50%);
     margin: 0;
+}
+
+/* On a short screen the card needs the logo's height. */
+@media (max-height: 600px) {
+    #middle-section.has-setup-card .splash-logo {
+        display: none;
+    }
 }
 
 .setup-card {

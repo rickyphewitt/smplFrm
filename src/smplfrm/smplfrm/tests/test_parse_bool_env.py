@@ -201,6 +201,35 @@ class TestPreservationNonBooleanSettings:
             settings = _reload_settings()
             assert isinstance(settings.SMPL_FRM_LIBRARY_DIRS, list)
 
+    def test_library_dirs_drop_a_trailing_comma(self):
+        """A trailing comma leaves no blank library path."""
+        with patch.dict(os.environ, {"SMPL_FRM_LIBRARY_DIRS": "/app/library,"}):
+            settings = _reload_settings()
+            assert settings.SMPL_FRM_LIBRARY_DIRS == ["/app/library"]
+
+    def test_library_dirs_are_trimmed(self):
+        """Spaces around a comma are removed from each library path."""
+        with patch.dict(
+            os.environ, {"SMPL_FRM_LIBRARY_DIRS": " /app/library , /app/assets "}
+        ):
+            settings = _reload_settings()
+            assert settings.SMPL_FRM_LIBRARY_DIRS == ["/app/library", "/app/assets"]
+
+    @pytest.mark.parametrize("value", ["", ",", " , "])
+    def test_library_dirs_empty_value_falls_back_to_default(self, value, caplog):
+        """A value with no paths uses the default library and logs one warning."""
+        with patch.dict(os.environ, {"SMPL_FRM_LIBRARY_DIRS": value}):
+            with caplog.at_level(logging.WARNING, logger="smplfrm.settings"):
+                settings = _reload_settings()
+            assert settings.SMPL_FRM_LIBRARY_DIRS == [settings.default_library]
+        warnings = [
+            r
+            for r in caplog.records
+            if r.levelno == logging.WARNING
+            and "SMPL_FRM_LIBRARY_DIRS" in r.getMessage()
+        ]
+        assert len(warnings) == 1
+
     def test_image_formats_default(self):
         """SMPL_FRM_IMAGE_FORMATS defaults to ['jpg', 'jpeg', 'png']."""
         env_clean = {

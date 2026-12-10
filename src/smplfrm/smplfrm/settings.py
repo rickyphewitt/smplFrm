@@ -55,6 +55,22 @@ def _parse_image_formats(value: str) -> list[str]:
     return _DEFAULT_IMAGE_FORMATS.split(",")
 
 
+def _parse_library_dirs(value: str, default: str) -> list[str]:
+    """Parse a comma-separated list of library paths.
+
+    Each entry is trimmed and blank entries are dropped, so the scan and the
+    empty-library card use the same clean list. A value with no paths falls
+    back to *default*, with a warning.
+    """
+    dirs = [entry.strip() for entry in value.split(",") if entry.strip()]
+    if dirs:
+        return dirs
+    logging.getLogger(__name__).warning(
+        "SMPL_FRM_LIBRARY_DIRS has no paths; using the default %s.", default
+    )
+    return [default]
+
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -66,7 +82,9 @@ default_library = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "../../../", "library")
 )
 
-SMPL_FRM_LIBRARY_DIRS = os.getenv("SMPL_FRM_LIBRARY_DIRS", default_library).split(",")
+SMPL_FRM_LIBRARY_DIRS = _parse_library_dirs(
+    os.getenv("SMPL_FRM_LIBRARY_DIRS", default_library), default_library
+)
 SMPL_FRM_IMAGE_FORMATS = _parse_image_formats(
     os.getenv("SMPL_FRM_IMAGE_FORMATS", _DEFAULT_IMAGE_FORMATS)
 )

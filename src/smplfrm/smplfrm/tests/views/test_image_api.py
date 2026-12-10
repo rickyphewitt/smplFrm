@@ -1,4 +1,7 @@
-from django.test import TestCase
+import os
+import tempfile
+
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from smplfrm.models import Image
@@ -8,6 +11,7 @@ from smplfrm.tests.library_filter_fixtures import (
     make_image,
     set_filtering,
 )
+from smplfrm.tests.tag_image_fixtures import write_tagged_image
 
 
 class TestImageAPI(TestCase):
@@ -113,6 +117,30 @@ class TestImageListMeta(TestCase):
         self.assertEqual(
             body["meta"], {"pagination": {"page": 1, "pages": 1, "count": 0}}
         )
+
+
+class TestImageListAfterScan(TestCase):
+    """Photos found by a scan are listed by the image list endpoint."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_upper_case_and_jpeg_extensions_are_listed(self):
+        for name in ("a.jpg", "b.JPG", "c.jpeg"):
+            write_tagged_image(os.path.join(self._tmp.name, name))
+        with override_settings(
+            SMPL_FRM_LIBRARY_DIRS=[self._tmp.name],
+            SMPL_FRM_IMAGE_FORMATS=["jpg", "jpeg", "png"],
+        ):
+            LibraryService().scan()
+
+        response = self.client.get("/api/v1/images")
+
+        self.assertEqual(response.status_code, 200)
+        listed = {image["attributes"]["file_name"] for image in response.json()["data"]}
+        self.assertEqual(listed, {"a.jpg", "b.JPG", "c.jpeg"})
 
 
 class TestImageDimensionBoundsExploration(TestCase):
