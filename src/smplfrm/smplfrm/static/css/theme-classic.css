@@ -364,6 +364,7 @@ input:checked + .slider {
  * simply stop rotating. */
 @media (prefers-reduced-motion: reduce) {
     .logo-icon,
+    .splash-logo,
     .tab-btn,
     .btn,
     .slider,
@@ -383,6 +384,10 @@ input:checked + .slider {
     }
 
     .bar-fade-in,
+    .setup-card-in,
+    .setup-card-swap-in,
+    .setup-card-out,
+    .setup-card-leave,
     .spotify-expired,
     .spinner::after,
     .spinner-inline {

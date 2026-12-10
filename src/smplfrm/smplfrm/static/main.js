@@ -255,11 +255,31 @@ async function refillQueue() {
   }
 }
 
-/** Class on #middle-section while a setup card shows; shrinks the logo. */
+/** Class on #middle-section while a setup card shows; glides the logo up. */
 const SETUP_CARD_CLASS = 'has-setup-card';
 
-/** The frame bars' fade-in (base.css), reused for the setup cards. */
-const FADE_IN_CLASS = 'bar-fade-in';
+/**
+ * Card motion classes. base.css holds their animations and timings; main.js
+ * only adds and removes them.
+ */
+const CARD_IN_CLASS = 'setup-card-in'; // first card, while the logo glides
+const CARD_SWAP_IN_CLASS = 'setup-card-swap-in'; // the next card of a switch
+const CARD_OUT_CLASS = 'setup-card-out'; // the old card of a switch
+const CARD_LEAVE_CLASS = 'setup-card-leave'; // the card, as photos arrive
+const CARD_MOTION_CLASSES = [
+  CARD_IN_CLASS,
+  CARD_SWAP_IN_CLASS,
+  CARD_OUT_CLASS,
+  CARD_LEAVE_CLASS,
+];
+
+/** Margin past the CSS length before the fallback timer stops waiting. */
+const ANIMATION_END_MARGIN_MS = 100;
+
+/** The card the latest update wants, shown when a running fade-out ends. */
+let wantedCard = null;
+/** True while a card fades out, so two cards never show at once. */
+let cardFadingOut = false;
 
 /**
  * Shows a setup card in place of the splash logo when there is no photo to
@@ -288,32 +308,114 @@ async function updateSetupCards(meta) {
     filtering === true &&
     ((await fillFilterCard()) || Boolean(filterLine?.textContent));
 
-  const logo = middle.querySelector('.splash-logo');
-  const hadCard = middle.classList.contains(SETUP_CARD_CLASS);
-  const hasCard = showEmpty || showFilter;
-  fadeInOnShow(emptyCard, !emptyCard.hidden, showEmpty);
-  fadeInOnShow(filterCard, !filterCard.hidden, showFilter);
-  // The logo stays on screen; it fades in only as the small card logo.
-  if (logo) fadeInOnShow(logo, hadCard, hasCard);
-
-  emptyCard.hidden = !showEmpty;
-  filterCard.hidden = !showFilter;
-  middle.classList.toggle(SETUP_CARD_CLASS, hasCard);
+  let target = null;
+  if (showEmpty) target = emptyCard;
+  else if (showFilter) target = filterCard;
+  showSetupCard(middle, [emptyCard, filterCard], target);
 }
 
 /**
- * Gives an element the frame bars' fade-in as it appears. The class is
- * dropped on hide, so the next show starts the animation again, and kept
- * while the element stays shown, so a refill does not replay it. The theme
- * turns the animation off for reduced motion.
+ * Moves the frame to one card, or to none. .has-setup-card glides the logo.
+ * A shown card fades out and is hidden before the next one fades in, so two
+ * cards never show at once. Under reduced motion the cards swap in place.
  *
- * @param {Element} el - the element being shown or hidden
- * @param {boolean} wasShown - whether it was shown before this update
- * @param {boolean} shown - whether it is shown after this update
+ * @param {Element} middle - #middle-section
+ * @param {Element[]} cards - every setup card
+ * @param {Element|null} target - the card to show, or null for none
  */
-function fadeInOnShow(el, wasShown, shown) {
-  if (!shown) el.classList.remove(FADE_IN_CLASS);
-  else if (!wasShown) el.classList.add(FADE_IN_CLASS);
+function showSetupCard(middle, cards, target) {
+  wantedCard = target;
+  const hadCard = middle.classList.contains(SETUP_CARD_CLASS);
+  middle.classList.toggle(SETUP_CARD_CLASS, Boolean(target));
+  // The running fade-out shows the wanted card when it ends.
+  if (cardFadingOut) return;
+
+  const shown = cards.find((card) => !card.hidden) || null;
+  if (shown === target) return;
+
+  if (prefersReducedMotion()) {
+    cards.forEach((card) => {
+      card.classList.remove(...CARD_MOTION_CLASSES);
+      card.hidden = card !== target;
+    });
+    return;
+  }
+
+  if (!shown) {
+    revealCard(target, hadCard ? CARD_SWAP_IN_CLASS : CARD_IN_CLASS);
+    return;
+  }
+
+  const outClass = target ? CARD_OUT_CLASS : CARD_LEAVE_CLASS;
+  shown.classList.remove(...CARD_MOTION_CLASSES);
+  shown.classList.add(outClass);
+  cardFadingOut = true;
+  afterAnimation(shown, () => {
+    shown.hidden = true;
+    shown.classList.remove(outClass);
+    cardFadingOut = false;
+    if (wantedCard) revealCard(wantedCard, CARD_SWAP_IN_CLASS);
+  });
+}
+
+/**
+ * @param {Element} card - the card to show
+ * @param {string} inClass - its fade-in class
+ */
+function revealCard(card, inClass) {
+  card.classList.remove(...CARD_MOTION_CLASSES);
+  card.classList.add(inClass);
+  card.hidden = false;
+}
+
+/** @returns {boolean} whether the user asked for reduced motion */
+function prefersReducedMotion() {
+  return Boolean(
+    window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
+  );
+}
+
+/**
+ * Runs `done` once the element's own animation ends. A timer of the
+ * animation's computed length, plus a margin, covers an animationend that
+ * never fires; with no animation at all, `done` runs at once.
+ *
+ * @param {Element} el - the animated element
+ * @param {Function} done - called once
+ */
+function afterAnimation(el, done) {
+  const style = window.getComputedStyle(el);
+  const length = toMs(style.animationDuration) + toMs(style.animationDelay);
+  if (length <= 0) {
+    done();
+    return;
+  }
+  let timer;
+  const onEnd = (event) => {
+    if (event.target === el) finish();
+  };
+  const finish = () => {
+    clearTimeout(timer);
+    el.removeEventListener('animationend', onEnd);
+    done();
+  };
+  timer = setTimeout(finish, length + ANIMATION_END_MARGIN_MS);
+  el.addEventListener('animationend', onEnd);
+}
+
+/**
+ * @param {string} [time] - a CSS time list such as "0.4s" or "200ms, 1s"
+ * @returns {number} its longest entry in milliseconds, 0 when unreadable
+ */
+function toMs(time) {
+  const values = String(time || '')
+    .split(',')
+    .map((part) => {
+      const value = parseFloat(part);
+      if (Number.isNaN(value)) return 0;
+      return part.trim().endsWith('ms') ? value : value * 1000;
+    });
+  return Math.max(0, ...values);
 }
 
 /**

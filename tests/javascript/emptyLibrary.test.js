@@ -3,7 +3,7 @@
  * The filtering switch picks the card: off shows the empty-library card, on
  * shows the filter card, which also covers an empty folder.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 function jsonApiResponse(body) {
   return {
@@ -261,12 +261,30 @@ describe('Setup cards', () => {
     ).toHaveLength(1);
   });
 
-  describe('fade-in', () => {
-    const FADE = 'bar-fade-in';
-    let logo;
+  describe('motion', () => {
+    const IN = 'setup-card-in';
+    const SWAP_IN = 'setup-card-swap-in';
+    const OUT = 'setup-card-out';
+    const LEAVE = 'setup-card-leave';
+    // bar-fade-in is the bars' own fade; the cards no longer use it.
+    const MOTION = [IN, SWAP_IN, OUT, LEAVE, 'bar-fade-in'];
 
     beforeEach(() => {
-      logo = middle.querySelector('.splash-logo');
+      // Stand-in for the base.css timings, so the fallback timer has a length.
+      const style = document.createElement('style');
+      style.textContent = `
+        .setup-card-in { animation: barFadeIn 0.8s ease-out 0.2s both; }
+        .setup-card-swap-in { animation: barFadeIn 0.8s ease-out both; }
+        .setup-card-out { animation: cardFadeOut 0.4s ease-in both; }
+        .setup-card-leave { animation: cardFadeOut 0.6s ease-in both; }
+      `;
+      document.head.appendChild(style);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      delete window.matchMedia;
+      document.head.innerHTML = '';
     });
 
     function showEmpty() {
@@ -291,67 +309,158 @@ describe('Setup cards', () => {
       return getNextImage();
     }
 
-    it('fades a card and the small logo in when the card appears', async () => {
-      expect(emptyCard.classList.contains(FADE)).toBe(false);
-      expect(logo.classList.contains(FADE)).toBe(false);
+    function endAnimation(el) {
+      el.dispatchEvent(new Event('animationend', { bubbles: true }));
+    }
 
+    function shownCards() {
+      return [emptyCard, filterCard].filter((card) => !card.hidden);
+    }
+
+    function motionClasses(el) {
+      return MOTION.filter((name) => el.classList.contains(name));
+    }
+
+    it('glides the logo and fades the card in when the first card appears', async () => {
       await showEmpty();
 
-      expect(emptyCard.classList.contains(FADE)).toBe(true);
-      expect(logo.classList.contains(FADE)).toBe(true);
-      expect(filterCard.classList.contains(FADE)).toBe(false);
+      expect(middle.classList.contains('has-setup-card')).toBe(true);
+      expect(emptyCard.hidden).toBe(false);
+      expect(motionClasses(emptyCard)).toEqual([IN]);
+      expect(filterCard.hidden).toBe(true);
+      expect(motionClasses(filterCard)).toEqual([]);
     });
 
-    it('does not replay the fade on a refill while the card stays shown', async () => {
+    it('keeps the card as it is on a refill while it stays shown', async () => {
       await showEmpty();
-      const cardAdd = vi.spyOn(emptyCard.classList, 'add');
-      const cardRemove = vi.spyOn(emptyCard.classList, 'remove');
-      const logoAdd = vi.spyOn(logo.classList, 'add');
-      const logoRemove = vi.spyOn(logo.classList, 'remove');
+      const add = vi.spyOn(emptyCard.classList, 'add');
+      const remove = vi.spyOn(emptyCard.classList, 'remove');
 
       await showEmpty();
 
       expect(emptyCard.hidden).toBe(false);
-      expect(emptyCard.classList.contains(FADE)).toBe(true);
-      expect(cardAdd).not.toHaveBeenCalledWith(FADE);
-      expect(cardRemove).not.toHaveBeenCalledWith(FADE);
-      expect(logoAdd).not.toHaveBeenCalledWith(FADE);
-      expect(logoRemove).not.toHaveBeenCalledWith(FADE);
+      expect(add).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
     });
 
-    it('drops the fade on hide and adds it again when the card returns', async () => {
+    it('fades the old card out before the new card fades in', async () => {
       await showEmpty();
-      await showPhoto();
-
-      expect(emptyCard.hidden).toBe(true);
-      expect(emptyCard.classList.contains(FADE)).toBe(false);
-      expect(logo.classList.contains(FADE)).toBe(false);
-
-      await showEmpty();
-
-      expect(emptyCard.classList.contains(FADE)).toBe(true);
-      expect(logo.classList.contains(FADE)).toBe(true);
-    });
-
-    it('fades the new card in on a switch between the cards', async () => {
-      await showEmpty();
-      const logoAdd = vi.spyOn(logo.classList, 'add');
+      endAnimation(emptyCard);
 
       await showFilter();
 
+      // The old card is still fading out; the new one waits, hidden.
+      expect(middle.classList.contains('has-setup-card')).toBe(true);
+      expect(emptyCard.hidden).toBe(false);
+      expect(motionClasses(emptyCard)).toEqual([OUT]);
+      expect(filterCard.hidden).toBe(true);
+      expect(shownCards()).toEqual([emptyCard]);
+
+      endAnimation(emptyCard);
+
+      expect(emptyCard.hidden).toBe(true);
+      expect(motionClasses(emptyCard)).toEqual([]);
       expect(filterCard.hidden).toBe(false);
-      expect(filterCard.classList.contains(FADE)).toBe(true);
-      expect(emptyCard.classList.contains(FADE)).toBe(false);
-      // The small logo stays on screen, so it does not fade again.
-      expect(logoAdd).not.toHaveBeenCalledWith(FADE);
+      expect(motionClasses(filterCard)).toEqual([SWAP_IN]);
+      expect(shownCards()).toEqual([filterCard]);
+    });
+
+    it('switches back from the filter card to the empty card the same way', async () => {
+      await showFilter();
+      endAnimation(filterCard);
 
       await showEmpty();
+      expect(shownCards()).toEqual([filterCard]);
+      expect(motionClasses(filterCard)).toEqual([OUT]);
 
-      expect(emptyCard.classList.contains(FADE)).toBe(true);
-      expect(filterCard.classList.contains(FADE)).toBe(false);
+      endAnimation(filterCard);
+      expect(shownCards()).toEqual([emptyCard]);
+      expect(motionClasses(emptyCard)).toEqual([SWAP_IN]);
+    });
+
+    it('ignores an animationend from inside the card', async () => {
+      emptyCard.innerHTML = '<p id="inner"></p>';
+      await showEmpty();
+      await showFilter();
+
+      endAnimation(document.getElementById('inner'));
+
+      expect(shownCards()).toEqual([emptyCard]);
+    });
+
+    it('falls back to a timer when the fade-out never reports its end', async () => {
+      await showEmpty();
+      vi.useFakeTimers();
+
+      await showFilter();
+      vi.advanceTimersByTime(300);
+      expect(shownCards()).toEqual([emptyCard]);
+
+      vi.advanceTimersByTime(300);
+      expect(shownCards()).toEqual([filterCard]);
+      expect(motionClasses(filterCard)).toEqual([SWAP_IN]);
+    });
+
+    it('fades the card out and glides the logo back when photos arrive', async () => {
+      await showEmpty();
+      endAnimation(emptyCard);
+
+      const next = await showPhoto();
+
+      expect(next.id).toBe('img-1');
+      expect(middle.classList.contains('has-setup-card')).toBe(false);
+      expect(emptyCard.hidden).toBe(false);
+      expect(motionClasses(emptyCard)).toEqual([LEAVE]);
+
+      endAnimation(emptyCard);
+
+      expect(emptyCard.hidden).toBe(true);
+      expect(motionClasses(emptyCard)).toEqual([]);
+      expect(shownCards()).toEqual([]);
+    });
+
+    it('shows the wanted card once a fade-out ends, even if it changed meanwhile', async () => {
+      await showEmpty();
+      await showPhoto();
+      expect(motionClasses(emptyCard)).toEqual([LEAVE]);
+
+      await showFilter();
+      expect(middle.classList.contains('has-setup-card')).toBe(true);
+      expect(shownCards()).toEqual([emptyCard]);
+
+      endAnimation(emptyCard);
+      expect(shownCards()).toEqual([filterCard]);
+    });
+
+    describe('with reduced motion', () => {
+      beforeEach(() => {
+        window.matchMedia = vi.fn((query) => ({
+          matches: query === '(prefers-reduced-motion: reduce)',
+        }));
+      });
+
+      it('swaps the cards in place with no motion classes and no wait', async () => {
+        await showEmpty();
+        expect(shownCards()).toEqual([emptyCard]);
+        expect(motionClasses(emptyCard)).toEqual([]);
+
+        await showFilter();
+        expect(shownCards()).toEqual([filterCard]);
+        expect(motionClasses(emptyCard)).toEqual([]);
+        expect(motionClasses(filterCard)).toEqual([]);
+      });
+
+      it('hides the card at once when photos arrive', async () => {
+        await showEmpty();
+
+        await showPhoto();
+
+        expect(shownCards()).toEqual([]);
+        expect(middle.classList.contains('has-setup-card')).toBe(false);
+        expect(motionClasses(emptyCard)).toEqual([]);
+      });
     });
   });
-
   it('keeps the cards as they are when the request fails', async () => {
     global.fetch.mockRejectedValueOnce(new Error('Network error'));
 

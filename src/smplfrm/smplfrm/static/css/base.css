@@ -129,45 +129,117 @@ img {
 .splash-logo {
     max-width: 40%;
     height: auto;
+    transition: transform var(--card-glide) ease-out,
+        opacity var(--card-glide) ease-out;
 }
 
-/* Setup cards. main.js shows one in place of the large splash logo when
- * there is no photo to show (an empty library, or an active filter that
- * matches nothing) and adds .has-setup-card to #middle-section, which
- * stacks a smaller logo above the card. Layout only: each theme colours the
- * card. No `display` is set on .setup-card, so its `hidden` attribute keeps
- * working. The widths are fluid, so the card holds under 768px.
- * The padding keeps the card clear of the fixed top bar (about 70px) and
- * bottom bar (about 110px in either theme). `safe center` and overflow-y
- * let a card taller than the space scroll instead of sliding under a bar. */
+/* Setup cards. main.js shows one when there is no photo to show (an empty
+ * library, or an active filter that matches nothing) and adds
+ * .has-setup-card to #middle-section. Layout and motion only: each theme
+ * colours the card. No `display` is set on .setup-card, so its `hidden`
+ * attribute keeps working. The widths are fluid, so the card holds under
+ * 768px.
+ *
+ * Nothing reflows. The card sits in a fixed slot (`--card-top`), out of
+ * the flex flow, so the splash logo keeps its size and centre. With a card
+ * the logo glides to its small spot above the slot by transform alone
+ * (translate and scale, never width or height). The slot is low enough
+ * for the small logo to clear the top bar (about 70px), and the bottom bar
+ * (about 110px in either theme) takes the rest; overflow-y lets a card
+ * taller than the space scroll. The logo is 1200x400, so its height is a
+ * third of its width.
+ *
+ * Timings: main.js adds the classes and waits for animationend; it holds
+ * no length of its own. Fades in reuse barFadeIn; fades out use
+ * cardFadeOut. Both are opacity only. */
+#middle-section {
+    --card-glide: 0.8s;
+    --card-fade-in: 0.8s;
+    --card-fade-in-delay: 0.2s;
+    --card-swap-out: 0.4s;
+    --card-leave: 0.6s;
+    --card-gap: 24px;
+    --logo-card-scale: 0.32;
+    --logo-card-height: calc(min(40vw, 1200px) / 3 * var(--logo-card-scale));
+    --card-top: max(
+        calc(80px + var(--logo-card-height) + var(--card-gap)),
+        calc(50vh - 160px)
+    );
+}
+
 #middle-section.has-setup-card {
-    flex-direction: column;
-    justify-content: safe center;
-    gap: 24px;
-    box-sizing: border-box;
-    padding: 80px 0 120px;
     overflow-y: auto;
 }
 
-/* margin: 0 overrides the global `img { margin: auto }`, whose auto margins
- * would split the free height and push the card to the bottom edge. */
 #middle-section.has-setup-card .splash-logo {
-    max-width: min(240px, 50%);
-    margin: 0;
+    transform: translateY(
+            calc(
+                var(--card-top) - var(--card-gap) -
+                    var(--logo-card-height) / 2 - 50vh
+            )
+        )
+        scale(var(--logo-card-scale));
 }
 
-/* On a short screen the card needs the logo's height. */
+@media (max-width: 1024px) {
+    #middle-section {
+        --logo-card-scale: 0.6;
+    }
+}
+
+@media (max-width: 600px) {
+    #middle-section {
+        --logo-card-scale: 1;
+    }
+}
+
+/* On a short screen the card needs the logo's room: the logo fades out
+ * and the slot moves up under the top bar. */
 @media (max-height: 600px) {
+    #middle-section {
+        --card-top: 80px;
+    }
+
     #middle-section.has-setup-card .splash-logo {
-        display: none;
+        opacity: 0;
     }
 }
 
 .setup-card {
+    position: absolute;
+    top: var(--card-top);
+    left: 0;
+    right: 0;
     box-sizing: border-box;
     width: min(560px, 90vw);
+    margin: 0 auto 120px;
     padding: 24px 28px;
     text-align: left;
+}
+
+.setup-card-in {
+    animation: barFadeIn var(--card-fade-in) ease-out var(--card-fade-in-delay)
+        both;
+}
+
+.setup-card-swap-in {
+    animation: barFadeIn var(--card-fade-in) ease-out both;
+}
+
+/* A fade-out needs its own keyframe name: swapping to barFadeIn in reverse
+ * keeps the name, so the browser would not restart the animation and the
+ * card would drop to opacity 0 at once. */
+@keyframes cardFadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+.setup-card-out {
+    animation: cardFadeOut var(--card-swap-out) ease-in both;
+}
+
+.setup-card-leave {
+    animation: cardFadeOut var(--card-leave) ease-in both;
 }
 
 .setup-card-title {

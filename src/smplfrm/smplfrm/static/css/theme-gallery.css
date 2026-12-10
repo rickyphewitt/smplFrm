@@ -915,6 +915,10 @@ input:checked + .slider:before {
     body.photo-changed #spotify-bar,
     .modal-content,
     .bar-fade-in,
+    .setup-card-in,
+    .setup-card-swap-in,
+    .setup-card-out,
+    .setup-card-leave,
     .spotify-expired,
     .spinner::after,
     .spinner-inline {
@@ -922,6 +926,7 @@ input:checked + .slider:before {
     }
 
     .logo-icon,
+    .splash-logo,
     .btn,
     .slider:before,
     .progress-bar,
