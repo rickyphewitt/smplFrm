@@ -27,7 +27,7 @@ jobs:
       # docker/images/Dockerfile and lint-python.yml; it must be >= pyproject.toml
       # ([tool.uv] required-version).
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           version: "0.12.20"
           python-version: ${{ matrix.python-version }}
@@ -40,7 +40,7 @@ jobs:
       # Keep this step and `npm ci` here even though `npm test` runs in the
       # test-javascript job. Node version comes from .nvmrc.
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
       - name: Install JavaScript dependencies
@@ -70,7 +70,7 @@ jobs:
       # Node version comes from .nvmrc, shared with the test job and
       # lint-javascript.yml.
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
