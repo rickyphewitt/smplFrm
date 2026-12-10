@@ -7,7 +7,7 @@ from PIL import TiffImagePlugin
 from PIL.ExifTags import TAGS
 from django.conf import settings
 
-from smplfrm.settings import SMPL_FRM_IMAGE_FORMATS, BASE_DIR
+from smplfrm.settings import BASE_DIR
 from smplfrm.services.task_reporting_service import TaskReportingService
 from smplfrm.models.task import TaskType
 
@@ -44,8 +44,7 @@ class LibraryService(TaskReportingService):
         for asset_dir in settings.SMPL_FRM_LIBRARY_DIRS:
             for dirpath, subdirs, filenames in os.walk(asset_dir):
                 for filename in filenames:
-                    file_ext = self._get_file_extension(filename)
-                    if file_ext and file_ext in SMPL_FRM_IMAGE_FORMATS:
+                    if self._is_image_file(filename):
                         total_files += 1
 
         # start task
@@ -60,11 +59,7 @@ class LibraryService(TaskReportingService):
 
                 for dirpath, subdirs, filenames in os.walk(asset_dir):
                     for filename in filenames:
-                        file_ext = self._get_file_extension(filename)
-                        if not file_ext:
-                            continue
-
-                        if file_ext in SMPL_FRM_IMAGE_FORMATS:
+                        if self._is_image_file(filename):
                             file_path = os.path.join(dirpath, filename)
                             image_data = {
                                 "name": filename,
@@ -106,6 +101,15 @@ class LibraryService(TaskReportingService):
         except Exception as e:
             self.fail_task("Library scan operation failed", exception=e)
             raise
+
+    def _is_image_file(self, filename: str) -> bool:
+        """Return whether the file's extension is a configured image format.
+
+        Extensions match case-insensitively: SMPL_FRM_IMAGE_FORMATS entries
+        are lower-cased when settings load, so ``.JPG`` matches ``jpg``.
+        """
+        file_ext = self._get_file_extension(filename).lower()
+        return bool(file_ext) and file_ext in settings.SMPL_FRM_IMAGE_FORMATS
 
     def _get_file_extension(self, filename: str) -> str:
         """Extract file extension from filename.

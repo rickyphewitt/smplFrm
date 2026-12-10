@@ -25,6 +25,24 @@ body {
     background-color: black;
 }
 
+/* Setup card (empty library or no filter match), drawn on black. Against
+ * the card (#141414): text 13.1:1, path 5.0:1. */
+.setup-card {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 16px;
+    color: #d9d9d9;
+}
+
+.setup-card-title {
+    color: white;
+}
+
+.setup-card-path {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    color: #667eea;
+}
+
 #bottom-bar {
     background: rgba(255, 255, 255, 0.15);
     backdrop-filter: blur(20px);
@@ -346,6 +364,7 @@ input:checked + .slider {
  * simply stop rotating. */
 @media (prefers-reduced-motion: reduce) {
     .logo-icon,
+    .splash-logo,
     .tab-btn,
     .btn,
     .slider,
@@ -365,6 +384,10 @@ input:checked + .slider {
     }
 
     .bar-fade-in,
+    .setup-card-in,
+    .setup-card-swap-in,
+    .setup-card-out,
+    .setup-card-leave,
     .spotify-expired,
     .spinner::after,
     .spinner-inline {

@@ -118,6 +118,9 @@
 
     --serif: 'EB Garamond', 'EB Garamond Fallback', Georgia, serif;
     --sans: 'Geist', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif;
+    /* System monospace stack, for library paths on the setup card; no
+     * vendored face. */
+    --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 
     --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -140,6 +143,24 @@ body {
 
 #middle-section {
     background-color: var(--bg);
+}
+
+/* Setup card (empty library or no filter match), drawn on --bg. Against
+ * --raised: --text 16.2:1, --dim 8.5:1, --accent 7.7:1. */
+.setup-card {
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    color: var(--dim);
+}
+
+.setup-card-title {
+    color: var(--text);
+}
+
+.setup-card-path {
+    font-family: var(--mono);
+    color: var(--accent);
 }
 
 /* The scrim is drawn by the photo container itself, layered above the
@@ -894,6 +915,10 @@ input:checked + .slider:before {
     body.photo-changed #spotify-bar,
     .modal-content,
     .bar-fade-in,
+    .setup-card-in,
+    .setup-card-swap-in,
+    .setup-card-out,
+    .setup-card-leave,
     .spotify-expired,
     .spinner::after,
     .spinner-inline {
@@ -901,6 +926,7 @@ input:checked + .slider:before {
     }
 
     .logo-icon,
+    .splash-logo,
     .btn,
     .slider:before,
     .progress-bar,

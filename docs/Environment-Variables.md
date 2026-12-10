@@ -6,8 +6,8 @@ Environment variables seed the initial configuration on first startup. After tha
 
 | Name | Default | Description |
 |------|---------|-------------|
-| `SMPL_FRM_LIBRARY_DIRS` | `<settings.py-dir>/../../library` | Comma-separated list of photo directory paths. |
-| `SMPL_FRM_IMAGE_FORMATS` | `jpg,png` | Comma-separated list of image file extensions to scan. |
+| `SMPL_FRM_LIBRARY_DIRS` | `<settings.py-dir>/../../library` | Comma-separated list of photo directory paths. Spaces around each path are dropped, and so are blank entries such as one left by a trailing comma. A value with no paths (`""` or `,`) falls back to the default and logs a warning. |
+| `SMPL_FRM_IMAGE_FORMATS` | `jpg,jpeg,png` | Comma-separated list of image file extensions to scan. Matching ignores case and spaces, so `jpg` also finds `.JPG`. A leading dot is dropped, so `.jpg` works like `jpg`. A value with no formats (`""` or `,`) falls back to `jpg,jpeg,png` and logs a warning. |
 | `SMPL_FRM_IMAGE_REFRESH_INTERVAL` | `30000` | How long to display each image (milliseconds). |
 | `SMPL_FRM_IMAGE_TRANSITION_INTERVAL` | `10000` | Transition duration between images (milliseconds). |
 | `SMPL_FRM_EXTERNAL_PORT` | `8321` | Set when the external port differs from the server port. |

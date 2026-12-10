@@ -1,8 +1,17 @@
-from django.test import TestCase
+import os
+import tempfile
+
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from smplfrm.models import Image
 from smplfrm.services import ImageService, LibraryService
+from smplfrm.tests.library_filter_fixtures import (
+    activate_filter,
+    make_image,
+    set_filtering,
+)
+from smplfrm.tests.tag_image_fixtures import write_tagged_image
 
 
 class TestImageAPI(TestCase):
@@ -60,6 +69,78 @@ class TestImageAPI(TestCase):
         self.assertEqual(body["data"]["type"], "images")
         self.assertEqual(body["data"]["id"], self.image.external_id)
         self.assertIn("attributes", body["data"])
+
+
+class TestImageListMeta(TestCase):
+    """The image list ``meta`` holds pagination only.
+
+    ``meta`` is for pagination, so no library-wide count rides along, not
+    even when the active filter hides every image.
+    """
+
+    def setUp(self):
+        self.client = APIClient()
+
+    def list_body(self):
+        response = self.client.get("/api/v1/images")
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_empty_library_meta_is_pagination_only(self):
+        body = self.list_body()
+
+        self.assertEqual(set(body), {"data", "links", "meta"})
+        self.assertEqual(
+            body["meta"], {"pagination": {"page": 1, "pages": 1, "count": 0}}
+        )
+
+    def test_listed_images_meta_is_pagination_only(self):
+        make_image("a.jpg")
+        make_image("b.jpg")
+        make_image("gone.jpg", deleted=True)
+
+        body = self.list_body()
+
+        self.assertEqual(
+            body["meta"], {"pagination": {"page": 1, "pages": 1, "count": 2}}
+        )
+
+    def test_filter_hiding_every_image_adds_no_meta(self):
+        make_image("a.jpg", tags=["beach"])
+        make_image("b.jpg")
+        set_filtering(True)
+        activate_filter("frame")
+
+        body = self.list_body()
+
+        self.assertEqual(body["data"], [])
+        self.assertEqual(
+            body["meta"], {"pagination": {"page": 1, "pages": 1, "count": 0}}
+        )
+
+
+class TestImageListAfterScan(TestCase):
+    """Photos found by a scan are listed by the image list endpoint."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_upper_case_and_jpeg_extensions_are_listed(self):
+        for name in ("a.jpg", "b.JPG", "c.jpeg"):
+            write_tagged_image(os.path.join(self._tmp.name, name))
+        with override_settings(
+            SMPL_FRM_LIBRARY_DIRS=[self._tmp.name],
+            SMPL_FRM_IMAGE_FORMATS=["jpg", "jpeg", "png"],
+        ):
+            LibraryService().scan()
+
+        response = self.client.get("/api/v1/images")
+
+        self.assertEqual(response.status_code, 200)
+        listed = {image["attributes"]["file_name"] for image in response.json()["data"]}
+        self.assertEqual(listed, {"a.jpg", "b.JPG", "c.jpeg"})
 
 
 class TestImageDimensionBoundsExploration(TestCase):

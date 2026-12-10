@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/4.2/ref/settings/
 """
 
+import logging
 import os
 from pathlib import Path
 
@@ -33,6 +34,43 @@ def _parse_bool_env(var_name: str, default: bool) -> bool:
     return value.lower() == "true"
 
 
+_DEFAULT_IMAGE_FORMATS = "jpg,jpeg,png"
+
+
+def _parse_image_formats(value: str) -> list[str]:
+    """Parse a comma-separated list of image file extensions.
+
+    Each entry is trimmed, lower-cased and stripped of a leading dot, so the
+    scan can compare it with a lower-cased file extension; blank entries are
+    dropped. A value with no entries falls back to the default, with a warning.
+    """
+    entries = [entry.strip().lower().lstrip(".") for entry in value.split(",")]
+    formats = [entry for entry in entries if entry]
+    if formats:
+        return formats
+    logging.getLogger(__name__).warning(
+        "SMPL_FRM_IMAGE_FORMATS has no formats; using the default %s.",
+        _DEFAULT_IMAGE_FORMATS,
+    )
+    return _DEFAULT_IMAGE_FORMATS.split(",")
+
+
+def _parse_library_dirs(value: str, default: str) -> list[str]:
+    """Parse a comma-separated list of library paths.
+
+    Each entry is trimmed and blank entries are dropped, so the scan and the
+    empty-library card use the same clean list. A value with no paths falls
+    back to *default*, with a warning.
+    """
+    dirs = [entry.strip() for entry in value.split(",") if entry.strip()]
+    if dirs:
+        return dirs
+    logging.getLogger(__name__).warning(
+        "SMPL_FRM_LIBRARY_DIRS has no paths; using the default %s.", default
+    )
+    return [default]
+
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -44,8 +82,12 @@ default_library = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "../../../", "library")
 )
 
-SMPL_FRM_LIBRARY_DIRS = os.getenv("SMPL_FRM_LIBRARY_DIRS", default_library).split(",")
-SMPL_FRM_IMAGE_FORMATS = os.getenv("SMPL_FRM_IMAGE_FORMATS", "jpg,png").split(",")
+SMPL_FRM_LIBRARY_DIRS = _parse_library_dirs(
+    os.getenv("SMPL_FRM_LIBRARY_DIRS", default_library), default_library
+)
+SMPL_FRM_IMAGE_FORMATS = _parse_image_formats(
+    os.getenv("SMPL_FRM_IMAGE_FORMATS", _DEFAULT_IMAGE_FORMATS)
+)
 SMPL_FRM_EXTERNAL_PORT = int(os.getenv("SMPL_FRM_EXTERNAL_PORT", "8321"))
 SMPL_FRM_HOST = os.getenv("SMPL_FRM_HOST", "localhost")
 SMPL_FRM_PROTOCOL = os.getenv("SMPL_FRM_PROTOCOL", "http://")

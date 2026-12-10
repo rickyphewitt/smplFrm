@@ -198,6 +198,8 @@ async function refillQueue() {
 
     const { resources, meta } = unwrapResourceList(response);
 
+    await updateSetupCards(meta);
+
     // Update total pages from response
     if (meta?.pagination?.pages) {
       totalPages = meta.pagination.pages;
@@ -250,6 +252,218 @@ async function refillQueue() {
       channel: 'silent',
       fallback: 'Image queue refill failed, will retry.',
     });
+  }
+}
+
+/** Class on #middle-section while a setup card shows; glides the logo up. */
+const SETUP_CARD_CLASS = 'has-setup-card';
+
+/**
+ * Card motion classes. base.css holds their animations and timings; main.js
+ * only adds and removes them.
+ */
+const CARD_IN_CLASS = 'setup-card-in'; // first card, while the logo glides
+const CARD_SWAP_IN_CLASS = 'setup-card-swap-in'; // the next card of a switch
+const CARD_OUT_CLASS = 'setup-card-out'; // the old card of a switch
+const CARD_LEAVE_CLASS = 'setup-card-leave'; // the card, as photos arrive
+const CARD_MOTION_CLASSES = [
+  CARD_IN_CLASS,
+  CARD_SWAP_IN_CLASS,
+  CARD_OUT_CLASS,
+  CARD_LEAVE_CLASS,
+];
+
+/** Margin past the CSS length before the fallback timer stops waiting. */
+const ANIMATION_END_MARGIN_MS = 100;
+
+/** The card the latest update wants, shown when a running fade-out ends. */
+let wantedCard = null;
+/** True while a card fades out, so two cards never show at once. */
+let cardFadingOut = false;
+
+/**
+ * Shows a setup card in place of the splash logo when there is no photo to
+ * show, and hides it once there is one. With 0 visible images the filtering
+ * switch picks the card: off means the library is empty; on shows the filter
+ * card, which also covers an empty folder, since the API has no total count.
+ * The empty-library card and the filter card's folder step are filled in
+ * server-side; the filter card gets the active filter's name here, as text.
+ *
+ * @param {object} [meta] - `meta` of a successful images list response
+ */
+async function updateSetupCards(meta) {
+  const middle = document.getElementById('middle-section');
+  const emptyCard = document.getElementById('setup-card-empty');
+  const filterCard = document.getElementById('setup-card-filter');
+  if (!middle || !emptyCard || !filterCard) return;
+
+  // null when the switch lookup fails: no card beats a wrong one.
+  const filtering =
+    meta?.pagination?.count === 0 ? await readFilteringEnabled() : null;
+  const showEmpty = filtering === false;
+  // A failed lookup keeps the card's last text; with none yet, the card
+  // stays hidden rather than showing blank lines.
+  const filterLine = document.getElementById('setup-card-filter-line');
+  const showFilter =
+    filtering === true &&
+    ((await fillFilterCard()) || Boolean(filterLine?.textContent));
+
+  let target = null;
+  if (showEmpty) target = emptyCard;
+  else if (showFilter) target = filterCard;
+  showSetupCard(middle, [emptyCard, filterCard], target);
+}
+
+/**
+ * Moves the frame to one card, or to none. .has-setup-card glides the logo.
+ * A shown card fades out and is hidden before the next one fades in, so two
+ * cards never show at once. Under reduced motion the cards swap in place.
+ *
+ * @param {Element} middle - #middle-section
+ * @param {Element[]} cards - every setup card
+ * @param {Element|null} target - the card to show, or null for none
+ */
+function showSetupCard(middle, cards, target) {
+  wantedCard = target;
+  const hadCard = middle.classList.contains(SETUP_CARD_CLASS);
+  middle.classList.toggle(SETUP_CARD_CLASS, Boolean(target));
+  // The running fade-out shows the wanted card when it ends.
+  if (cardFadingOut) return;
+
+  const shown = cards.find((card) => !card.hidden) || null;
+  if (shown === target) return;
+
+  if (prefersReducedMotion()) {
+    cards.forEach((card) => {
+      card.classList.remove(...CARD_MOTION_CLASSES);
+      card.hidden = card !== target;
+    });
+    return;
+  }
+
+  if (!shown) {
+    revealCard(target, hadCard ? CARD_SWAP_IN_CLASS : CARD_IN_CLASS);
+    return;
+  }
+
+  const outClass = target ? CARD_OUT_CLASS : CARD_LEAVE_CLASS;
+  shown.classList.remove(...CARD_MOTION_CLASSES);
+  shown.classList.add(outClass);
+  cardFadingOut = true;
+  afterAnimation(shown, () => {
+    shown.hidden = true;
+    shown.classList.remove(outClass);
+    cardFadingOut = false;
+    if (wantedCard) revealCard(wantedCard, CARD_SWAP_IN_CLASS);
+  });
+}
+
+/**
+ * @param {Element} card - the card to show
+ * @param {string} inClass - its fade-in class
+ */
+function revealCard(card, inClass) {
+  card.classList.remove(...CARD_MOTION_CLASSES);
+  card.classList.add(inClass);
+  card.hidden = false;
+}
+
+/** @returns {boolean} whether the user asked for reduced motion */
+function prefersReducedMotion() {
+  return Boolean(
+    window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches,
+  );
+}
+
+/**
+ * Runs `done` once the element's own animation ends. A timer of the
+ * animation's computed length, plus a margin, covers an animationend that
+ * never fires; with no animation at all, `done` runs at once.
+ *
+ * @param {Element} el - the animated element
+ * @param {Function} done - called once
+ */
+function afterAnimation(el, done) {
+  const style = window.getComputedStyle(el);
+  const length = toMs(style.animationDuration) + toMs(style.animationDelay);
+  if (length <= 0) {
+    done();
+    return;
+  }
+  let timer;
+  const onEnd = (event) => {
+    if (event.target === el) finish();
+  };
+  const finish = () => {
+    clearTimeout(timer);
+    el.removeEventListener('animationend', onEnd);
+    done();
+  };
+  timer = setTimeout(finish, length + ANIMATION_END_MARGIN_MS);
+  el.addEventListener('animationend', onEnd);
+}
+
+/**
+ * @param {string} [time] - a CSS time list such as "0.4s" or "200ms, 1s"
+ * @returns {number} its longest entry in milliseconds, 0 when unreadable
+ */
+function toMs(time) {
+  const values = String(time || '')
+    .split(',')
+    .map((part) => {
+      const value = parseFloat(part);
+      if (Number.isNaN(value)) return 0;
+      return part.trim().endsWith('ms') ? value : value * 1000;
+    });
+  return Math.max(0, ...values);
+}
+
+/**
+ * Reads the library filtering switch.
+ *
+ * @returns {Promise<boolean|null>} the switch, or null when it can't be read
+ */
+async function readFilteringEnabled() {
+  try {
+    const doc = await fetchJsonApi(buildApiUrl('library_filter_settings'));
+    const [settings] = unwrapResourceList(doc).resources;
+    if (!settings) throw new Error('Library filter settings missing');
+    return Boolean(settings.attributes?.enabled);
+  } catch (error) {
+    reportError(error, {
+      channel: 'silent',
+      fallback: 'Filtering setting lookup failed.',
+    });
+    return null;
+  }
+}
+
+/**
+ * Writes the active filter's name into the filter card. Filtering can be on
+ * with no active filter (its last rule was removed), so that case gets its
+ * own step. On a failed lookup the card keeps its last text.
+ *
+ * @returns {Promise<boolean>} true when the text was written
+ */
+async function fillFilterCard() {
+  try {
+    const doc = await fetchJsonApi(
+      buildApiUrl('library_filters?filter[is_active]=true'),
+    );
+    const [active] = unwrapResourceList(doc).resources;
+    const name = active?.attributes?.name || null;
+    document.getElementById('setup-card-filter-line').textContent =
+      `Active filter: ${name ?? 'none'}`;
+    document.getElementById('setup-card-filter-step').textContent = name
+      ? `Settings → Filters → edit or turn off ${name}`
+      : 'Settings → Filters → turn off Filtering';
+    return true;
+  } catch (error) {
+    reportError(error, {
+      channel: 'silent',
+      fallback: 'Active filter lookup failed.',
+    });
+    return false;
   }
 }
 

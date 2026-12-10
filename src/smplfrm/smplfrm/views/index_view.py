@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.views.generic import TemplateView
 from smplfrm.services.config_service import ConfigService
 from smplfrm.services.version_service import VersionService
@@ -8,6 +9,17 @@ from smplfrm.settings import (
     SMPL_FRM_HOST,
     SMPL_FRM_PROTOCOL,
 )
+
+
+def format_image_formats(formats: list[str]) -> str:
+    """Return the formats as the empty-library card reads them.
+
+    ``["jpg", "jpeg", "png"]`` becomes ``".jpg, .jpeg or .png"``.
+    """
+    dotted = [f".{entry}" for entry in formats]
+    if len(dotted) < 2:
+        return "".join(dotted)
+    return f"{', '.join(dotted[:-1])} or {dotted[-1]}"
 
 
 class IndexView(TemplateView):
@@ -35,6 +47,10 @@ class IndexView(TemplateView):
             "version": VersionService().get_version(),
             "theme_stylesheet": theme.stylesheet,
             "theme_preload_fonts": theme.preload_fonts,
+            # Shown on the empty-library card. Rendered server-side so library
+            # paths never appear in an API response.
+            "library_dirs": settings.SMPL_FRM_LIBRARY_DIRS,
+            "image_formats": format_image_formats(settings.SMPL_FRM_IMAGE_FORMATS),
         }
 
         return context

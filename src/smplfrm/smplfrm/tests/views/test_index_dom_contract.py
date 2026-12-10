@@ -117,6 +117,11 @@ EXPECTED_IDS = [
     "filter-detail-actions",
     "filter-detail-save",
     "filter-detail-back",
+    "middle-section",
+    "setup-card-empty",
+    "setup-card-filter",
+    "setup-card-filter-line",
+    "setup-card-filter-step",
 ]
 
 # Classes read by main.js via classList or querySelector(All).

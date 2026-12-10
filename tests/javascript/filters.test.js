@@ -398,6 +398,10 @@ describe('Filters tab', () => {
 
     it('loads the filter list and the switch when opened', async () => {
       api.addFilter('Frame');
+      // With no photos, the frame reads the switch once to pick its setup card.
+      await vi.waitFor(() =>
+        expect(api.callsTo('GET', 'library_filter_settings')).toHaveLength(1),
+      );
 
       await openFiltersTab();
 
@@ -406,7 +410,7 @@ describe('Filters tab', () => {
       expect(
         api.callsTo('GET', 'library_filters')[0].params.get('page[number]'),
       ).toBe('1');
-      expect(api.callsTo('GET', 'library_filter_settings')).toHaveLength(1);
+      expect(api.callsTo('GET', 'library_filter_settings')).toHaveLength(2);
     });
 
     it('returns to the list view when the tab is left and reopened', async () => {
