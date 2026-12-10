@@ -1,14 +1,18 @@
 """DOM contract test for the index page.
 
-Renders `/` through the Django test client and asserts that every element id,
-class, and data-* attribute actually read by `main.js` or `tests/javascript/`
-is present in the rendered markup, plus the CSS keyframe names `main.js`
-assigns as animation strings.
+The hooks live in one list, smplfrm/themes/contract.py, published as
+docs/Themes.md. These tests render `/` once per registered theme and once
+for a test-only fixture theme, each through its own active config, and
+assert that every element id, class, and data-* attribute in the list is in
+the rendered markup. They also check that the static JavaScript and base.css
+still provide the body classes, state classes, custom properties, and
+keyframe names, and that each theme stylesheet carries the rules a check can
+read: a `prefers-reduced-motion` block and a `:focus-visible` rule.
 
 Every theme is only a stylesheet applied to this one template, so these
 hooks are the interface between the markup, main.js, and every theme. None
-of them may move, be renamed, or disappear when a stylesheet changes or a
-theme is added.
+of them may move, be renamed, or disappear in 1.x when a stylesheet changes
+or a theme is added; a snapshot of the 1.0 list guards against removals.
 
 The page also must not carry the unused layout wrappers `#top-bar`,
 `#top-left-box`, `#top-center-box`, and `#top-right-box`. Nothing in
@@ -16,195 +20,308 @@ JavaScript reads them, and a theme that relied on them for inherited styles
 would break in any template that omits them, so their absence is asserted.
 """
 
+import json
 import re
+from pathlib import Path
 
-from django.test import TestCase
+from django.contrib.staticfiles import finders
+from django.test import SimpleTestCase, TestCase
 
 from smplfrm.models import Config
+from smplfrm.themes import THEME_REGISTRY, contract, get_all_themes
+from smplfrm.tests.themes.fixture_theme import (
+    FIXTURE_CSS_PATH,
+    ContractFixtureTheme,
+    registry_with_fixture,
+)
 
-# Element ids read by main.js via getElementById/querySelector, or asserted
-# directly in tests/javascript/*.js against the real template markup.
-EXPECTED_IDS = [
-    "image-container",
-    "progress-bar",
-    "photo-date",
-    "photo-date-group",
-    "current-date",
-    "current-date-group",
-    "current-time",
-    "current-time-group",
-    "weather-group",
-    "weather-temp",
-    "bottom-bar",
-    "spotify-bar",
-    "spotify-now-playing",
-    "logo-icon",
-    "settings-modal",
-    "close-modal",
-    "cancel-settings",
-    "save-settings",
-    "error-message",
-    "main-actions",
-    "setting-date",
-    "setting-force-date-path",
-    "setting-clock",
-    "setting-timezone",
-    "setting-theme",
-    "setting-refresh",
-    "setting-transition",
-    "setting-zoom",
-    "setting-transition-type",
-    "setting-fill-mode",
-    "setting-cache-timeout",
-    "tab-display",
-    "tab-presets",
-    "tab-plugins",
-    "tab-tasks",
-    "preset-list-body",
-    "preset-page-prev",
-    "preset-page-next",
-    "preset-page-info",
-    "plugin-list-view",
-    "plugin-list-body",
-    "plugin-page-prev",
-    "plugin-page-next",
-    "plugin-page-info",
-    "plugin-detail-view",
-    "plugin-detail-name",
-    "plugin-detail-form",
-    "plugin-detail-save",
-    "plugin-detail-back",
-    "plugin-detail-actions",
-    "task-list-body",
-    "task-page-prev",
-    "task-page-next",
-    "task-page-info",
-    "task-reset-count",
-    "task-clear-cache",
-    "task-rescan-library",
-    "task-toast",
-    "task-toast-text",
-    "task-toast-bar",
-    "tab-filters",
-    "filter-list-view",
-    "filter-switch-item",
-    "filter-enabled-toggle",
-    "filter-list-body",
-    "filter-page-prev",
-    "filter-page-next",
-    "filter-page-info",
-    "filter-new",
-    "filter-detail-view",
-    "filter-detail-title",
-    "filter-detail-form",
-    "filter-name",
-    "filter-description",
-    "filter-active",
-    "filter-rules-section",
-    "filter-rule-list-body",
-    "filter-rule-page-prev",
-    "filter-rule-page-next",
-    "filter-rule-page-info",
-    "filter-rule-add",
-    "filter-rule-view",
-    "filter-rule-title",
-    "filter-tag-empty",
-    "filter-tag-table",
-    "filter-tag-list-body",
-    "filter-tag-page-prev",
-    "filter-tag-page-next",
-    "filter-tag-page-info",
-    "filter-detail-actions",
-    "filter-detail-save",
-    "filter-detail-back",
-    "middle-section",
-    "setup-card-empty",
-    "setup-card-filter",
-    "setup-card-filter-line",
-    "setup-card-filter-step",
-]
+EXPECTED_IDS = contract.IDS
+EXPECTED_CLASSES = contract.CLASSES
+EXPECTED_DATA_ATTRS = contract.DATA_ATTRS
+EXPECTED_BODY_CLASSES = contract.BODY_CLASSES
+EXPECTED_STATE_CLASSES = contract.STATE_CLASSES
+EXPECTED_CUSTOM_PROPERTIES = contract.CUSTOM_PROPERTIES
+EXPECTED_KEYFRAMES = contract.KEYFRAMES
 
-# Classes read by main.js via classList or querySelector(All).
-EXPECTED_CLASSES = [
-    "info-group",
-    "group-separator",
-    "tab-btn",
-    "tab-content",
-]
-
-# data-* attributes read via element.dataset in main.js.
-EXPECTED_DATA_ATTRS = [
-    "data-config-id",
-    "data-config-name",
-    "data-tab",
-]
-
-# Keyframe names main.js assigns as animation strings in applyTransition()
-# and fadeInImage(). Theme-neutral slideshow behaviour, not theme styling.
-EXPECTED_KEYFRAMES = [
-    "fadeIn",
-    "slideInLeft",
-    "slideInRight",
-    "zoomInTransition",
-    "zoomIn",
-]
+SMPLFRM_DIR = Path(__file__).resolve().parent.parent.parent
+STATIC_DIR = SMPLFRM_DIR / "static"
+BASE_CSS_PATH = STATIC_DIR / "css" / "base.css"
+DOCS_DIR = SMPLFRM_DIR.parents[2] / "docs"
+SNAPSHOT_PATH = SMPLFRM_DIR / "tests" / "themes" / "theme_contract_snapshot.json"
 
 
-class TestIndexDomContract(TestCase):
-    """Guards the DOM hooks that `main.js` and the JS suite rely on."""
+def strip_css_comments(css_text):
+    return re.sub(r"/\*.*?\*/", "", css_text, flags=re.S)
+
+
+def theme_css_text(theme):
+    """Return a theme's stylesheet source, comments stripped."""
+    if isinstance(theme, ContractFixtureTheme):
+        path = FIXTURE_CSS_PATH
+    else:
+        path = Path(finders.find(theme.stylesheet))
+    return strip_css_comments(path.read_text())
+
+
+def static_js_text():
+    """Return the source of every top-level static/*.js file the page loads."""
+    return "".join(path.read_text() for path in sorted(STATIC_DIR.glob("*.js")))
+
+
+def create_active_config(theme_id):
+    Config.objects.all().delete()
+    return Config.objects.create(
+        name="smplFrm Default",
+        is_active=True,
+        display_date=True,
+        display_clock=True,
+        image_refresh_interval=30000,
+        image_transition_type="fade",
+        theme=theme_id,
+    )
+
+
+class ThemeFixtureMixin:
+    """Registers the fixture theme beside the shipped ones for each test."""
 
     def setUp(self):
-        Config.objects.all().delete()
-        Config.objects.create(
-            name="smplFrm Default",
-            is_active=True,
-            display_date=True,
-            display_clock=True,
-            image_refresh_interval=30000,
-            image_transition_type="fade",
-        )
+        super().setUp()
+        patcher = registry_with_fixture()
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.themes = get_all_themes()
+
+
+class TestIndexDomContract(ThemeFixtureMixin, TestCase):
+    """Guards the DOM hooks that `main.js`, the JS suite, and themes rely on."""
+
+    def render(self, theme):
+        create_active_config(theme.id)
+        return self.client.get("/").content.decode()
+
+    def test_runs_for_every_registered_theme_and_the_fixture(self):
+        ids = [theme.id for theme in self.themes]
+        expected = [cls().id for cls in THEME_REGISTRY] + [ContractFixtureTheme().id]
+        self.assertEqual(ids, expected)
+
+    def test_page_loads_the_configured_theme_stylesheet(self):
+        for theme in self.themes:
+            with self.subTest(theme=theme.id):
+                self.assertIn(theme.stylesheet, self.render(theme))
 
     def test_expected_ids_present(self):
-        response = self.client.get("/")
-        content = response.content.decode()
-        for element_id in EXPECTED_IDS:
-            with self.subTest(element_id=element_id):
-                self.assertIn(f'id="{element_id}"', content)
+        for theme in self.themes:
+            content = self.render(theme)
+            for element_id in EXPECTED_IDS:
+                with self.subTest(theme=theme.id, element_id=element_id):
+                    self.assertTrue(
+                        f'id="{element_id}"' in content,
+                        f"Theme contract hook id {element_id!r} is missing from "
+                        f"the page rendered with theme {theme.id!r}.",
+                    )
 
     def test_expected_classes_present(self):
-        response = self.client.get("/")
-        content = response.content.decode()
-        for class_name in EXPECTED_CLASSES:
-            with self.subTest(class_name=class_name):
-                self.assertRegex(
-                    content,
-                    rf'class="[^"]*\b{re.escape(class_name)}\b[^"]*"',
-                )
+        for theme in self.themes:
+            content = self.render(theme)
+            for class_name in EXPECTED_CLASSES:
+                with self.subTest(theme=theme.id, class_name=class_name):
+                    self.assertIsNotNone(
+                        re.search(
+                            rf'class="[^"]*\b{re.escape(class_name)}\b[^"]*"', content
+                        ),
+                        f"Theme contract hook class {class_name!r} is missing "
+                        f"from the page rendered with theme {theme.id!r}.",
+                    )
 
     def test_expected_data_attributes_present(self):
-        response = self.client.get("/")
-        content = response.content.decode()
-        for attr in EXPECTED_DATA_ATTRS:
-            with self.subTest(attr=attr):
-                self.assertIn(attr, content)
+        for theme in self.themes:
+            content = self.render(theme)
+            for attr in EXPECTED_DATA_ATTRS:
+                with self.subTest(theme=theme.id, attr=attr):
+                    self.assertTrue(
+                        f"{attr}=" in content,
+                        f"Theme contract hook attribute {attr!r} is missing "
+                        f"from the page rendered with theme {theme.id!r}.",
+                    )
 
-    def test_keyframes_present_in_shipped_stylesheets(self):
-        """The five slideshow keyframes exist in whatever stylesheet ships.
+    def test_body_and_state_classes_set_by_static_js(self):
+        js_text = static_js_text()
+        for class_name in EXPECTED_BODY_CLASSES + EXPECTED_STATE_CLASSES:
+            with self.subTest(class_name=class_name):
+                self.assertRegex(
+                    js_text,
+                    rf"['\"`]{re.escape(class_name)}['\"`]",
+                    f"Theme contract hook class {class_name!r} is no longer "
+                    "set by any static/*.js file.",
+                )
 
-        Reads the static source file directly rather than fetching through
+    def test_custom_properties_provided(self):
+        """Each property is set by static JS or defined in base.css."""
+        js_text = static_js_text()
+        base_css = strip_css_comments(BASE_CSS_PATH.read_text())
+        for prop in EXPECTED_CUSTOM_PROPERTIES:
+            with self.subTest(prop=prop):
+                provided = f"'{prop}'" in js_text or f"{prop}:" in base_css
+                self.assertTrue(
+                    provided,
+                    f"Theme contract hook property {prop!r} is neither set by "
+                    "static/*.js nor defined in base.css.",
+                )
+
+    def test_keyframes_present_for_every_theme(self):
+        """The slideshow keyframes exist in base.css or the theme stylesheet.
+
+        Reads the static source files directly rather than fetching through
         the test client, since static assets are served by Whitenoise outside
         the Django test client's URL space in this project's configuration.
         """
-        from pathlib import Path
+        base_css = strip_css_comments(BASE_CSS_PATH.read_text())
+        for theme in self.themes:
+            css_text = base_css + theme_css_text(theme)
+            for keyframe in EXPECTED_KEYFRAMES:
+                with self.subTest(theme=theme.id, keyframe=keyframe):
+                    self.assertTrue(
+                        f"@keyframes {keyframe}" in css_text,
+                        f"Theme contract keyframe {keyframe!r} is in neither "
+                        f"base.css nor the stylesheet of theme {theme.id!r}.",
+                    )
 
-        static_dir = Path(__file__).resolve().parent.parent.parent / "static"
-        css_text = ""
-        for css_file in static_dir.rglob("*.css"):
-            css_text += css_file.read_text()
 
-        for keyframe in EXPECTED_KEYFRAMES:
-            with self.subTest(keyframe=keyframe):
-                self.assertIn(f"@keyframes {keyframe}", css_text)
+class TestThemeStylesheetRules(ThemeFixtureMixin, SimpleTestCase):
+    """The theme contract rules a check can read from each stylesheet."""
+
+    def test_every_theme_has_a_reduced_motion_block(self):
+        pattern = re.compile(r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)")
+        for theme in self.themes:
+            with self.subTest(theme=theme.id):
+                self.assertRegex(
+                    theme_css_text(theme),
+                    pattern,
+                    f"Theme {theme.id!r} has no "
+                    "@media (prefers-reduced-motion: reduce) block.",
+                )
+
+    def test_every_theme_has_a_focus_visible_rule(self):
+        for theme in self.themes:
+            with self.subTest(theme=theme.id):
+                self.assertRegex(
+                    theme_css_text(theme),
+                    r":focus-visible[^{}]*\{",
+                    f"Theme {theme.id!r} has no :focus-visible rule.",
+                )
+
+    def test_static_js_never_names_a_theme(self):
+        js_text = static_js_text()
+        for theme in self.themes:
+            with self.subTest(theme=theme.id):
+                self.assertNotRegex(
+                    js_text,
+                    rf"\b{re.escape(theme.id)}\b",
+                    f"A static/*.js file names theme {theme.id!r}; main.js must "
+                    "never branch on the active theme.",
+                )
+
+
+class TestFixtureThemeUsesOnlyContractHooks(SimpleTestCase):
+    """The fixture theme reaches the page through contract hooks alone."""
+
+    def setUp(self):
+        css_text = theme_css_text(ContractFixtureTheme())
+        selectors = [
+            text
+            for text in re.findall(r"([^{}]+)\{", css_text)
+            if not text.strip().startswith("@")
+        ]
+        self.ids = {i for s in selectors for i in re.findall(r"#([A-Za-z][\w-]*)", s)}
+        self.classes = {
+            c for s in selectors for c in re.findall(r"\.([A-Za-z][\w-]*)", s)
+        }
+        self.properties = set(re.findall(r"var\(\s*(--[\w-]+)", css_text))
+        self.animations = set(re.findall(r"animation-name\s*:\s*([\w-]+)", css_text))
+
+    def test_ids_are_contract_hooks(self):
+        self.assertTrue(self.ids)
+        self.assertLessEqual(self.ids, set(EXPECTED_IDS))
+
+    def test_classes_are_contract_hooks(self):
+        allowed = set(EXPECTED_CLASSES + EXPECTED_BODY_CLASSES + EXPECTED_STATE_CLASSES)
+        self.assertTrue(self.classes)
+        self.assertLessEqual(self.classes, allowed)
+
+    def test_custom_properties_are_contract_hooks(self):
+        self.assertTrue(self.properties)
+        self.assertLessEqual(self.properties, set(EXPECTED_CUSTOM_PROPERTIES))
+
+    def test_animation_names_are_contract_keyframes(self):
+        self.assertTrue(self.animations)
+        self.assertLessEqual(self.animations, set(EXPECTED_KEYFRAMES))
+
+
+class TestThemeContractDocs(SimpleTestCase):
+    """docs/Themes.md publishes exactly the list in smplfrm/themes/contract.py."""
+
+    def test_themes_page_matches_the_contract_list(self):
+        page = (DOCS_DIR / "Themes.md").read_text()
+        start = page.find(contract.DOCS_START)
+        end = page.find(contract.DOCS_END)
+        self.assertNotEqual(start, -1, "docs/Themes.md has no start marker")
+        self.assertNotEqual(end, -1, "docs/Themes.md has no end marker")
+        self.assertEqual(
+            page[start : end + len(contract.DOCS_END)],
+            contract.render_markdown(),
+            "docs/Themes.md and smplfrm/themes/contract.py differ. Regenerate "
+            "the section with: cd src/smplfrm; "
+            "uv run python -m smplfrm.themes.contract",
+        )
+
+    def test_home_page_links_themes_page(self):
+        self.assertIn("(Themes)", (DOCS_DIR / "Home.md").read_text())
+
+
+class TestThemeContractStability(SimpleTestCase):
+    """A hook removed or renamed since the snapshot needs a major version.
+
+    Custom themes rely on every hook of their major version, so removing or
+    renaming one is a breaking change. Additions pass without touching the
+    snapshot.
+    """
+
+    def setUp(self):
+        self.snapshot = json.loads(SNAPSHOT_PATH.read_text())
+
+    def test_snapshot_matches_the_contract_major_version(self):
+        major = contract.CONTRACT_VERSION.split(".")[0]
+        snapshot_major = self.snapshot["version"].split(".")[0]
+        self.assertEqual(
+            major,
+            snapshot_major,
+            f"CONTRACT_VERSION is {contract.CONTRACT_VERSION} but "
+            f"{SNAPSHOT_PATH.name} is for {self.snapshot['version']}. After a "
+            "breaking change, add its note to docs/Themes.md and replace the "
+            "snapshot with smplfrm.themes.contract.as_dict().",
+        )
+
+    def test_no_hook_removed_or_renamed(self):
+        current = contract.as_dict()
+        for category, hooks in self.snapshot["hooks"].items():
+            with self.subTest(category=category):
+                removed = sorted(set(hooks) - set(current.get(category, [])))
+                self.assertEqual(
+                    removed,
+                    [],
+                    f"Theme contract {category} removed or renamed: {removed}. "
+                    "Custom themes rely on every hook in this major version: "
+                    "restore it, or make it a 2.0 change by setting "
+                    "CONTRACT_VERSION, adding a note to docs/Themes.md, and "
+                    f"replacing {SNAPSHOT_PATH.name}.",
+                )
+
+    def test_breaking_versions_have_a_docs_note(self):
+        major = int(contract.CONTRACT_VERSION.split(".")[0])
+        page = (DOCS_DIR / "Themes.md").read_text()
+        for version in range(2, major + 1):
+            with self.subTest(version=version):
+                self.assertIn(f"## Changes in {version}.0", page)
 
 
 class TestIndexSelfContainment(TestCase):

@@ -18,6 +18,7 @@ src/smplfrm/smplfrm/
   themes/          # Theme registry (named stylesheets, selected per config)
     base.py        # Theme class
     classic.py     # Classic theme declaration
+    contract.py    # Theme DOM contract: the hook list, published as docs/Themes.md
   presets/         # Config preset JSON files
   tasks/           # Core Celery tasks (non-plugin)
   templates/       # Django HTML templates
@@ -70,7 +71,9 @@ Core code (`celery.py`, `tasks/`) never directly imports plugin internals. The r
 - `main.js` never branches on the active theme. Rendering the themes list into a `<select>` is the only place theme data reaches JavaScript
 
 ### The theme contract
-Every theme must satisfy, and review enforces:
+The hooks a theme may rely on (ids, classes, `data-*` attributes, body classes, state classes, custom properties, keyframes) are listed once in `smplfrm/themes/contract.py` and published in `docs/Themes.md`. `tests/views/test_index_dom_contract.py` renders the page once per registered theme and once for a test-only fixture theme (`tests/themes/fixture_theme.py`), checks every hook, checks that the docs section matches the list, and fails when a hook in `tests/themes/theme_contract_snapshot.json` is removed or renamed. Hooks are stable for 1.x: add freely, remove or rename only in 2.0. After editing the list, regenerate the docs section with `uv run python -m smplfrm.themes.contract` from `src/smplfrm`.
+
+Every theme must satisfy, and review enforces (rules 1 and 3 are also checked by tests: a `:focus-visible` rule and a `prefers-reduced-motion: reduce` block in each stylesheet; rule 7 by a test that no theme id appears in `static/*.js`):
 1. A visible focus indicator on every interactive element, including controls whose native input is visually replaced (the toggle switches need an explicit `input:focus-visible + .slider` rule)
 2. WCAG AA contrast for all text, including over a white photograph for anything drawn on the frame
 3. A `prefers-reduced-motion: reduce` block that stops decorative motion, while leaving user-configured slideshow transitions alone

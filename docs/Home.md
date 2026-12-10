@@ -5,3 +5,4 @@ Welcome to the smplFrm wiki!
 - [Docker](Docker)
 - [Environment Variables](Environment-Variables)
 - [Settings](Settings)
+- [Themes](Themes)

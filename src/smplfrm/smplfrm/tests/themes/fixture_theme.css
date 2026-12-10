@@ -1,0 +1,55 @@
+/*
+ * Test-only theme for the DOM contract tests. Every selector, custom
+ * property, and animation name here must be a hook in
+ * smplfrm/themes/contract.py, so this file is what a minimal custom theme
+ * written from docs/Themes.md looks like.
+ */
+
+#bottom-bar {
+    color: white;
+}
+
+#progress-bar {
+    width: calc(var(--progress, 1) * 100%);
+    background: white;
+}
+
+body.photo-changed #bottom-bar {
+    animation-name: fadeIn;
+}
+
+#middle-section.has-setup-card .setup-card {
+    transition-duration: var(--card-fade-in);
+}
+
+.setup-card-title,
+.setup-card-line,
+.setup-card-steps,
+.setup-card-path {
+    color: white;
+}
+
+.task-toast,
+.rate-limit-toast,
+.app-toast {
+    background: black;
+}
+
+#logo-icon:focus-visible,
+.tab-btn:focus-visible {
+    outline: 2px solid white;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.photo-changed #bottom-bar,
+    .setup-card-in,
+    .setup-card-swap-in,
+    .setup-card-out,
+    .setup-card-leave {
+        animation: none;
+    }
+
+    .splash-logo {
+        transition: none;
+    }
+}
