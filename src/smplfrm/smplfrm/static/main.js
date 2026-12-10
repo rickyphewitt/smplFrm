@@ -260,12 +260,11 @@ const SETUP_CARD_CLASS = 'has-setup-card';
 
 /**
  * Shows a setup card in place of the splash logo when there is no photo to
- * show, and hides it once there is one. The images list reports the visible
- * count in `meta.pagination.count` and the unfiltered count in
- * `meta.library_count`: both 0 means the library is empty; photos in the
- * library but none visible means the active filter matches nothing. The
- * empty-library card is filled in server-side; the filter card gets the
- * active filter's name here, as text.
+ * show, and hides it once there is one. With 0 visible images the filtering
+ * switch picks the card: off means the library is empty; on shows the filter
+ * card, which also covers an empty folder, since the API has no total count.
+ * The empty-library card and the filter card's folder step are filled in
+ * server-side; the filter card gets the active filter's name here, as text.
  *
  * @param {object} [meta] - `meta` of a successful images list response
  */
@@ -275,19 +274,40 @@ async function updateSetupCards(meta) {
   const filterCard = document.getElementById('setup-card-filter');
   if (!middle || !emptyCard || !filterCard) return;
 
-  const visible = meta?.pagination?.count;
-  const showEmpty = visible === 0 && !meta?.library_count;
+  // null when the switch lookup fails: no card beats a wrong one.
+  const filtering =
+    meta?.pagination?.count === 0 ? await readFilteringEnabled() : null;
+  const showEmpty = filtering === false;
   // A failed lookup keeps the card's last text; with none yet, the card
   // stays hidden rather than showing blank lines.
   const filterLine = document.getElementById('setup-card-filter-line');
   const showFilter =
-    visible === 0 &&
-    meta?.library_count > 0 &&
+    filtering === true &&
     ((await fillFilterCard()) || Boolean(filterLine?.textContent));
 
   emptyCard.hidden = !showEmpty;
   filterCard.hidden = !showFilter;
   middle.classList.toggle(SETUP_CARD_CLASS, showEmpty || showFilter);
+}
+
+/**
+ * Reads the library filtering switch.
+ *
+ * @returns {Promise<boolean|null>} the switch, or null when it can't be read
+ */
+async function readFilteringEnabled() {
+  try {
+    const doc = await fetchJsonApi(buildApiUrl('library_filter_settings'));
+    const [settings] = unwrapResourceList(doc).resources;
+    if (!settings) throw new Error('Library filter settings missing');
+    return Boolean(settings.attributes?.enabled);
+  } catch (error) {
+    reportError(error, {
+      channel: 'silent',
+      fallback: 'Filtering setting lookup failed.',
+    });
+    return null;
+  }
 }
 
 /**

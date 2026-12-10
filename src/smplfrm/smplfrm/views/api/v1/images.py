@@ -76,18 +76,6 @@ class Images(StrictQueryMixin, viewsets.ModelViewSet):
             logger.error(f"Invalid sort profile: {e}")
             return self.service.get_ordered_images(None)
 
-    def list(self, request, *args, **kwargs):
-        """List visible images, adding ``meta.library_count``.
-
-        ``meta.library_count`` is the number of live images in the library
-        before the library filter applies. With ``meta.pagination.count`` at
-        0 it tells the frame whether the library is empty or the active filter
-        matches nothing. A count only, never a path.
-        """
-        response = super().list(request, *args, **kwargs)
-        response.data["meta"]["library_count"] = self.service.library_count()
-        return response
-
     def get_object(self):
         """Return 403 instead of 404 to prevent resource enumeration."""
         try:

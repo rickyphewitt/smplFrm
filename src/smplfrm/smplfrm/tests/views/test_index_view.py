@@ -345,6 +345,33 @@ class TestIndexViewEmptyLibraryCard(TestCase):
         self.assertIn("/app/&lt;b&gt;photos&lt;/b&gt;", content)
         self.assertNotIn("/app/<b>photos</b>", content)
 
+    @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/library"])
+    def test_filter_card_says_where_to_add_photos(self):
+        self.assertIn(
+            "If the folder is empty, add photos to "
+            '<code class="setup-card-path">/app/library</code>',
+            self.render().content.decode(),
+        )
+
+    @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/library", "/app/assets"])
+    def test_filter_card_joins_several_paths_with_or(self):
+        self.assertIn(
+            "If the folder is empty, add photos to "
+            '<code class="setup-card-path">/app/library</code> or '
+            '<code class="setup-card-path">/app/assets</code>',
+            self.render().content.decode(),
+        )
+
+    @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/<b>photos</b>"])
+    def test_filter_card_path_is_escaped(self):
+        content = self.render().content.decode()
+        self.assertIn(
+            "add photos to "
+            '<code class="setup-card-path">/app/&lt;b&gt;photos&lt;/b&gt;</code>',
+            content,
+        )
+        self.assertNotIn("<b>photos</b>", content)
+
     def test_cards_start_hidden_with_their_steps(self):
         content = self.render().content.decode()
         self.assertRegex(content, r'<div[^>]*id="setup-card-empty"[^>]*\bhidden\b')

@@ -172,14 +172,6 @@ class ImageService(BaseService, TaskReportingService):
         matching = Image.objects.filter(reduce(operator.or_, predicates)).values("pk")
         return base.filter(pk__in=matching)
 
-    def library_count(self) -> int:
-        """Return how many live images the library holds, ignoring the filter.
-
-        Compared with the visible count, it tells an empty library apart from
-        an active filter that matches nothing.
-        """
-        return Image.objects.filter(deleted=False).count()
-
     def read_by_file_name_and_file_path(
         self, file_name: str, file_path: str
     ) -> Optional[Image]:

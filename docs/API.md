@@ -383,13 +383,10 @@ Accept: application/vnd.api+json
       "page": 1,
       "pages": 10,
       "count": 50
-    },
-    "library_count": 62
+    }
   }
 }
 ```
-
-`meta.pagination.count` counts the images the active library filter lets through. `meta.library_count` counts every live image in the library, filter or not. When the first is `0`, the frame compares them: both `0` means the library is empty; a non-zero `library_count` means the active filter matches nothing.
 
 #### Get Image (GET)
 

@@ -67,43 +67,52 @@ class TestImageAPI(TestCase):
         self.assertIn("attributes", body["data"])
 
 
-class TestImageListLibraryCount(TestCase):
-    """The image list reports how many live images the library holds.
+class TestImageListMeta(TestCase):
+    """The image list ``meta`` holds pagination only.
 
-    The frame compares it with the filtered count to tell an empty library
-    from an active filter that matches nothing.
+    ``meta`` is for pagination, so no library-wide count rides along, not
+    even when the active filter hides every image.
     """
 
     def setUp(self):
         self.client = APIClient()
 
-    def library_count(self):
+    def list_body(self):
         response = self.client.get("/api/v1/images")
         self.assertEqual(response.status_code, 200)
-        return response.json()["meta"]["library_count"]
+        return response.json()
 
-    def test_empty_library_counts_zero(self):
-        self.assertEqual(self.library_count(), 0)
+    def test_empty_library_meta_is_pagination_only(self):
+        body = self.list_body()
 
-    def test_counts_live_images_and_skips_deleted_ones(self):
+        self.assertEqual(set(body), {"data", "links", "meta"})
+        self.assertEqual(
+            body["meta"], {"pagination": {"page": 1, "pages": 1, "count": 0}}
+        )
+
+    def test_listed_images_meta_is_pagination_only(self):
         make_image("a.jpg")
         make_image("b.jpg")
         make_image("gone.jpg", deleted=True)
 
-        self.assertEqual(self.library_count(), 2)
+        body = self.list_body()
 
-    def test_counts_images_the_active_filter_hides(self):
+        self.assertEqual(
+            body["meta"], {"pagination": {"page": 1, "pages": 1, "count": 2}}
+        )
+
+    def test_filter_hiding_every_image_adds_no_meta(self):
         make_image("a.jpg", tags=["beach"])
         make_image("b.jpg")
         set_filtering(True)
         activate_filter("frame")
 
-        response = self.client.get("/api/v1/images")
-        body = response.json()
+        body = self.list_body()
 
         self.assertEqual(body["data"], [])
-        self.assertEqual(body["meta"]["pagination"]["count"], 0)
-        self.assertEqual(body["meta"]["library_count"], 2)
+        self.assertEqual(
+            body["meta"], {"pagination": {"page": 1, "pages": 1, "count": 0}}
+        )
 
 
 class TestImageDimensionBoundsExploration(TestCase):

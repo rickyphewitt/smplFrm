@@ -46,6 +46,7 @@
         <ol class="setup-card-steps">
             <li id="setup-card-filter-step"></li>
             <li>Or add photos with its tags, then Settings → Library → Rescan</li>
+            <li>If the folder is empty, add photos to {% for library_dir in library_dirs %}<code class="setup-card-path">{{ library_dir }}</code>{% if not forloop.last %} or {% endif %}{% endfor %}</li>
         </ol>
     </div>
 </div>
