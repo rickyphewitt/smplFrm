@@ -35,7 +35,7 @@
         <p class="setup-card-line">smplFrm looks in <code class="setup-card-path">{{ library_dir }}</code></p>
         {% endfor %}
         <ol class="setup-card-steps">
-            <li>Put photos in that folder</li>
+            <li>Put photos in {% if library_dirs|length > 1 %}one of those folders{% else %}that folder{% endif %}</li>
             <li>Use {{ image_formats }}</li>
             <li>Settings → Library → Rescan</li>
         </ol>
@@ -46,7 +46,7 @@
         <ol class="setup-card-steps">
             <li id="setup-card-filter-step"></li>
             <li>Or add photos with its tags, then Settings → Library → Rescan</li>
-            <li>If the folder is empty, add photos to {% for library_dir in library_dirs %}<code class="setup-card-path">{{ library_dir }}</code>{% if not forloop.last %} or {% endif %}{% endfor %}</li>
+            <li>If the {% if library_dirs|length > 1 %}folders are{% else %}folder is{% endif %} empty, add photos to {% for library_dir in library_dirs %}<code class="setup-card-path">{{ library_dir }}</code>{% if not forloop.last %} or {% endif %}{% endfor %}</li>
         </ol>
     </div>
 </div>

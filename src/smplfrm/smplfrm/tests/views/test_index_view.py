@@ -355,12 +355,30 @@ class TestIndexViewEmptyLibraryCard(TestCase):
 
     @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/library", "/app/assets"])
     def test_filter_card_joins_several_paths_with_or(self):
+        content = self.render().content.decode()
         self.assertIn(
-            "If the folder is empty, add photos to "
+            "If the folders are empty, add photos to "
             '<code class="setup-card-path">/app/library</code> or '
             '<code class="setup-card-path">/app/assets</code>',
-            self.render().content.decode(),
+            content,
         )
+        self.assertNotIn("If the folder is empty", content)
+
+    @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/library"])
+    def test_filter_card_one_folder_is_singular(self):
+        self.assertNotIn("If the folders are empty", self.render().content.decode())
+
+    @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/library"])
+    def test_empty_card_one_folder_is_singular(self):
+        content = self.render().content.decode()
+        self.assertIn("<li>Put photos in that folder</li>", content)
+        self.assertNotIn("one of those folders", content)
+
+    @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/library", "/app/assets"])
+    def test_empty_card_several_folders_is_plural(self):
+        content = self.render().content.decode()
+        self.assertIn("<li>Put photos in one of those folders</li>", content)
+        self.assertNotIn("Put photos in that folder", content)
 
     @override_settings(SMPL_FRM_LIBRARY_DIRS=["/app/<b>photos</b>"])
     def test_filter_card_path_is_escaped(self):
@@ -377,7 +395,6 @@ class TestIndexViewEmptyLibraryCard(TestCase):
         self.assertRegex(content, r'<div[^>]*id="setup-card-empty"[^>]*\bhidden\b')
         self.assertRegex(content, r'<div[^>]*id="setup-card-filter"[^>]*\bhidden\b')
         self.assertIn("No photos found", content)
-        self.assertIn("Put photos in that folder", content)
         self.assertIn("Settings → Library → Rescan", content)
         self.assertIn("No photos match this filter", content)
         self.assertIn(
