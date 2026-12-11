@@ -12,9 +12,17 @@ import { reportError } from './uiErrors.js';
 //     -movflags +faststart -an -map_metadata -1 keep-awake.mp4
 const KEEP_AWAKE_VIDEO_PATH = './assets/keep-awake.mp4';
 
-// A tap or key press is the user gesture some browsers need before they
-// grant the lock or play a video.
-const GESTURE_EVENTS = ['pointerdown', 'keydown'];
+// The events that count as a user gesture (user activation) in the HTML
+// spec. A finger tap activates only on `pointerup` and `touchend`, not on
+// `pointerdown`, so all of these are listened to. Some browsers need one
+// before they play a video or grant the lock.
+const GESTURE_EVENTS = [
+  'pointerdown',
+  'pointerup',
+  'touchend',
+  'click',
+  'keydown',
+];
 
 /**
  * Builds the fallback video: muted, looping, inline, and invisible.
@@ -59,22 +67,26 @@ function createFallbackVideo() {
 /**
  * Keeps the screen from dimming while the frame is shown.
  *
- * Asks for a screen wake lock now, on every tap or key press while it holds
- * none, and whenever the page becomes visible again (the browser drops the
- * lock when the tab is hidden). The Wake Lock API needs a secure context
- * (HTTPS or localhost), so on a plain-http LAN address, or a browser without
- * it, a hidden looping video is played instead. If the lock is granted later,
- * the video is paused.
+ * Asks for a screen wake lock now, whenever the page becomes visible again
+ * (the browser drops the lock when the tab is hidden), when the browser
+ * drops it while the page stays visible, and on a tap or key press while
+ * neither the lock nor the video is running. The Wake Lock API needs a
+ * secure context (HTTPS or localhost), so on a plain-http LAN address, or a
+ * browser without it, a hidden looping video is played instead. If the lock
+ * is granted later, the video is paused.
  *
  * Returns a function that removes the listeners, releases the lock and
- * removes the video.
+ * removes the video. It also covers a request still in flight: a lock
+ * granted after stop() is released, and no video is created.
  */
 export function initKeepAwake() {
   let sentinel = null;
   let video = null;
   let pending = null;
+  let stopped = false;
 
   const holdsLock = () => Boolean(sentinel && !sentinel.released);
+  const isAwake = () => holdsLock() || Boolean(video && !video.paused);
 
   const requestLock = async () => {
     if (!navigator.wakeLock) {
@@ -82,9 +94,20 @@ export function initKeepAwake() {
     }
     try {
       const lock = await navigator.wakeLock.request('screen');
+      if (stopped) {
+        lock.release();
+        return false;
+      }
       lock.addEventListener('release', () => {
-        if (sentinel === lock) {
-          sentinel = null;
+        if (sentinel !== lock) {
+          return;
+        }
+        sentinel = null;
+        // Hiding the tab also releases the lock; visibilitychange covers
+        // that. A release while visible (battery saver, system policy) is
+        // asked for again here, so an untouched frame does not dim.
+        if (!stopped && document.visibilityState === 'visible') {
+          attempt();
         }
       });
       sentinel = lock;
@@ -108,8 +131,11 @@ export function initKeepAwake() {
     }
     try {
       await video.play();
+      if (stopped) {
+        video?.pause();
+      }
     } catch (error) {
-      // Usually "needs a user gesture"; the next tap tries again.
+      // Usually "needs a user gesture"; the next tap or key press tries again.
       reportError(error, {
         channel: 'silent',
         fallback: 'Keep-awake video blocked until the next tap',
@@ -125,17 +151,31 @@ export function initKeepAwake() {
       video?.pause();
       return;
     }
-    await playVideo();
+    if (!stopped) {
+      await playVideo();
+    }
+  };
+
+  // Gesture listeners are only needed while nothing keeps the screen on.
+  const listenForGestures = (on) => {
+    GESTURE_EVENTS.forEach((type) =>
+      on
+        ? document.addEventListener(type, attempt, { passive: true })
+        : document.removeEventListener(type, attempt),
+    );
   };
 
   // One attempt at a time, so a tap during the load request does not take
   // a second lock.
-  const attempt = () => {
+  function attempt() {
     pending ??= keepAwake().finally(() => {
       pending = null;
+      if (!stopped) {
+        listenForGestures(!isAwake());
+      }
     });
     return pending;
-  };
+  }
 
   const onVisibilityChange = () => {
     if (document.visibilityState === 'visible') {
@@ -143,16 +183,13 @@ export function initKeepAwake() {
     }
   };
 
-  GESTURE_EVENTS.forEach((type) =>
-    document.addEventListener(type, attempt, { passive: true }),
-  );
+  listenForGestures(true);
   document.addEventListener('visibilitychange', onVisibilityChange);
   attempt();
 
   return () => {
-    GESTURE_EVENTS.forEach((type) =>
-      document.removeEventListener(type, attempt),
-    );
+    stopped = true;
+    listenForGestures(false);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     sentinel?.release();
     sentinel = null;

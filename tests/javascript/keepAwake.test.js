@@ -3,10 +3,11 @@
  * Keep the screen awake, and the fullscreen button.
  *
  * A tablet used as a frame must not dim. initKeepAwake() asks for a screen
- * wake lock on load, again on a tap or key press while it holds none, and
- * again when the page becomes visible (the browser drops the lock when the
- * tab is hidden). Where the Wake Lock API is missing or refuses (plain http
- * on a LAN address, old iOS), it plays a tiny muted, looping video instead.
+ * wake lock on load, again when the page becomes visible (the browser drops
+ * the lock when the tab is hidden) or the lock is dropped while visible, and
+ * on a tap or key press while neither the lock nor the video is running.
+ * Where the Wake Lock API is missing or refuses (plain http on a LAN
+ * address, old iOS), it plays a tiny muted, looping video instead.
  *
  * initFullscreenButton() shows #fullscreen-btn only when the browser has the
  * Fullscreen API, and the button enters and leaves fullscreen.
@@ -23,7 +24,7 @@ const TEMPLATE_PATH = resolve(
 
 /** Lets queued promise callbacks run. */
 async function flush() {
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     await Promise.resolve();
   }
 }
@@ -209,7 +210,7 @@ describe('initKeepAwake', () => {
     expect(fallbackVideo().paused).toBe(false);
   });
 
-  it('takes the lock on a tap after a refusal and stops the video', async () => {
+  it('takes the lock when the page is shown again and stops the video', async () => {
     const request = vi
       .fn()
       .mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'))
@@ -220,12 +221,147 @@ describe('initKeepAwake', () => {
     await flush();
     expect(fallbackVideo().paused).toBe(false);
 
-    tap();
+    setVisibility('hidden');
+    setVisibility('visible');
     await flush();
 
     expect(request).toHaveBeenCalledTimes(2);
     expect(pauseSpy).toHaveBeenCalled();
     expect(fallbackVideo().paused).toBe(true);
+  });
+
+  it('retries the video on pointerup, the event a finger tap activates on', async () => {
+    setWakeLock(undefined);
+    playSpy.mockImplementationOnce(() =>
+      Promise.reject(new DOMException('needs a gesture', 'NotAllowedError')),
+    );
+
+    stop = mod.initKeepAwake();
+    await flush();
+    document.dispatchEvent(new window.Event('pointerup', { bubbles: true }));
+    await flush();
+
+    expect(playSpy).toHaveBeenCalledTimes(2);
+    expect(fallbackVideo().paused).toBe(false);
+  });
+
+  it('retries the video on a key press', async () => {
+    setWakeLock(undefined);
+    playSpy.mockImplementationOnce(() =>
+      Promise.reject(new DOMException('needs a gesture', 'NotAllowedError')),
+    );
+
+    stop = mod.initKeepAwake();
+    await flush();
+    document.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+    await flush();
+
+    expect(playSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops listening for taps once the video is running', async () => {
+    const request = vi.fn(async () => {
+      throw new DOMException('denied', 'NotAllowedError');
+    });
+    setWakeLock({ request });
+
+    stop = mod.initKeepAwake();
+    await flush();
+    expect(fallbackVideo().paused).toBe(false);
+
+    for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) {
+      document.dispatchEvent(new window.Event(type, { bubbles: true }));
+    }
+    await flush();
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends one request at a time when tapped before the first resolves', async () => {
+    let grant;
+    const request = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          grant = () => resolve(fakeSentinel());
+        }),
+    );
+    setWakeLock({ request });
+
+    stop = mod.initKeepAwake();
+    tap();
+    tap();
+    await flush();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    grant();
+    await flush();
+    tap();
+    await flush();
+
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again when the browser drops the lock while the page is visible', async () => {
+    const sentinels = [];
+    const request = vi.fn(async () => {
+      const sentinel = fakeSentinel();
+      sentinels.push(sentinel);
+      return sentinel;
+    });
+    setWakeLock({ request });
+
+    stop = mod.initKeepAwake();
+    await flush();
+    await sentinels[0].release();
+    await flush();
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(sentinels[1].released).toBe(false);
+  });
+
+  it('releases a lock granted after stop() and creates no video', async () => {
+    const sentinel = fakeSentinel();
+    let grant;
+    const request = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          grant = () => resolve(sentinel);
+        }),
+    );
+    setWakeLock({ request });
+
+    stop = mod.initKeepAwake();
+    stop();
+    stop = undefined;
+    grant();
+    await flush();
+
+    expect(sentinel.release).toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(fallbackVideo()).toBeNull();
+  });
+
+  it('creates no video when a refusal arrives after stop()', async () => {
+    let refuse;
+    const request = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(new DOMException('denied', 'NotAllowedError'));
+        }),
+    );
+    setWakeLock({ request });
+
+    stop = mod.initKeepAwake();
+    stop();
+    stop = undefined;
+    refuse();
+    await flush();
+
+    expect(fallbackVideo()).toBeNull();
+    expect(playSpy).not.toHaveBeenCalled();
   });
 
   it('does nothing while the page is hidden', async () => {

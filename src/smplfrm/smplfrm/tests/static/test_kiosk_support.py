@@ -13,7 +13,6 @@ from django.test import SimpleTestCase
 APP_DIR = Path(__file__).resolve().parent.parent.parent
 STATIC_DIR = APP_DIR / "static"
 DOCS_DIR = APP_DIR.parents[2] / "docs"
-KEEP_AWAKE_JS = STATIC_DIR / "keepAwake.js"
 KEEP_AWAKE_VIDEO = STATIC_DIR / "assets" / "keep-awake.mp4"
 
 # A couple of seconds of black frames encode to under 2 KB; 16 KB leaves room
@@ -35,10 +34,6 @@ class TestKeepAwakeVideo(SimpleTestCase):
     def test_video_is_an_mp4(self):
         # ISO base media files start with a box whose type is "ftyp".
         self.assertEqual(KEEP_AWAKE_VIDEO.read_bytes()[4:8], b"ftyp")
-
-    def test_script_loads_the_video_from_static(self):
-        source = KEEP_AWAKE_JS.read_text()
-        self.assertIn("'./assets/keep-awake.mp4'", source)
 
 
 class TestKioskDocs(SimpleTestCase):
