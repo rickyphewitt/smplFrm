@@ -171,7 +171,9 @@ BODY_CLASSES = [
 ]
 
 # Classes the static JavaScript adds and removes on elements other than
-# <body>, so they never appear in the rendered markup.
+# <body>. JavaScript toggles other classes too; only these are contract
+# hooks. "active" marks the selected tab and its panel (.tab-btn.active,
+# .tab-content.active); "show" marks a visible toast or #error-message.
 STATE_CLASSES = [
     "has-setup-card",
     "setup-card-in",
@@ -180,6 +182,8 @@ STATE_CLASSES = [
     "setup-card-leave",
     "rate-limit-toast",
     "app-toast",
+    "active",
+    "show",
 ]
 
 # CSS custom properties set by main.js or defined in base.css for themes

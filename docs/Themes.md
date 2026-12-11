@@ -21,7 +21,7 @@ Every theme must meet these rules. Tests check the ones marked **Tested**; revie
 
 | Rule | Checked by |
 |------|------------|
-| A `@media (prefers-reduced-motion: reduce)` block that stops decorative motion but leaves the slideshow transitions alone | **Tested** |
+| A `@media (prefers-reduced-motion: reduce)` block that stops decorative motion but leaves the slideshow transitions alone | **Tested** (block present) |
 | A visible focus indicator on every control, with at least one `:focus-visible` rule (toggle switches need `input:focus-visible + .slider`) | **Tested** (rule present) |
 | No theme id in any `static/*.js` file: JavaScript never branches on the theme | **Tested** |
 | WCAG AA contrast for all text, including text drawn over a white photo | Review |
@@ -33,6 +33,7 @@ Every theme must meet these rules. Tests check the ones marked **Tested**; revie
 
 - `--progress` on `#progress-bar` is a number from 0 to 1, updated 100 times per photo.
 - `body.photo-changed` is replayed each time a new photo shows, so `body.photo-changed #bottom-bar { animation: ... }` restarts on every photo.
+- `.active` marks the selected tab (`.tab-btn.active`) and the shown tab panel (`.tab-content.active`). `.show` marks a visible toast or `#error-message`.
 - `body.cursor-idle` is set after 30 seconds without mouse movement. `base.css` already hides the cursor, so a theme needs no rule.
 - The corner toasts (`.task-toast`, `.rate-limit-toast`, `.app-toast`) are placed by `base.css`. Style them with ordinary selectors.
 - The setup cards (`#setup-card-empty`, `#setup-card-filter`) get one motion class at a time (`.setup-card-in`, `.setup-card-swap-in`, `.setup-card-out`, `.setup-card-leave`), and `#middle-section` gets `.has-setup-card`. List the four motion classes in your reduced-motion `animation: none` rule and `.splash-logo` in its `transition: none` rule. Do not set `display` on `.setup-card`.
@@ -197,6 +198,8 @@ Contract version: **1.0**
 - `setup-card-leave`
 - `rate-limit-toast`
 - `app-toast`
+- `active`
+- `show`
 
 ### CSS custom properties
 

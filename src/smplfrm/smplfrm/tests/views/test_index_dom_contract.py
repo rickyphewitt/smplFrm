@@ -22,6 +22,7 @@ would break in any template that omits them, so their absence is asserted.
 
 import json
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 from django.contrib.staticfiles import finders
@@ -76,13 +77,42 @@ def static_js_text():
     )
 
 
-def has_element_id(html, element_id):
-    """True when a tag carries ``id="element_id"`` as its own attribute.
+def strip_js_comments(js_text):
+    """Drop ``/* */`` comments and whole-line ``//`` comments.
 
-    Anchored to a tag and a preceding space, so ``data-x-id="..."`` and text
-    outside a tag do not count.
+    shortcut: a ``//`` comment after code on the same line is kept, because
+    telling it from ``//`` inside a string (a URL) needs a JS tokenizer. Use
+    one if a hook is ever named only in such a trailing comment.
     """
-    return re.search(rf'<[^>]+\sid="{re.escape(element_id)}"', html) is not None
+    js_text = re.sub(r"/\*.*?\*/", "", js_text, flags=re.S)
+    return re.sub(r"^\s*//.*$", "", js_text, flags=re.M)
+
+
+class PageHooks(HTMLParser):
+    """Collects the ids, class tokens and data-* names of real tags.
+
+    HTMLParser hands comments and <script> bodies over as text, never as
+    tags, so a hook named only there does not count.
+    """
+
+    def __init__(self, html):
+        super().__init__()
+        self.ids = set()
+        self.classes = set()
+        self.data_attrs = set()
+        self.feed(html)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name == "id" and value:
+                self.ids.add(value)
+            elif name == "class" and value:
+                self.classes.update(value.split())
+            elif name.startswith("data-"):
+                self.data_attrs.add(name)
+
+    handle_startendtag = handle_starttag
 
 
 def has_keyframes(css_text, name):
@@ -131,6 +161,9 @@ class TestIndexDomContract(ThemeFixtureMixin, TestCase):
         create_active_config(theme.id)
         return self.client.get("/").content.decode()
 
+    def render_hooks(self, theme):
+        return PageHooks(self.render(theme))
+
     def test_runs_for_every_registered_theme_and_the_fixture(self):
         ids = [theme.id for theme in self.themes]
         expected = [cls().id for cls in THEME_REGISTRY] + [ContractFixtureTheme().id]
@@ -143,41 +176,42 @@ class TestIndexDomContract(ThemeFixtureMixin, TestCase):
 
     def test_expected_ids_present(self):
         for theme in self.themes:
-            content = self.render(theme)
+            hooks = self.render_hooks(theme)
             for element_id in EXPECTED_IDS:
                 with self.subTest(theme=theme.id, element_id=element_id):
-                    self.assertTrue(
-                        has_element_id(content, element_id),
+                    self.assertIn(
+                        element_id,
+                        hooks.ids,
                         f"Theme contract hook id {element_id!r} is missing from "
                         f"the page rendered with theme {theme.id!r}.",
                     )
 
     def test_expected_classes_present(self):
         for theme in self.themes:
-            content = self.render(theme)
+            hooks = self.render_hooks(theme)
             for class_name in EXPECTED_CLASSES + EXPECTED_CONTROL_CLASSES:
                 with self.subTest(theme=theme.id, class_name=class_name):
-                    self.assertIsNotNone(
-                        re.search(
-                            rf'class="[^"]*\b{re.escape(class_name)}\b[^"]*"', content
-                        ),
+                    self.assertIn(
+                        class_name,
+                        hooks.classes,
                         f"Theme contract hook class {class_name!r} is missing "
                         f"from the page rendered with theme {theme.id!r}.",
                     )
 
     def test_expected_data_attributes_present(self):
         for theme in self.themes:
-            content = self.render(theme)
+            hooks = self.render_hooks(theme)
             for attr in EXPECTED_DATA_ATTRS:
                 with self.subTest(theme=theme.id, attr=attr):
-                    self.assertTrue(
-                        f"{attr}=" in content,
+                    self.assertIn(
+                        attr,
+                        hooks.data_attrs,
                         f"Theme contract hook attribute {attr!r} is missing "
                         f"from the page rendered with theme {theme.id!r}.",
                     )
 
     def test_body_and_state_classes_set_by_static_js(self):
-        js_text = static_js_text()
+        js_text = strip_js_comments(static_js_text())
         for class_name in EXPECTED_BODY_CLASSES + EXPECTED_STATE_CLASSES:
             with self.subTest(class_name=class_name):
                 self.assertRegex(
@@ -270,9 +304,31 @@ class TestContractMatchers(SimpleTestCase):
         self.assertTrue(has_focus_visible_rule(".btn:focus-visible { }"))
 
     def test_id_must_be_its_own_attribute(self):
-        self.assertFalse(has_element_id('<div data-for-id="bottom-bar">', "bottom-bar"))
-        self.assertFalse(has_element_id('<p>id="bottom-bar"</p>', "bottom-bar"))
-        self.assertTrue(has_element_id('<div class="x" id="bottom-bar">', "bottom-bar"))
+        self.assertNotIn("bottom-bar", PageHooks('<div data-for-id="bottom-bar">').ids)
+        self.assertNotIn("bottom-bar", PageHooks('<p>id="bottom-bar"</p>').ids)
+        self.assertIn("bottom-bar", PageHooks("<div class='x' id='bottom-bar'>").ids)
+
+    def test_id_in_comment_or_script_does_not_count(self):
+        html = (
+            '<!-- <div id="bottom-bar"> -->'
+            "<script>const t = '<div id=\"bottom-bar\">';</script>"
+        )
+        self.assertNotIn("bottom-bar", PageHooks(html).ids)
+
+    def test_class_matches_whole_tokens(self):
+        hooks = PageHooks('<a class="btn-primary  wide">')
+        self.assertNotIn("btn", hooks.classes)
+        self.assertEqual(hooks.classes, {"btn-primary", "wide"})
+
+    def test_data_attribute_matches_whole_name(self):
+        self.assertNotIn("data-tab", PageHooks('<a data-tab-x="1">').data_attrs)
+        self.assertIn("data-tab", PageHooks('<a data-tab="1">').data_attrs)
+
+    def test_js_comments_do_not_count(self):
+        js = "/* add('gone') */\n  // add('gone')\nadd('kept'); // ok"
+        stripped = strip_js_comments(js)
+        self.assertNotIn("'gone'", stripped)
+        self.assertIn("'kept'", stripped)
 
 
 class TestFixtureThemeUsesOnlyContractHooks(SimpleTestCase):

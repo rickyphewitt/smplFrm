@@ -140,7 +140,9 @@
       "setup-card-out",
       "setup-card-leave",
       "rate-limit-toast",
-      "app-toast"
+      "app-toast",
+      "active",
+      "show"
     ],
     "custom_properties": [
       "--progress",
