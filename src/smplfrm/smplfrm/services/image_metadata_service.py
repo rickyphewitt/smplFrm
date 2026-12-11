@@ -1,6 +1,6 @@
 import logging
 import re
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Optional
 from datetime import datetime, timedelta
 from django.db.models import QuerySet
 
@@ -121,61 +121,84 @@ class ImageMetadataService(BaseService):
         """
         return ImageMetadata.objects.get(image__external_id=image_ext_id)
 
+    # EXIF date tags, most trusted first: when the shutter fired, when the
+    # photo was digitized, when the file was last changed by software.
+    EXIF_DATE_KEYS = ("DateTimeOriginal", "DateTimeDigitized", "DateTime")
+
+    EXIF_DATE_FORMATS = (
+        "%Y:%m:%d %H:%M:%S",  # '2014:10:18 13:49:12'
+        "%Y:%m:%d %H:%M:%S.%f",  # '2014:07:25 19:39:59.283'
+        "%Y:%m:%d %H:%M:%S%z",  # '2014:03:19 18:15:53+00:00'
+    )
+
     def extract_date(
         self, image_path: str, image_meta: Dict[str, Any]
-    ) -> Optional[Union[datetime, str]]:
-        """Extract date from image path or metadata.
+    ) -> Optional[datetime]:
+        """Extract the date a photo was taken.
+
+        With "Date From File Path" on, only the YYYY/MM folder in the path is
+        used. Otherwise the EXIF date tags are tried in EXIF_DATE_KEYS order,
+        then the path. The file's modified time is never used.
 
         Args:
             image_path: File path of the image
             image_meta: EXIF metadata dictionary
 
         Returns:
-            Parsed datetime object, date string, or None
+            Parsed datetime, or None when no source has a valid date
         """
         from smplfrm.services.config_service import ConfigService
 
         if ConfigService().load_config().force_date_from_path:
-            date_str = self.parse_date_from_path(image_path)
-            logger.info(f"Found Date String {date_str} from path.")
-            return date_str
+            date = self.parse_date_from_path(image_path)
+            logger.info(f"Found date {date} from path.")
+            return date
 
-        if "DateTime" not in image_meta:
-            logger.error(
-                f"Unable to Find DateTime in image meta: {image_meta}, defaulting to image name."
-            )
-            image_meta.update({"DateTime": "Unknown"})
+        date = self.parse_date_from_meta(image_meta)
+        if date is None:
+            date = self.parse_date_from_path(image_path)
+        if date is None:
+            logger.info(f"No date found in EXIF or path for image: {image_path}")
+        return date
 
-        return self.parse_date_from_meta(image_meta)
-
-    def parse_date_from_meta(
-        self, image_meta: Dict[str, Any]
-    ) -> Optional[Union[datetime, str]]:
-        """Parse date from EXIF metadata.
+    def parse_date_from_meta(self, image_meta: Dict[str, Any]) -> Optional[datetime]:
+        """Parse the first valid EXIF date tag.
 
         Args:
             image_meta: EXIF metadata dictionary
 
         Returns:
-            Parsed datetime object or original string if parsing fails
+            Parsed datetime, or None when no tag holds a valid date
         """
-        manual_dt_parsing = [
-            "%Y:%m:%d %H:%M:%S",  # '2014:10:18 13:49:12'
-            "%Y:%m:%d %H:%M:%S.%f",  # '2014:07:25 19:39:59.283'
-            "%Y:%m:%d %H:%M:%S%z",  # '2014:03:19 18:15:53+00:00'
-        ]
+        for key in self.EXIF_DATE_KEYS:
+            date = self.parse_exif_date(image_meta.get(key))
+            if date is not None:
+                return date
+        return None
 
-        string_date = image_meta["DateTime"]
+    def parse_exif_date(self, value: Any) -> Optional[datetime]:
+        """Parse one EXIF date value.
 
-        for dt_format in manual_dt_parsing:
+        Blank and zero values such as '0000:00:00 00:00:00' fail every
+        format, so they return None.
+
+        Args:
+            value: Raw EXIF value
+
+        Returns:
+            Parsed datetime, or None when the value is not a valid date
+        """
+        if not isinstance(value, str):
+            return None
+        value = value.strip().strip("\x00")
+        for dt_format in self.EXIF_DATE_FORMATS:
             try:
-                return datetime.strptime(string_date, dt_format)
-            except Exception as e:
+                return datetime.strptime(value, dt_format)
+            except ValueError as e:
                 logger.debug(
-                    f"Failed to parse DateTime '{string_date}' with format '{dt_format}': {e}"
+                    f"Failed to parse EXIF date '{value}' with format '{dt_format}': {e}"
                 )
-
-        return string_date
+        return None
 
     def parse_date_from_path(self, path: str) -> Optional[datetime]:
         """Parse date from file path using YYYY/MM pattern.

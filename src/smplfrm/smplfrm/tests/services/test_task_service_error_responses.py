@@ -21,11 +21,14 @@ class TestLibraryServiceErrorResponses(TestCase):
         service = LibraryService()
         task = Task.objects.create(task_type=TaskType.RESCAN_LIBRARY)
 
-        # Mock image_service.create to raise an exception with sensitive details
+        # Fail a scan-level lookup with sensitive details. Per-photo errors
+        # are skipped, so they cannot fail the task.
         sensitive_error = "UNIQUE constraint failed: smplfrm_image.file_path"
 
         with patch.object(
-            service.image_service, "create", side_effect=RuntimeError(sensitive_error)
+            service.image_service,
+            "read_by_file_name_and_file_path",
+            side_effect=RuntimeError(sensitive_error),
         ):
             with patch.object(service, "fail_task") as mock_fail_task:
                 with self.assertRaises(RuntimeError):
