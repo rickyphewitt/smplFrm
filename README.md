@@ -32,7 +32,7 @@ ___
 The recommended way to run smplFrm is with Docker Compose. The image bundles the web server, Celery worker, and Celery beat into a single container — only Redis is needed as a separate service.
 
 ### Docker Compose
-Create a `compose.yaml` with the following (or use the one at [docker/compose/compose.yaml](docker/compose/compose.yaml)). Until the first release after v0.6.0 is out, use `dke39vsh3gghs/smplfrm:latest` (see [the image name note](#docker-hub-labels)).
+Create a `compose.yaml` with the following (or use the one at [docker/compose/compose.yaml](docker/compose/compose.yaml)). `smplfrm/smplfrm:latest` exists from v0.7.0 on. Until v0.7.0 is out, use `dke39vsh3gghs/smplfrm:v0.6.0` instead (see [the image name note](#docker-hub-labels)).
 ```yaml
 services:
     smpl_frm:
@@ -49,6 +49,7 @@ services:
             - SMPL_FRM_STOP_TIMEOUT=35
         volumes:
             - /path/to/your/photos:/app/library
+            - smplfrm-db:/app/src/smplfrm/db
         depends_on:
           - cache
 
@@ -57,9 +58,12 @@ services:
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
             - REDIS_PASSWORD=change-me
-        restart: always
+        restart: unless-stopped
+
+volumes:
+  smplfrm-db:
 ```
-Run `docker compose up -d` and browse to `http://localhost:8321`.
+Run `docker compose up -d` and browse to `http://localhost:8321`. The `smplfrm-db` volume keeps your settings when you update the image.
 
 For detailed configuration see the [Docker wiki page](https://github.com/rickyphewitt/smplFrm/wiki/Docker).
 

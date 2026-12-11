@@ -4,68 +4,7 @@ smplFrm is distributed as a single Docker image that bundles the Django web serv
 
 ## Quick Start
 
-Until the first release after v0.6.0 is out, use `dke39vsh3gghs/smplfrm:latest` (see [Docker Hub](#docker-hub)).
-
-```yaml
-services:
-    smpl_frm:
-        image: smplfrm/smplfrm:latest
-        restart: unless-stopped
-        stop_grace_period: 40s
-        ports:
-          - "8321:8321"
-        environment:
-            - SMPL_FRM_LIBRARY_DIRS=/app/library
-            - REDIS_HOST=cache
-            - REDIS_PASSWORD=change-me
-            - PYTHONUNBUFFERED=1
-            - SMPL_FRM_STOP_TIMEOUT=35
-        volumes:
-            - /path/to/your/photos:/app/library
-        depends_on:
-          - cache
-
-    cache:
-        image: redis:8.12.0-alpine
-        command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
-        environment:
-            - REDIS_PASSWORD=change-me
-        restart: always
-```
-
-```bash
-docker compose up -d
-```
-
-Browse to `http://localhost:8321`.
-
-## Architecture
-
-On start, the entrypoint script first:
-
-1. Writes the version file.
-2. Collects static files and runs database migrations. If either fails, the container exits.
-
-Only then does it start three processes:
-
-1. **Celery worker** — processes background tasks (image caching, library scanning)
-2. **Celery beat** — schedules periodic tasks
-3. **Gunicorn** — serves the web UI and REST API
-
-The entrypoint watches all three. If one of them exits, it stops the other two and the container exits with a non-zero code. The examples here set `restart: unless-stopped` on the smplFrm service, so Docker starts it again. Without a `restart:` policy the container stays stopped.
-
-`docker stop` sends `SIGTERM` to all three. Gunicorn gives in-flight requests up to 30 seconds, and the Celery worker finishes its running tasks.
-
-Stopping is bounded: after `SIGTERM`, the entrypoint waits up to `SMPL_FRM_STOP_TIMEOUT` seconds (default `8`) for all three, then sends `SIGKILL` to any still running. This applies both to `docker stop` and to the case where one process exits. The default stays under Docker's 10 second stop timeout, so a long library scan cannot keep a failed container from exiting and restarting. The examples here raise both so Gunicorn gets its full 30 seconds: `SMPL_FRM_STOP_TIMEOUT=35` with `stop_grace_period: 40s`. Keep `stop_grace_period` a few seconds above `SMPL_FRM_STOP_TIMEOUT`. With compose, nothing else is needed: `stop_grace_period` also sets the container's stop timeout, so a plain `docker stop` waits 40 seconds too. The shipped [docker/compose](https://github.com/rickyphewitt/smplFrm/tree/main/docker/compose) setup sets `SMPL_FRM_STOP_TIMEOUT` in `config.env`. With plain `docker run`, set both: `-e SMPL_FRM_STOP_TIMEOUT=35 --stop-timeout 40`.
-
-## Volume Mounts
-
-| Mount | Container Path | Description |
-|-------|---------------|-------------|
-| Photo library | `/app/library` | Your photo directories. Set `SMPL_FRM_LIBRARY_DIRS` to match. |
-| Database | `/app/src/smplfrm/db` | SQLite database for persistent config, tasks, and plugin state. Optional — a new DB is created if not mounted. |
-
-### Example with DB persistence
+`smplfrm/smplfrm:latest` exists from v0.7.0 on. Until v0.7.0 is out, use `dke39vsh3gghs/smplfrm:v0.6.0` instead (see [Docker Hub](#docker-hub)).
 
 ```yaml
 services:
@@ -92,11 +31,43 @@ services:
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
             - REDIS_PASSWORD=change-me
-        restart: always
+        restart: unless-stopped
 
 volumes:
   smplfrm-db:
 ```
+
+```bash
+docker compose up -d
+```
+
+Browse to `http://localhost:8321`. The `smplfrm-db` volume keeps your settings when you update the image (see [Volume Mounts](#volume-mounts)).
+
+## Architecture
+
+On start, the entrypoint script first:
+
+1. Writes the version file.
+2. Collects static files and runs database migrations. If either fails, the container exits.
+
+Only then does it start three processes:
+
+1. **Celery worker** — processes background tasks (image caching, library scanning)
+2. **Celery beat** — schedules periodic tasks
+3. **Gunicorn** — serves the web UI and REST API
+
+The entrypoint watches all three. If one of them exits, it stops the other two and the container exits with a non-zero code. The examples here set `restart: unless-stopped` on the smplFrm service, so Docker starts it again. Without a `restart:` policy the container stays stopped.
+
+`docker stop` sends `SIGTERM` to all three. Gunicorn gives in-flight requests up to 30 seconds, and the Celery worker finishes its running tasks.
+
+Stopping is bounded: after `SIGTERM`, the entrypoint waits up to `SMPL_FRM_STOP_TIMEOUT` seconds (default `8`) for all three, then sends `SIGKILL` to any still running. This applies both to `docker stop` and to the case where one process exits. The default stays under Docker's 10 second stop timeout, so a long library scan cannot keep a failed container from exiting and restarting. The examples here raise both so Gunicorn gets its full 30 seconds: `SMPL_FRM_STOP_TIMEOUT=35` with `stop_grace_period: 40s`. Keep `stop_grace_period` a few seconds above `SMPL_FRM_STOP_TIMEOUT`. With compose, nothing else is needed: `stop_grace_period` also sets the container's stop timeout, so a plain `docker stop` waits 40 seconds too. The shipped [docker/compose](https://github.com/rickyphewitt/smplFrm/tree/main/docker/compose) setup sets `SMPL_FRM_STOP_TIMEOUT` in `config.env`. With plain `docker run`, set both: `-e SMPL_FRM_STOP_TIMEOUT=35 --stop-timeout 40`.
+
+## Volume Mounts
+
+| Mount | Container Path | Description |
+|-------|---------------|-------------|
+| Photo library | `/app/library` | Your photo directories. Set `SMPL_FRM_LIBRARY_DIRS` to match. |
+| Database | `/app/src/smplfrm/db` | SQLite database (`db.sqlite3`) for config, tasks, and plugin state. Without this mount a new, empty DB is created each time the container is recreated, so settings are lost on update. The [Quick Start](#quick-start) mounts it as the `smplfrm-db` volume. |
 
 ## Environment Variables
 
@@ -121,12 +92,54 @@ Pull request images are in a separate repo, [`smplfrm/smplfrm-pr`](https://hub.d
 
 ## Updating
 
+Back up the database first. An update runs database migrations. A rollback needs this backup; older images are not tested against a migrated database.
+
+1. Stop smplFrm and copy `db.sqlite3` out of the container:
+
+   ```bash
+   docker compose stop smpl_frm
+   docker compose cp smpl_frm:/app/src/smplfrm/db/db.sqlite3 ./db.sqlite3.bak
+   ```
+
+   If you mount a host folder instead of a named volume, copy `db.sqlite3` from that folder while smplFrm is stopped.
+2. Pull the new image and start it:
+
+   ```bash
+   docker compose pull
+   docker compose up -d
+   ```
+
+3. Check the logs: `docker compose logs smpl_frm`. Migrations run automatically on startup, before the web server starts. If one fails, the container exits.
+
+Keep the backup until the new version works.
+
+Without a DB mount (see [Volume Mounts](#volume-mounts)), every update starts with an empty database and your settings are lost.
+
+### Restore a backup
+
+To go back to the copy you made, put it in place while smplFrm is stopped:
+
 ```bash
-docker compose pull
-docker compose up -d
+docker compose stop smpl_frm
+docker compose cp ./db.sqlite3.bak smpl_frm:/app/src/smplfrm/db/db.sqlite3
+docker compose start smpl_frm
 ```
 
-Migrations run automatically on container startup.
+To roll back the version too, set `image:` to the old tag before `docker compose up -d`. If you mount a host folder, copy the file back into that folder instead.
+
+### Upgrade notes
+
+#### 0.7.0
+
+- New migrations `0014` to `0016` add photo tags and library filters. They run on first start.
+- **Gallery is now the default theme.** The built-in presets (`smplFrm Default`, Info, Media, Minimal) switch to Gallery on first start. If you never saved your own config, your frame changes. A config you saved yourself keeps its theme. To go back, pick Classic under Settings → Display → Theme and save. In Gallery the settings icon is bottom-right, faint until you hover over it.
+- Classic still works. It is deprecated, and its removal is planned for 1.0. Configs still set to Classic would then fall back to Gallery.
+- New: library filters (Settings → Filters). They are off until you turn one on. Filter rules list only tags found by a library scan, so run **Rescan Library** on the Library tab once after the update.
+- Photo file extensions now match in any case, so `.JPG` and `.jpeg` files are found. Photos that were skipped before can appear after a rescan.
+- The container now exits when the web server, Celery worker or Celery beat stops. Set `restart: unless-stopped` on `smpl_frm` so Docker starts it again. Without it, the container stays stopped.
+- New variable `SMPL_FRM_STOP_TIMEOUT` (default `8`) bounds how long the container waits on stop. To give the web server its full 30 seconds, set `SMPL_FRM_STOP_TIMEOUT=35` and `stop_grace_period: 40s`, as in the [Quick Start](#quick-start).
+- The image moved to `smplfrm/smplfrm`. `dke39vsh3gghs/smplfrm` still gets the same tags; this is planned for two more releases.
+- The examples now use Redis `8.12.0-alpine` (was `7.4`). See the note below if you go back to Redis 7.4.
 
 Redis 7.4 cannot read data saved by Redis 8 ("Can't handle RDB format version"). If you keep Redis data in a volume and need to go back to Redis 7.4, remove that volume first. It holds only the image cache, which refills on demand, and queued background tasks, which are lost.
 
