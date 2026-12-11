@@ -18,6 +18,7 @@ src/smplfrm/smplfrm/
   themes/          # Theme registry (named stylesheets, selected per config)
     base.py        # Theme class
     classic.py     # Classic theme declaration
+    contract.py    # Theme DOM contract: the hook list, published as docs/Themes.md
   presets/         # Config preset JSON files
   tasks/           # Core Celery tasks (non-plugin)
   templates/       # Django HTML templates
@@ -29,7 +30,7 @@ src/smplfrm/smplfrm/
     models/
     services/
     plugins/       # Plugin tests (spotify/, weather/)
-    themes/        # Theme registry tests
+    themes/        # Theme registry tests, contract fixture theme, contract snapshot
     views/
     tasks/
     docker/        # Contract tests for docker/images scripts
@@ -70,7 +71,9 @@ Core code (`celery.py`, `tasks/`) never directly imports plugin internals. The r
 - `main.js` never branches on the active theme. Rendering the themes list into a `<select>` is the only place theme data reaches JavaScript
 
 ### The theme contract
-Every theme must satisfy, and review enforces:
+The hooks that stay stable for a theme (ids, classes, shared control classes, `data-*` attributes, body classes, state classes, custom properties, keyframes) are listed once in `smplfrm/themes/contract.py` and published in `docs/Themes.md`. `tests/views/test_index_dom_contract.py` renders the page once per registered theme and once for a test-only fixture theme (`tests/themes/fixture_theme.py`), checks every hook, checks that the docs section matches the list, and fails when a hook in `tests/themes/theme_contract_snapshot.json` is removed or renamed. Listed hooks are stable for 1.x: add freely, remove or rename only in 2.0. Other settings-screen markup and nesting may change in any 1.x release, so themes style controls by their listed class, not their position. After editing the list, regenerate the docs section with `uv run python -m smplfrm.themes.contract` from `src/smplfrm`.
+
+Every theme must satisfy, and review enforces (rules 1 and 3 are also checked by tests: a `:focus-visible` rule and a `prefers-reduced-motion: reduce` block in each stylesheet; rule 7 by a test that no theme id appears in `static/*.js`):
 1. A visible focus indicator on every interactive element, including controls whose native input is visually replaced (the toggle switches need an explicit `input:focus-visible + .slider` rule)
 2. WCAG AA contrast for all text, including over a white photograph for anything drawn on the frame
 3. A `prefers-reduced-motion: reduce` block that stops decorative motion, while leaving user-configured slideshow transitions alone
@@ -80,12 +83,7 @@ Every theme must satisfy, and review enforces:
 7. No theme-dependent JavaScript
 
 ### Hooks available to themes
-Theme-neutral signals `main.js` provides for every theme; a theme may use or ignore each one:
-- `--progress` on `#progress-bar`: a 0 to 1 number, updated on a 100-step interval per photo
-- `body.photo-changed`: replayed (removed, reflowed, re-added) each time a new photo is shown, after its photo date is in place, so `body.photo-changed #bottom-bar { animation: ... }` restarts on every photo
-- Corner toasts (`.task-toast`, `.rate-limit-toast`, `.app-toast`) are placed and stacked by `base.css`; JavaScript only toggles their visibility, so a theme styles them with ordinary selectors
-- Setup cards: `#setup-card-empty` (empty library) and `#setup-card-filter` (filtering on, no photo to show) sit in `#middle-section` with the `hidden` attribute. `main.js` only toggles `hidden` and classes: `.has-setup-card` on `#middle-section`, and one motion class on a card (`.setup-card-in` for the first card, `.setup-card-swap-in` for the next card of a switch, `.setup-card-out` for the old card of a switch, `.setup-card-leave` as photos arrive). It hides a card only after its fade-out's `animationend` (or a timer of the computed animation length), so two cards never show at once, and it holds no timing of its own. `base.css` owns the motion: the cards sit in a fixed slot out of the flex flow, so nothing reflows; in `.has-setup-card` the `.splash-logo` glides to its small spot by `transform` (translate and scale) only; a card fades in with `barFadeIn` and out with `cardFadeOut` (opacity only; a fade-out needs its own keyframe name, or the browser does not restart the animation); the timings are custom properties on `#middle-section` (`--card-glide`, `--card-fade-in`, `--card-fade-in-delay`, `--card-swap-out`, `--card-leave`). Under `prefers-reduced-motion` `main.js` swaps the cards in place with no motion class, and each theme lists the four card classes in its `animation: none` rule and `.splash-logo` in its `transition: none` rule. A theme colours `.setup-card`, `.setup-card-title`, `.setup-card-line`, `.setup-card-steps` and `.setup-card-path`, and must not set `display` on `.setup-card`
-- `body.cursor-idle`: set after 30 seconds without pointer movement or a press (never while the settings modal is open) and removed on the next one; `base.css` turns it into `cursor: none` on every element, so a theme needs no rule of its own
+The theme-neutral signals `main.js` and `base.css` give every theme (`--progress`, `body.photo-changed`, `body.cursor-idle`, the corner toasts, the setup cards) are described in "Signals from the page" in `docs/Themes.md`, and the full hook list is generated there from `smplfrm/themes/contract.py`. `docs/Themes.md` wins if it and this file disagree.
 
 ### Theme fonts
 Each theme owns its typefaces (the icon font is shared). Faces are vendored from pinned `@fontsource/*` npm packages by `make vendor-assets`, which copies the Latin `woff2` files listed in `FONT_FACES` in `scripts/vendor_assets.sh`, plus each family's OFL license, into `static/fonts/<family>/`. The theme stylesheet declares its own `@font-face` rules with `font-display: swap`. Faces needed before first paint go in the theme's `preload_fonts`, which the template emits as `<link rel="preload" as="font" crossorigin>` ahead of the stylesheets.
