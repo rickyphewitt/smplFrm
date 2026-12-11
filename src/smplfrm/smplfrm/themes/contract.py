@@ -40,6 +40,7 @@ IDS = [
     "spotify-bar",
     "spotify-now-playing",
     "logo-icon",
+    "fullscreen-btn",
     "settings-modal",
     "close-modal",
     "cancel-settings",
@@ -139,6 +140,7 @@ CLASSES = [
     "setup-card-line",
     "setup-card-steps",
     "setup-card-path",
+    "fullscreen-btn",
 ]
 
 # Shared control classes in templates/index.html. Both shipped themes style

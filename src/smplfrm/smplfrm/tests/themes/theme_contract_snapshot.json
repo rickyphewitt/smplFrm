@@ -16,6 +16,7 @@
       "spotify-bar",
       "spotify-now-playing",
       "logo-icon",
+      "fullscreen-btn",
       "settings-modal",
       "close-modal",
       "cancel-settings",
@@ -111,7 +112,8 @@
       "setup-card-title",
       "setup-card-line",
       "setup-card-steps",
-      "setup-card-path"
+      "setup-card-path",
+      "fullscreen-btn"
     ],
     "control_classes": [
       "btn",

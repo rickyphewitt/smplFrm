@@ -34,6 +34,7 @@ Every theme must meet these rules. Tests check the ones marked **Tested**; revie
 - `--progress` on `#progress-bar` is a number from 0 to 1, updated 100 times per photo.
 - `body.photo-changed` is replayed each time a new photo shows, so `body.photo-changed #bottom-bar { animation: ... }` restarts on every photo.
 - `.active` marks the selected tab (`.tab-btn.active`) and the shown tab panel (`.tab-content.active`). `.show` marks a visible toast or `#error-message`.
+- `#fullscreen-btn` starts with the `hidden` attribute. `keepAwake.js` removes it only when the browser has the Fullscreen API, and swaps its icon and `aria-label` on entering and leaving fullscreen. `base.css` places it below the logo; move it with `top`, `right`, `bottom` and `left`. Leave `display` to `base.css`, which keeps the button hidden where fullscreen cannot work.
 - `body.cursor-idle` is set after 30 seconds without mouse movement. `base.css` already hides the cursor, so a theme needs no rule.
 - The corner toasts (`.task-toast`, `.rate-limit-toast`, `.app-toast`) are placed by `base.css`. Style them with ordinary selectors.
 - The setup cards (`#setup-card-empty`, `#setup-card-filter`) get one motion class at a time (`.setup-card-in`, `.setup-card-swap-in`, `.setup-card-out`, `.setup-card-leave`), and `#middle-section` gets `.has-setup-card`. List the four motion classes in your reduced-motion `animation: none` rule and `.splash-logo` in its `transition: none` rule. Do not set `display` on `.setup-card`.
@@ -68,6 +69,7 @@ Contract version: **1.0**
 - `spotify-bar`
 - `spotify-now-playing`
 - `logo-icon`
+- `fullscreen-btn`
 - `settings-modal`
 - `close-modal`
 - `cancel-settings`
@@ -165,6 +167,7 @@ Contract version: **1.0**
 - `setup-card-line`
 - `setup-card-steps`
 - `setup-card-path`
+- `fullscreen-btn`
 
 ### Shared control classes
 

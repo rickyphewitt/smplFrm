@@ -1,6 +1,7 @@
 {
     "name": "smplFrm",
     "short_name": "smplFrm",
+    "display": "fullscreen",
     "icons": [
         {
             "src": "/static/android-chrome-192x192.png",
