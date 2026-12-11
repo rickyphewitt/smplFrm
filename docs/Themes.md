@@ -2,7 +2,7 @@
 
 A theme is a stylesheet applied to the one shared page. It sets colors, type, corners and motion. It never changes the page markup or JavaScript. Pick the active theme in the [Settings](Settings#display) modal; each saved config keeps its own theme.
 
-This page is for anyone writing a custom or community theme. It lists the rules a theme must follow and every hook (id, class, attribute, property or keyframe) a theme may rely on.
+This page is for anyone writing a custom or community theme. It lists the rules a theme must follow and the hooks (ids, classes, shared control classes, attributes, properties and keyframes) that stay stable for a theme.
 
 ## Writing a theme
 
@@ -39,7 +39,9 @@ Every theme must meet these rules. Tests check the ones marked **Tested**; revie
 
 ## Stability
 
-The hooks below are stable for all of 1.x. A release may add hooks, but it never removes or renames one before 2.0. A test fails if a hook is removed from the page or from this list, so a breaking change cannot land by accident.
+The hooks listed below are stable for all of 1.x. A release may add hooks, but it never removes or renames one before 2.0. A test fails if a hook is removed from the page or from this list, so a breaking change cannot land by accident.
+
+Other settings-screen markup and nesting are not part of the contract and may change in any 1.x release. Style a control by its listed class (for example `.btn` or `.toggle-switch input:focus-visible + .slider`), not by where it sits on the page.
 
 ## Hooks
 
@@ -162,6 +164,18 @@ Contract version: **1.0**
 - `setup-card-line`
 - `setup-card-steps`
 - `setup-card-path`
+
+### Shared control classes
+
+- `btn`
+- `btn-primary`
+- `btn-secondary`
+- `close-btn`
+- `toggle-switch`
+- `slider`
+- `select-input`
+- `number-input`
+- `modal-content`
 
 ### Data attributes
 

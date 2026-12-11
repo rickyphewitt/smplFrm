@@ -37,6 +37,7 @@ from smplfrm.tests.themes.fixture_theme import (
 
 EXPECTED_IDS = contract.IDS
 EXPECTED_CLASSES = contract.CLASSES
+EXPECTED_CONTROL_CLASSES = contract.CONTROL_CLASSES
 EXPECTED_DATA_ATTRS = contract.DATA_ATTRS
 EXPECTED_BODY_CLASSES = contract.BODY_CLASSES
 EXPECTED_STATE_CLASSES = contract.STATE_CLASSES
@@ -154,7 +155,7 @@ class TestIndexDomContract(ThemeFixtureMixin, TestCase):
     def test_expected_classes_present(self):
         for theme in self.themes:
             content = self.render(theme)
-            for class_name in EXPECTED_CLASSES:
+            for class_name in EXPECTED_CLASSES + EXPECTED_CONTROL_CLASSES:
                 with self.subTest(theme=theme.id, class_name=class_name):
                     self.assertIsNotNone(
                         re.search(
@@ -296,7 +297,12 @@ class TestFixtureThemeUsesOnlyContractHooks(SimpleTestCase):
         self.assertLessEqual(self.ids, set(EXPECTED_IDS))
 
     def test_classes_are_contract_hooks(self):
-        allowed = set(EXPECTED_CLASSES + EXPECTED_BODY_CLASSES + EXPECTED_STATE_CLASSES)
+        allowed = set(
+            EXPECTED_CLASSES
+            + EXPECTED_CONTROL_CLASSES
+            + EXPECTED_BODY_CLASSES
+            + EXPECTED_STATE_CLASSES
+        )
         self.assertTrue(self.classes)
         self.assertLessEqual(self.classes, allowed)
 
@@ -333,7 +339,7 @@ class TestThemeContractDocs(SimpleTestCase):
 class TestThemeContractStability(SimpleTestCase):
     """A hook removed or renamed since the snapshot needs a major version.
 
-    Custom themes rely on every hook of their major version, so removing or
+    Custom themes rely on every listed hook of their major version, so removing or
     renaming one is a breaking change. Additions pass without touching the
     snapshot.
     """
@@ -362,7 +368,7 @@ class TestThemeContractStability(SimpleTestCase):
                     removed,
                     [],
                     f"Theme contract {category} removed or renamed: {removed}. "
-                    "Custom themes rely on every hook in this major version: "
+                    "Custom themes rely on every listed hook in this major version: "
                     "restore it, or make it a 2.0 change by setting "
                     "CONTRACT_VERSION, adding a note to docs/Themes.md, and "
                     f"replacing {SNAPSHOT_PATH.name}.",

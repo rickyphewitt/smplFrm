@@ -1,16 +1,18 @@
-"""The theme DOM contract: the hooks every theme may rely on.
+"""The theme DOM contract: the hooks that stay stable for a theme.
 
-A theme is a stylesheet applied to the one shared template, so the element
-ids, classes, data-* attributes, body classes, CSS custom properties, and
-keyframe names listed here are its whole interface to the markup and to
-main.js. This module is the single source of the list. The DOM contract
+A theme is a stylesheet applied to the one shared template. The element
+ids, classes, shared control classes, data-* attributes, body classes, CSS
+custom properties, and keyframe names listed here are the hooks a theme can
+rely on. This module is the single source of the list. The DOM contract
 tests check it against the rendered page and the static sources for every
 registered theme, and docs/Themes.md publishes it.
 
-The contract is stable for 1.x: a hook may be added in any release, but
+Listed hooks are stable for 1.x: a hook may be added in any release, but
 removing or renaming one breaks custom themes and needs CONTRACT_VERSION
 2.0. A test compares the lists against a snapshot of 1.0 and fails on any
-removal.
+removal. Other settings-screen markup and nesting are not part of the
+contract and may change in any 1.x release, so a theme styles a control by
+its listed class, not by its position.
 
 After editing a list, print the new hook section of docs/Themes.md and
 paste it over the old one, between the theme-contract markers:
@@ -139,6 +141,22 @@ CLASSES = [
     "setup-card-path",
 ]
 
+# Shared control classes in templates/index.html. Both shipped themes style
+# them, and a custom theme needs them to restyle a control wherever it sits
+# in the settings screen. btn-secondary is also swapped with btn-primary by
+# main.js. Layout and section classes are left out on purpose.
+CONTROL_CLASSES = [
+    "btn",
+    "btn-primary",
+    "btn-secondary",
+    "close-btn",
+    "toggle-switch",
+    "slider",
+    "select-input",
+    "number-input",
+    "modal-content",
+]
+
 # data-* attributes in templates/index.html, read via element.dataset.
 DATA_ATTRS = [
     "data-config-id",
@@ -190,6 +208,7 @@ KEYFRAMES = [
 CATEGORIES = [
     ("ids", "Element ids", IDS),
     ("classes", "Classes in the markup", CLASSES),
+    ("control_classes", "Shared control classes", CONTROL_CLASSES),
     ("data_attrs", "Data attributes", DATA_ATTRS),
     ("body_classes", "Body classes", BODY_CLASSES),
     ("state_classes", "State classes", STATE_CLASSES),

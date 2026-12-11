@@ -113,6 +113,17 @@
       "setup-card-steps",
       "setup-card-path"
     ],
+    "control_classes": [
+      "btn",
+      "btn-primary",
+      "btn-secondary",
+      "close-btn",
+      "toggle-switch",
+      "slider",
+      "select-input",
+      "number-input",
+      "modal-content"
+    ],
     "data_attrs": [
       "data-config-id",
       "data-config-name",

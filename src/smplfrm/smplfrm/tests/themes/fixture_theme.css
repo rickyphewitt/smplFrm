@@ -35,8 +35,14 @@ body.photo-changed #bottom-bar {
     background: black;
 }
 
+.btn-primary,
+.modal-content {
+    background: black;
+}
+
 #logo-icon:focus-visible,
-.tab-btn:focus-visible {
+.tab-btn:focus-visible,
+.toggle-switch input:focus-visible + .slider {
     outline: 2px solid white;
 }
 
