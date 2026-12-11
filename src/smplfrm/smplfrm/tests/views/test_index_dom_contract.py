@@ -532,3 +532,13 @@ class TestIndexDialogSemantics(TestCase):
         close_tag = re.search(r"<button[^>]*id=\"close-modal\"[^>]*>", content).group(0)
         self.assertIn("aria-label=", logo_tag)
         self.assertIn("aria-label=", close_tag)
+
+    def test_fullscreen_button_is_a_hidden_labelled_button(self):
+        """keepAwake.js unhides it only where the Fullscreen API exists."""
+        response = self.client.get("/")
+        content = response.content.decode()
+        tag = re.search(r"<button[^>]*id=\"fullscreen-btn\"[^>]*>", content)
+        self.assertIsNotNone(tag, "#fullscreen-btn must be a <button>")
+        self.assertIn('type="button"', tag.group(0))
+        self.assertIn('aria-label="Enter fullscreen"', tag.group(0))
+        self.assertRegex(tag.group(0), r"\shidden[\s>]")
