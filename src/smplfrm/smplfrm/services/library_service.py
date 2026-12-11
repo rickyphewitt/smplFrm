@@ -1,11 +1,12 @@
 import logging
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from PIL import Image as PIL_Image
 from PIL import TiffImagePlugin
-from PIL.ExifTags import TAGS
+from PIL.ExifTags import IFD, TAGS, Base
 from django.conf import settings
+from django.db import InterfaceError, OperationalError, transaction
 
 from smplfrm.settings import BASE_DIR
 from smplfrm.services.task_reporting_service import TaskReportingService
@@ -31,8 +32,14 @@ class LibraryService(TaskReportingService):
         self.image_tag_service = ImageTagService()
         self.tag_extractor = TagExtractor()
 
-    def scan(self, task_id=None) -> None:
-        """Scan configured library directories for images and update database."""
+    def scan(self, task_id=None) -> int:
+        """Scan configured library directories for images and update database.
+
+        A photo that fails is logged and skipped, and the scan goes on.
+
+        Returns:
+            Number of photos skipped because they failed
+        """
 
         logger.info(f"BASE DIR: {BASE_DIR}")
         current_dir = os.path.abspath(os.path.join(os.path.dirname(__file__)))
@@ -52,6 +59,7 @@ class LibraryService(TaskReportingService):
 
         try:
             processed = 0
+            skipped = 0
             for asset_dir in settings.SMPL_FRM_LIBRARY_DIRS:
                 logger.info(f"Scanning dir: {asset_dir}")
                 image_count = 0
@@ -61,11 +69,6 @@ class LibraryService(TaskReportingService):
                     for filename in filenames:
                         if self._is_image_file(filename):
                             file_path = os.path.join(dirpath, filename)
-                            image_data = {
-                                "name": filename,
-                                "file_path": file_path,
-                                "file_name": filename,
-                            }
                             logger.info(
                                 f"Found image with filename: {filename} and path: {file_path}"
                             )
@@ -77,16 +80,27 @@ class LibraryService(TaskReportingService):
                                 )
                             )
                             if existing_image:
-                                if existing_image.deleted:
-                                    existing_image.deleted = False
-                                    existing_image.save()
-                                self.save_image_meta(existing_image)
+                                # The file is on disk, so keep the image even
+                                # if its metadata fails below.
                                 valid_image_ids.append(existing_image.external_id)
+
+                            # Only this photo's work is caught here. Errors
+                            # that stop the whole scan, such as a lost database
+                            # connection, still fail the task.
+                            try:
+                                with transaction.atomic():
+                                    created_image = self._save_image(
+                                        existing_image, filename, file_path
+                                    )
+                            except OperationalError, InterfaceError:
+                                raise
+                            except Exception as e:
+                                skipped += 1
+                                logger.exception(f"Skipped image {file_path}: {e}")
                             else:
-                                created_image = self.image_service.create(image_data)
-                                images_created += 1
-                                valid_image_ids.append(created_image.external_id)
-                                self.save_image_meta(created_image)
+                                if created_image:
+                                    images_created += 1
+                                    valid_image_ids.append(created_image.external_id)
 
                             processed += 1
                             self.report_task(processed)
@@ -97,10 +111,44 @@ class LibraryService(TaskReportingService):
 
             self._mark_missing_images_as_deleted(valid_image_ids)
 
+            if skipped:
+                logger.warning(
+                    f"Library scan finished: {skipped} photo(s) skipped, see errors above"
+                )
+            else:
+                logger.info("Library scan finished: 0 photo(s) skipped")
+
             self.complete_task()
         except Exception as e:
             self.fail_task("Library scan operation failed", exception=e)
             raise
+        return skipped
+
+    def _save_image(
+        self, existing_image: Any, filename: str, file_path: str
+    ) -> Optional[Any]:
+        """Store one image and its metadata.
+
+        Args:
+            existing_image: Stored image for this file, or None
+            filename: Name of the image file
+            file_path: Path to the image file
+
+        Returns:
+            The new image when one was created, otherwise None
+        """
+        if existing_image:
+            if existing_image.deleted:
+                existing_image.deleted = False
+                existing_image.save()
+            self.save_image_meta(existing_image)
+            return None
+
+        created_image = self.image_service.create(
+            {"name": filename, "file_path": file_path, "file_name": filename}
+        )
+        self.save_image_meta(created_image)
+        return created_image
 
     def _is_image_file(self, filename: str) -> bool:
         """Return whether the file's extension is a configured image format.
@@ -194,6 +242,18 @@ class LibraryService(TaskReportingService):
                     logger.warning(
                         f"Failed to parse all metadata for image: {image_path}, error: {e}"
                     )
+
+            # Cameras store the capture dates in the Exif sub-IFD, which
+            # getexif() does not list. Only these two tags are copied up.
+            try:
+                exif_ifd = exif_data.get_ifd(IFD.Exif)
+                for k in (Base.DateTimeOriginal, Base.DateTimeDigitized):
+                    if k in exif_ifd:
+                        tag_dict[TAGS[k]] = self._cast_to_json_compatible(exif_ifd[k])
+            except Exception as e:
+                logger.warning(
+                    f"Failed to read EXIF dates for image: {image_path}, error: {e}"
+                )
         return tag_dict
 
     def _cast_to_json_compatible(self, value: Any) -> Any:
