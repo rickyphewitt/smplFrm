@@ -64,8 +64,39 @@ def theme_css_text(theme):
 
 
 def static_js_text():
-    """Return the source of every top-level static/*.js file the page loads."""
-    return "".join(path.read_text() for path in sorted(STATIC_DIR.glob("*.js")))
+    """Return the source of every first-party static/**/*.js file.
+
+    Minified files (``*.min.js``) are vendored, not ours, so they are skipped.
+    """
+    return "".join(
+        path.read_text()
+        for path in sorted(STATIC_DIR.rglob("*.js"))
+        if not path.name.endswith(".min.js")
+    )
+
+
+def has_element_id(html, element_id):
+    """True when a tag carries ``id="element_id"`` as its own attribute.
+
+    Anchored to a tag and a preceding space, so ``data-x-id="..."`` and text
+    outside a tag do not count.
+    """
+    return re.search(rf'<[^>]+\sid="{re.escape(element_id)}"', html) is not None
+
+
+def has_keyframes(css_text, name):
+    """True when css_text defines ``@keyframes name`` with that exact name."""
+    return re.search(rf"@keyframes\s+{re.escape(name)}\s*\{{", css_text) is not None
+
+
+def has_focus_visible_rule(css_text):
+    """True when some selector styles ``:focus-visible`` itself.
+
+    ``:not(:focus-visible)`` selects the opposite state (often to remove an
+    outline), so it is dropped before the search.
+    """
+    css_text = re.sub(r":not\(\s*:focus-visible\s*\)", "", css_text)
+    return re.search(r":focus-visible[^{}]*\{", css_text) is not None
 
 
 def create_active_config(theme_id):
@@ -115,7 +146,7 @@ class TestIndexDomContract(ThemeFixtureMixin, TestCase):
             for element_id in EXPECTED_IDS:
                 with self.subTest(theme=theme.id, element_id=element_id):
                     self.assertTrue(
-                        f'id="{element_id}"' in content,
+                        has_element_id(content, element_id),
                         f"Theme contract hook id {element_id!r} is missing from "
                         f"the page rendered with theme {theme.id!r}.",
                     )
@@ -181,7 +212,7 @@ class TestIndexDomContract(ThemeFixtureMixin, TestCase):
             for keyframe in EXPECTED_KEYFRAMES:
                 with self.subTest(theme=theme.id, keyframe=keyframe):
                     self.assertTrue(
-                        f"@keyframes {keyframe}" in css_text,
+                        has_keyframes(css_text, keyframe),
                         f"Theme contract keyframe {keyframe!r} is in neither "
                         f"base.css nor the stylesheet of theme {theme.id!r}.",
                     )
@@ -190,6 +221,8 @@ class TestIndexDomContract(ThemeFixtureMixin, TestCase):
 class TestThemeStylesheetRules(ThemeFixtureMixin, SimpleTestCase):
     """The theme contract rules a check can read from each stylesheet."""
 
+    # shortcut: checks that the block exists, not that it stops any motion;
+    # an empty block passes. Review checks the contents.
     def test_every_theme_has_a_reduced_motion_block(self):
         pattern = re.compile(r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)")
         for theme in self.themes:
@@ -201,12 +234,13 @@ class TestThemeStylesheetRules(ThemeFixtureMixin, SimpleTestCase):
                     "@media (prefers-reduced-motion: reduce) block.",
                 )
 
+    # shortcut: checks that one :focus-visible rule exists, not that it
+    # covers every control or draws a visible indicator. Review checks that.
     def test_every_theme_has_a_focus_visible_rule(self):
         for theme in self.themes:
             with self.subTest(theme=theme.id):
-                self.assertRegex(
-                    theme_css_text(theme),
-                    r":focus-visible[^{}]*\{",
+                self.assertTrue(
+                    has_focus_visible_rule(theme_css_text(theme)),
                     f"Theme {theme.id!r} has no :focus-visible rule.",
                 )
 
@@ -220,6 +254,24 @@ class TestThemeStylesheetRules(ThemeFixtureMixin, SimpleTestCase):
                     f"A static/*.js file names theme {theme.id!r}; main.js must "
                     "never branch on the active theme.",
                 )
+
+
+class TestContractMatchers(SimpleTestCase):
+    """The matchers above reject near misses that a substring check accepts."""
+
+    def test_keyframe_prefix_does_not_count(self):
+        css = "@keyframes zoomInTransition { from { opacity: 0; } }"
+        self.assertTrue(has_keyframes(css, "zoomInTransition"))
+        self.assertFalse(has_keyframes(css, "zoomIn"))
+
+    def test_not_focus_visible_does_not_count(self):
+        self.assertFalse(has_focus_visible_rule(".btn:not(:focus-visible) { }"))
+        self.assertTrue(has_focus_visible_rule(".btn:focus-visible { }"))
+
+    def test_id_must_be_its_own_attribute(self):
+        self.assertFalse(has_element_id('<div data-for-id="bottom-bar">', "bottom-bar"))
+        self.assertFalse(has_element_id('<p>id="bottom-bar"</p>', "bottom-bar"))
+        self.assertTrue(has_element_id('<div class="x" id="bottom-bar">', "bottom-bar"))
 
 
 class TestFixtureThemeUsesOnlyContractHooks(SimpleTestCase):
