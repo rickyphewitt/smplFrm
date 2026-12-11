@@ -92,7 +92,7 @@ Pull request images are in a separate repo, [`smplfrm/smplfrm-pr`](https://hub.d
 
 ## Updating
 
-Back up the database first. An update runs database migrations, and an older image cannot read a migrated database.
+Back up the database first. An update runs database migrations. A rollback needs this backup; older images are not tested against a migrated database.
 
 1. Stop smplFrm and copy `db.sqlite3` out of the container:
 
@@ -115,14 +115,31 @@ Keep the backup until the new version works.
 
 Without a DB mount (see [Volume Mounts](#volume-mounts)), every update starts with an empty database and your settings are lost.
 
+### Restore a backup
+
+To go back to the copy you made, put it in place while smplFrm is stopped:
+
+```bash
+docker compose stop smpl_frm
+docker compose cp ./db.sqlite3.bak smpl_frm:/app/src/smplfrm/db/db.sqlite3
+docker compose start smpl_frm
+```
+
+To roll back the version too, set `image:` to the old tag before `docker compose up -d`. If you mount a host folder, copy the file back into that folder instead.
+
 ### Upgrade notes
 
 #### 0.7.0
 
-- New migrations `0014` to `0016`: they add photo tags and library filters, and change the default theme for new configs to Gallery. They run on first start.
-- New: library filters (Settings → Filters). They are off until you turn one on.
-- The image moved to `smplfrm/smplfrm`. `dke39vsh3gghs/smplfrm` still gets the same tags for two more releases.
-- Configs that use the Classic theme keep it, and it still works. Classic is deprecated and will be removed in 1.0. Configs still set to Classic then fall back to Gallery.
+- New migrations `0014` to `0016` add photo tags and library filters. They run on first start.
+- **Gallery is now the default theme.** The built-in presets (`smplFrm Default`, Info, Media, Minimal) switch to Gallery on first start. If you never saved your own config, your frame changes. A config you saved yourself keeps its theme. To go back, pick Classic under Settings → Display → Theme and save. In Gallery the settings icon is bottom-right, faint until you hover over it.
+- Classic still works. It is deprecated, and its removal is planned for 1.0. Configs still set to Classic would then fall back to Gallery.
+- New: library filters (Settings → Filters). They are off until you turn one on. Filter rules list only tags found by a library scan, so run **Rescan Library** on the Library tab once after the update.
+- Photo file extensions now match in any case, so `.JPG` and `.jpeg` files are found. Photos that were skipped before can appear after a rescan.
+- The container now exits when the web server, Celery worker or Celery beat stops. Set `restart: unless-stopped` on `smpl_frm` so Docker starts it again. Without it, the container stays stopped.
+- New variable `SMPL_FRM_STOP_TIMEOUT` (default `8`) bounds how long the container waits on stop. To give the web server its full 30 seconds, set `SMPL_FRM_STOP_TIMEOUT=35` and `stop_grace_period: 40s`, as in the [Quick Start](#quick-start).
+- The image moved to `smplfrm/smplfrm`. `dke39vsh3gghs/smplfrm` still gets the same tags; this is planned for two more releases.
+- The examples now use Redis `8.12.0-alpine` (was `7.4`). See the note below if you go back to Redis 7.4.
 
 Redis 7.4 cannot read data saved by Redis 8 ("Can't handle RDB format version"). If you keep Redis data in a volume and need to go back to Redis 7.4, remove that volume first. It holds only the image cache, which refills on demand, and queued background tasks, which are lost.
 
