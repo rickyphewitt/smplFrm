@@ -35,7 +35,8 @@ class LibraryService(TaskReportingService):
     def scan(self, task_id=None) -> int:
         """Scan configured library directories for images and update database.
 
-        A photo that fails is logged and skipped, and the scan goes on.
+        A photo that fails is logged and skipped, and the scan goes on. If
+        every photo found is skipped, the task is marked failed.
 
         Returns:
             Number of photos skipped because they failed
@@ -80,8 +81,10 @@ class LibraryService(TaskReportingService):
                                 )
                             )
                             if existing_image:
-                                # The file is on disk, so keep the image even
-                                # if its metadata fails below.
+                                # The file is on disk, so it is not marked
+                                # missing. If its work fails below, the
+                                # savepoint keeps its current state: a shown
+                                # photo stays shown, a hidden one stays hidden.
                                 valid_image_ids.append(existing_image.external_id)
 
                             # Only this photo's work is caught here. Errors
@@ -94,9 +97,9 @@ class LibraryService(TaskReportingService):
                                     )
                             except OperationalError, InterfaceError:
                                 raise
-                            except Exception as e:
+                            except Exception:
                                 skipped += 1
-                                logger.exception(f"Skipped image {file_path}: {e}")
+                                logger.exception("Skipped image %s", file_path)
                             else:
                                 if created_image:
                                     images_created += 1
@@ -113,12 +116,22 @@ class LibraryService(TaskReportingService):
 
             if skipped:
                 logger.warning(
-                    f"Library scan finished: {skipped} photo(s) skipped, see errors above"
+                    "Library scan finished: %d of %d photo(s) skipped, see errors above",
+                    skipped,
+                    processed,
                 )
             else:
-                logger.info("Library scan finished: 0 photo(s) skipped")
+                logger.info(
+                    "Library scan finished: 0 of %d photo(s) skipped", processed
+                )
 
-            self.complete_task()
+            if skipped and skipped == processed:
+                # Nothing was stored, so a "completed" task would hide it.
+                self.fail_task(
+                    f"All {skipped} photos were skipped. See the server log."
+                )
+            else:
+                self.complete_task()
         except Exception as e:
             self.fail_task("Library scan operation failed", exception=e)
             raise

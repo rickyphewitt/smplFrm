@@ -33,6 +33,8 @@ class TestImageService(TestCase):
                     2014, 3, 19, 18, 15, 53, tzinfo=datetime.timezone.utc
                 ),
             ),
+            # Was the raw string, which then failed to save into `taken`.
+            # An unparsable value now means "no date" (#341).
             ("UnparsableDate", None),
         ]
 
@@ -129,6 +131,19 @@ class TestExtractDate(TestCase):
     def test_garbage_values_fall_back_to_path(self):
         exif = {"DateTimeOriginal": "0000:00:00 00:00:00", "DateTime": 12}
         self.assertEqual(self.PATH_DATE, self._extract(self.DATED_PATH, exif))
+
+    def test_padding_and_trailing_nul_are_ignored(self):
+        exif = {"DateTimeOriginal": "  2001:01:01 01:01:01\x00"}
+        self.assertEqual(
+            datetime.datetime(2001, 1, 1, 1, 1, 1),
+            self._extract(self.NO_DATE_PATH, exif),
+        )
+
+    def test_date_only_value_is_not_a_date(self):
+        """A value with no time matches no EXIF format and falls through."""
+        exif = {"DateTimeOriginal": "2014:10:18"}
+        self.assertEqual(self.PATH_DATE, self._extract(self.DATED_PATH, exif))
+        self.assertIsNone(self._extract(self.NO_DATE_PATH, exif))
 
     def test_does_not_modify_exif(self):
         exif = {}

@@ -590,7 +590,7 @@ Accept: application/vnd.api+json
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
-| `taken` | datetime | ISO 8601 timestamp when photo was taken (from EXIF) |
+| `taken` | datetime or null | ISO 8601 timestamp when the photo was taken, from EXIF or the `YYYY/MM` folder in its path. `null` when no date was found. See [Photo dates](Settings#photo-dates). |
 | `created` | datetime | ISO 8601 record creation timestamp |
 | `updated` | datetime | ISO 8601 last update timestamp |
 

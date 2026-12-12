@@ -26,8 +26,8 @@ The Display tab controls what information is shown on the photo frame overlay.
 
 | Setting | Description |
 |---------|-------------|
-| Show Photo Date | Display the date (Month, Year) of the photo from EXIF data or file path. |
-| Date From File Path | Use the file path (YYYY/MM) to determine the photo date instead of EXIF data. |
+| Show Photo Date | Display the date (Month, Year) of the photo. See [Photo dates](#photo-dates) for where it comes from. A photo with no date shows only the camera icon. |
+| Date From File Path | Use only the file path (YYYY/MM) for the photo date, and ignore EXIF data. See [Photo dates](#photo-dates). |
 | Show Date And Time | Display the current date and time. |
 | Timezone | Timezone for the clock display. Searchable input with all IANA timezones. |
 | Theme | Visual theme for the display and settings panel. Populated from the server's theme registry. Takes effect on reload after saving. |
@@ -85,6 +85,33 @@ These actions run asynchronously in the background. A progress toast appears in 
 When the scan finds no photos and filtering is off, the frame shows **No photos found** with each folder it looks in and the file types it reads (`SMPL_FRM_IMAGE_FORMATS`, any case). The message goes away by itself once a rescan finds a photo.
 
 The folder paths are in the frame's page source on every load, even while photos show. Anyone who can open the frame can read them, not only people who see the screen.
+
+### Photo dates
+
+Each scan reads a date for every photo. With **Date From File Path** off, it uses the first of these that holds a valid date:
+
+1. EXIF `DateTimeOriginal` (when the photo was taken)
+2. EXIF `DateTimeDigitized`
+3. EXIF `DateTime` (often when the file was last edited)
+4. A `YYYY/MM` folder in the photo's path, for example `2024/06/beach.jpg`
+5. No date
+
+With **Date From File Path** on, only step 4 is used, else no date.
+
+Blank or zero values, such as `0000:00:00 00:00:00`, are skipped. The file's modified time is never used.
+
+A photo with no date is still shown. With **Show Photo Date** on, its date line shows only the camera icon. Each rescan reads the dates again, so an edited photo can move to the month it was taken.
+
+### Photos that are skipped
+
+If one photo can't be read (for example, a damaged file), the scan logs it, skips it, and goes on with the rest. A skipped photo keeps the state it had before the scan: a new photo is not added, a shown photo stays shown, and a hidden photo stays hidden. The next **Rescan Library** tries it again.
+
+To see what was skipped, check the server log (in Docker: `docker compose logs smpl_frm`):
+
+- `Skipped image <path>` with the error, once per photo.
+- `Library scan finished: N of M photo(s) skipped` at the end of each scan.
+
+The [Tasks](#tasks) tab shows the scan as **completed** when at least one photo was read. If every photo was skipped, it shows **failed** with the number skipped. A scan that can't run at all, such as when the database is unreachable, also shows **failed**.
 
 ## Filters
 
@@ -211,6 +238,8 @@ The Tasks tab displays a history of background tasks. Each row shows the task ty
 | Delete   | Delete a task.                                         |
 
 Each row includes a delete button (×) that deletes the task. If the task is currently running, it will self-cancel on its next progress check.
+
+A Rescan Library task can be completed while some photos were skipped. See [Photos that are skipped](#photos-that-are-skipped).
 
 Only one task of each type can be pending or running at a time. Attempting to start a duplicate will show an error in the toast.
 
