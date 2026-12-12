@@ -18,6 +18,7 @@ import {
   reportError,
 } from './uiErrors.js';
 import { initFullscreenButton, initKeepAwake } from './keepAwake.js';
+import { displayStatusHeaders, initDisplayStatus } from './displayStatus.js';
 
 const IMAGE_ID_ATTR = 'image-id';
 const CLOCK_REFRESH_MS = 1000;
@@ -193,9 +194,12 @@ async function refillQueue() {
     }
 
     // Fetch next page of images with display_priority sort
-    const response = await fetchJsonApi(
-      buildApiUrl(`images?sort=display_priority&page[number]=${currentPage}`),
+    const url = buildApiUrl(
+      `images?sort=display_priority&page[number]=${currentPage}`,
     );
+    const response = await fetchJsonApi(url, {
+      headers: displayStatusHeaders(url),
+    });
 
     const { resources, meta } = unwrapResourceList(response);
 
@@ -511,9 +515,10 @@ async function displayMetadata(imageId) {
   if (!config.displayDate) return;
 
   try {
-    const response = await resilientFetch(
-      buildApiUrl(`images_metadata?filter[image]=${imageId}`),
-    );
+    const url = buildApiUrl(`images_metadata?filter[image]=${imageId}`);
+    const response = await resilientFetch(url, {
+      headers: displayStatusHeaders(url),
+    });
     if (!response.ok) {
       // Rate limiting is already reported globally, and the date is left as-is
       // so the next image can try again.
@@ -991,6 +996,7 @@ export function init() {
   initSettingsModal();
   initIdleCursor();
   initKeepAwake();
+  initDisplayStatus();
   initFullscreenButton();
   startImages();
 

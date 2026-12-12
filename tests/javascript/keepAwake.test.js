@@ -392,6 +392,122 @@ describe('initKeepAwake', () => {
     await flush();
     expect(request).toHaveBeenCalledTimes(1);
   });
+
+  describe('keepAwakeStatus', () => {
+    it('reports nothing before keep-awake starts', () => {
+      expect(mod.keepAwakeStatus()).toEqual({
+        lock: 'none',
+        video: 'none',
+        videoTime: null,
+      });
+    });
+
+    it('reports a held lock and no video', async () => {
+      setWakeLock({ request: vi.fn(async () => fakeSentinel()) });
+
+      stop = mod.initKeepAwake();
+      await flush();
+
+      expect(mod.keepAwakeStatus()).toMatchObject({
+        lock: 'held',
+        video: 'none',
+      });
+    });
+
+    it('reports a refused lock by error name and a playing video', async () => {
+      setWakeLock({
+        request: vi.fn(async () => {
+          throw new DOMException('denied', 'NotAllowedError');
+        }),
+      });
+
+      stop = mod.initKeepAwake();
+      await flush();
+      Object.defineProperty(fallbackVideo(), 'currentTime', {
+        configurable: true,
+        value: 1.5,
+      });
+
+      expect(mod.keepAwakeStatus()).toEqual({
+        lock: 'refused:NotAllowedError',
+        video: 'playing',
+        videoTime: 1.5,
+      });
+    });
+
+    it('reports a blocked video until a tap starts it', async () => {
+      setWakeLock(undefined);
+      playSpy.mockImplementationOnce(() =>
+        Promise.reject(new DOMException('needs a gesture', 'NotAllowedError')),
+      );
+
+      stop = mod.initKeepAwake();
+      await flush();
+      expect(mod.keepAwakeStatus()).toMatchObject({
+        lock: 'none',
+        video: 'blocked:NotAllowedError',
+      });
+
+      tap();
+      await flush();
+      expect(mod.keepAwakeStatus().video).toBe('playing');
+    });
+
+    it('reports a media error by code', async () => {
+      setWakeLock(undefined);
+
+      stop = mod.initKeepAwake();
+      await flush();
+      const video = fallbackVideo();
+      Object.defineProperty(video, 'error', {
+        configurable: true,
+        value: { code: 4 },
+      });
+      video.dispatchEvent(new Event('error'));
+
+      expect(mod.keepAwakeStatus().video).toBe('error:4');
+    });
+
+    it('reports a paused video', async () => {
+      setWakeLock(undefined);
+
+      stop = mod.initKeepAwake();
+      await flush();
+      fallbackVideo().pause();
+
+      expect(mod.keepAwakeStatus().video).toBe('paused');
+    });
+
+    it('keeps only letters of an error name', async () => {
+      setWakeLock({
+        request: vi.fn(async () => {
+          const error = new Error('odd');
+          error.name = 'Bad;name=<x>';
+          throw error;
+        }),
+      });
+
+      stop = mod.initKeepAwake();
+      await flush();
+
+      expect(mod.keepAwakeStatus().lock).toBe('refused:Badnamex');
+    });
+
+    it('reports nothing again after stop()', async () => {
+      setWakeLock({ request: vi.fn(async () => fakeSentinel()) });
+
+      stop = mod.initKeepAwake();
+      await flush();
+      stop();
+      stop = undefined;
+
+      expect(mod.keepAwakeStatus()).toEqual({
+        lock: 'none',
+        video: 'none',
+        videoTime: null,
+      });
+    });
+  });
 });
 
 describe('initFullscreenButton', () => {
@@ -544,12 +660,48 @@ describe('keep-awake wiring in init()', () => {
   it('starts keep-awake and the fullscreen button', async () => {
     const initKeepAwake = vi.fn();
     const initFullscreenButton = vi.fn();
-    vi.doMock(MODULE_PATH, () => ({ initKeepAwake, initFullscreenButton }));
+    // keepAwakeStatus is read by displayStatus.js for the image requests.
+    const keepAwakeStatus = vi.fn(() => ({
+      lock: 'none',
+      video: 'none',
+      videoTime: null,
+    }));
+    vi.doMock(MODULE_PATH, () => ({
+      initKeepAwake,
+      initFullscreenButton,
+      keepAwakeStatus,
+    }));
 
     const main = await import(MAIN_PATH);
     main.init();
 
     expect(initKeepAwake).toHaveBeenCalledTimes(1);
     expect(initFullscreenButton).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the display status header on the images request', async () => {
+    const STATUS_PATH = '../../src/smplfrm/smplfrm/static/displayStatus.js';
+    const initDisplayStatus = vi.fn();
+    const displayStatusHeaders = vi.fn(() => ({
+      'X-Smplfrm-Display': 'lock=none',
+    }));
+    vi.doMock(STATUS_PATH, () => ({ initDisplayStatus, displayStatusHeaders }));
+
+    try {
+      const main = await import(MAIN_PATH);
+      main.init();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(initDisplayStatus).toHaveBeenCalledTimes(1);
+      const call = global.fetch.mock.calls.find(([url]) =>
+        String(url).includes('images?sort=display_priority'),
+      );
+      expect(call[1].headers).toMatchObject({
+        'X-Smplfrm-Display': 'lock=none',
+      });
+      expect(displayStatusHeaders).toHaveBeenCalledWith(call[0]);
+    } finally {
+      vi.doUnmock(STATUS_PATH);
+    }
   });
 });

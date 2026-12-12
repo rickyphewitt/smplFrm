@@ -149,6 +149,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "smplfrm.middleware.display_status.DisplayStatusMiddleware",
 ]
 
 ROOT_URLCONF = "smplfrm.urls"

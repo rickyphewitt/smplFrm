@@ -7,6 +7,8 @@ An old tablet, phone or a Raspberry Pi with a screen makes a good frame. This pa
 - **Keeps the screen on.** The frame asks the browser for a screen wake lock when it loads, again on your first tap, and again each time you come back to the tab.
 - **Falls back to a hidden video.** Where the browser cannot give a wake lock (a plain `http://` address on your network, or an older iPad), the frame plays a tiny silent video you cannot see. Most browsers keep the screen on while a video plays. Some only start it after one tap, so tap the frame once after it loads.
   - **iPad over plain http is not supported yet.** On an iPad Air (3rd generation) with iPadOS 26.7.3 and Safari, over plain `http://`, the screen still went to sleep in fullscreen. Until a fix lands, set Settings → Display & Brightness → Auto-Lock → Never on an iPad used only as a frame, or serve smplFrm over `https://` so the wake lock is used.
+  - **A fix is being tried.** The video now carries a silent audio track, because Safari seems to keep the screen on only for a video with sound. It stays muted. This has not yet been confirmed on that iPad; this note changes once it has.
+- **Reports what each screen is doing.** The frame tells the server whether it holds a wake lock, whether the video plays, and whether it is fullscreen. The server writes one line to its log each time that changes for a screen. See [Why did my screen go dark?](#why-did-my-screen-go-dark).
 - **Fullscreen button.** A small expand icon sits under the logo in Classic and above the logo in Gallery. Tap it, or press Tab to reach it and then Enter, to hide the browser bars. Tap it again, or press Esc, to leave fullscreen. The button is not shown in browsers that cannot go fullscreen, such as Safari on iPhone.
 - **Add to Home Screen.** Adding the frame to the home screen (Chrome menu → Add to Home screen, or Safari Share → Add to Home Screen) opens it fullscreen, with no browser bars.
 
@@ -19,6 +21,36 @@ To get the wake lock on a network address, use one of these:
 - Put smplFrm behind a reverse proxy that serves HTTPS, such as Caddy or Nginx with a certificate.
 - On a Raspberry Pi that runs smplFrm itself, open `http://localhost:8321`.
 - In Chrome on Android, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<server-ip>:8321`, and restart Chrome. This tells Chrome to treat that one address as secure.
+
+## Why did my screen go dark?
+
+Look at the server log. With Docker Compose:
+
+```bash
+docker compose logs smpl_frm | grep X-Smplfrm-Display
+```
+
+Each line names one screen by its address and browser, then its state:
+
+```text
+... [INFO] smplfrm.middleware.display_status: X-Smplfrm-Display ip=192.168.1.20 ua='Mozilla/5.0 (Macintosh; ...)' secure_context=0;wake_lock_api=0;lock=none;video=playing;video_time=advancing;fullscreen=1;standalone=browser;visibility=visible;gesture_age=42
+```
+
+A line is written only when something changes, so the last line before the screen went dark shows its state.
+
+| Field | Means |
+|-------|-------|
+| `secure_context` | `1` on `https://` or `localhost`. The wake lock needs it. |
+| `wake_lock_api` | `1` when the browser has the wake lock. |
+| `lock` | `held`, `none`, or `refused:<reason>`. |
+| `video` | `none` (not needed), `playing`, `paused`, `blocked:<reason>` (tap the frame once), or `error:<code>`. |
+| `video_time` | `advancing` when the video is really moving, `stalled` when it is not. |
+| `fullscreen` | `1` in fullscreen. |
+| `standalone` | `browser`, or how a home-screen install opened (`fullscreen`, `standalone`). |
+| `visibility` | `hidden` when the tab is in the background. |
+| `gesture_age` | Seconds since the last tap or key press, or `none`. A change here alone does not write a line. |
+
+An iPad says it is a Mac in its browser name, so use the address to tell screens apart. Screens behind a reverse proxy all show the proxy's address. The frame sends this only when it opens the server at the same address as the page; see `SMPL_FRM_HOST` in [Environment Variables](Environment-Variables).
 
 ## Device settings
 

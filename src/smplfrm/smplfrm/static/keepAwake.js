@@ -5,12 +5,52 @@
  */
 import { reportError } from './uiErrors.js';
 
-// Self-hosted, under 2 KB: two seconds of 64x64 black H.264 with no audio
-// track, resolved next to this module so it follows STATIC_URL. Made with:
-//   ffmpeg -f lavfi -i color=c=black:s=64x64:r=10:d=2 -c:v libx264 \
-//     -profile:v baseline -level 3.0 -pix_fmt yuv420p -tune stillimage \
-//     -movflags +faststart -an -map_metadata -1 keep-awake.mp4
+// Self-hosted, about 3 KB: two seconds of 64x64 black H.264 plus a silent
+// mono AAC track, resolved next to this module so it follows STATIC_URL.
+// The audio track is there for Safari: an iPad over plain http still slept
+// with a video-only file, and NoSleep.js ships a silent track for the same
+// reason (https://github.com/richtr/NoSleep.js). The element stays muted.
+// Made with:
+//   ffmpeg -f lavfi -i color=c=black:s=64x64:r=10:d=2 \
+//     -f lavfi -i anullsrc=r=22050:cl=mono -t 2 \
+//     -c:v libx264 -profile:v baseline -level 3.0 -pix_fmt yuv420p \
+//     -tune stillimage -c:a aac -b:a 16k -shortest \
+//     -movflags +faststart -map_metadata -1 keep-awake.mp4
 const KEEP_AWAKE_VIDEO_PATH = './assets/keep-awake.mp4';
+
+const IDLE_STATUS = Object.freeze({
+  lock: 'none',
+  video: 'none',
+  videoTime: null,
+});
+
+// Reads the running initKeepAwake()'s state; null while it is not running.
+let readStatus = null;
+
+/**
+ * An error's name, letters only, so it can go in a header and a log line.
+ *
+ * @param {unknown} error
+ * @returns {string}
+ */
+function errorName(error) {
+  const name = String(error?.name ?? '').replace(/[^A-Za-z]/g, '');
+  return name.slice(0, 40) || 'Error';
+}
+
+/**
+ * What keep-awake is doing now, for the display status header.
+ *
+ * `lock` is `held`, `refused:<ErrorName>` or `none`. `video` is `none` (no
+ * fallback video), `playing`, `paused`, `blocked:<ErrorName>` (play() was
+ * refused) or `error:<MediaError code>`. `videoTime` is the video's
+ * currentTime, or null without a video.
+ *
+ * @returns {{lock: string, video: string, videoTime: number|null}}
+ */
+export function keepAwakeStatus() {
+  return readStatus ? readStatus() : { ...IDLE_STATUS };
+}
 
 // The events that count as a user gesture (user activation) in the HTML
 // spec. A finger tap activates only on `pointerup` and `touchend`, not on
@@ -84,9 +124,39 @@ export function initKeepAwake() {
   let video = null;
   let pending = null;
   let stopped = false;
+  let lockError = null;
+  let playError = null;
+  let mediaErrorCode = null;
 
   const holdsLock = () => Boolean(sentinel && !sentinel.released);
   const isAwake = () => holdsLock() || Boolean(video && !video.paused);
+
+  const videoState = () => {
+    if (!video) {
+      return 'none';
+    }
+    if (mediaErrorCode !== null) {
+      return `error:${mediaErrorCode}`;
+    }
+    if (!video.paused) {
+      return 'playing';
+    }
+    return playError ? `blocked:${playError}` : 'paused';
+  };
+
+  readStatus = () => {
+    let lock = 'none';
+    if (holdsLock()) {
+      lock = 'held';
+    } else if (lockError) {
+      lock = `refused:${lockError}`;
+    }
+    return {
+      lock,
+      video: videoState(),
+      videoTime: video ? Number(video.currentTime) || 0 : null,
+    };
+  };
 
   const requestLock = async () => {
     if (!navigator.wakeLock) {
@@ -111,8 +181,10 @@ export function initKeepAwake() {
         }
       });
       sentinel = lock;
+      lockError = null;
       return true;
     } catch (error) {
+      lockError = errorName(error);
       reportError(error, {
         channel: 'silent',
         fallback: 'Screen wake lock refused; using the video fallback',
@@ -124,6 +196,11 @@ export function initKeepAwake() {
   const playVideo = async () => {
     if (!video) {
       video = createFallbackVideo();
+      // The element ignores a decode or network failure; it only reaches
+      // the server log through the status header.
+      video.addEventListener('error', (event) => {
+        mediaErrorCode = event.target.error?.code ?? 0;
+      });
       document.body.appendChild(video);
     }
     if (!video.paused) {
@@ -131,10 +208,13 @@ export function initKeepAwake() {
     }
     try {
       await video.play();
+      playError = null;
+      mediaErrorCode = null;
       if (stopped) {
         video?.pause();
       }
     } catch (error) {
+      playError = errorName(error);
       // Usually "needs a user gesture"; the next tap or key press tries again.
       reportError(error, {
         channel: 'silent',
@@ -189,6 +269,7 @@ export function initKeepAwake() {
 
   return () => {
     stopped = true;
+    readStatus = null;
     listenForGestures(false);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     sentinel?.release();
