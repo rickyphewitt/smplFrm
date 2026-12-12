@@ -5,14 +5,32 @@ An old tablet, phone or a Raspberry Pi with a screen makes a good frame. This pa
 ## What smplFrm does on its own
 
 - **Keeps the screen on.** The frame asks the browser for a screen wake lock when it loads, again on your first tap, and again each time you come back to the tab.
-- **Falls back to a hidden video.** Where the browser cannot give a wake lock (a plain `http://` address on your network, or an older iPad), the frame plays a tiny silent video you cannot see. Most browsers keep the screen on while a video plays. Some only start it after one tap, so tap the frame once after it loads.
-  - **iPad over plain http is not supported yet.** On an iPad Air (3rd generation) with iPadOS 26.7.3 and Safari, over plain `http://`, the screen went to sleep in fullscreen with the first versions of this video. Until the fix below is released, set Settings → Display & Brightness → Auto-Lock → Never on an iPad used only as a frame, or serve smplFrm over `https://` so the wake lock is used.
-  - **The fix.** Safari keeps the screen on only for a video that has sound, is not muted, and does not loop. So the video carries a silent sound track, starts over by hand instead of looping, and plays unmuted after a tap. Until that tap it plays muted, which keeps most other browsers awake but not Safari. On that iPad it stayed awake once it needed two taps. One tap on the frame or on the fullscreen button is now enough; this note changes once that is confirmed on the iPad.
-  - **After you leave Safari.** The video stops while the frame is in the background, so the iPad has nothing to put in Picture in Picture. Tap the frame once when you come back. To stop iPadOS from starting Picture in Picture by itself, turn off Settings → General → Picture in Picture → Start PiP Automatically.
-  - **Side effects of the unmuted video.** It makes no sound. On an iPad it may still pause music playing on the iPad itself, and may show up under Now Playing in Control Center.
+- **Falls back to a hidden video.** Where the browser cannot give a wake lock (a plain `http://` address on your network, or an older iPad), the frame plays a tiny silent video you cannot see. Most browsers keep the screen on while a video plays. Some only start it after one tap, so tap the frame once after it loads. Safari keeps the screen on only for a video with sound that does not loop, so the video has a silent sound track, starts over by hand, and turns its sound on at your first tap. See [iPad](#ipad).
 - **Reports what each screen is doing.** The frame tells the server whether it holds a wake lock, whether the video plays, and whether it is fullscreen. The server writes one line to its log each time that changes for a screen. See [Why did my screen go dark?](#why-did-my-screen-go-dark).
 - **Fullscreen button.** A small expand icon sits under the logo in Classic and above the logo in Gallery. Tap it, or press Tab to reach it and then Enter, to hide the browser bars. Tap it again, or press Esc, to leave fullscreen. The button is not shown in browsers that cannot go fullscreen, such as Safari on iPhone.
 - **Add to Home Screen.** Adding the frame to the home screen (Chrome menu → Add to Home screen, or Safari Share → Add to Home Screen) opens it fullscreen, with no browser bars.
+
+## iPad
+
+1. Open the frame in Safari at the address set in `SMPL_FRM_HOST`, for example `http://<server-ip>:8321`.
+2. Tap the fullscreen button once. This also starts the hidden keep-awake video with its sound on. The sound track is silent, so you hear nothing.
+3. Turn off Settings → General → Picture in Picture → Start PiP Automatically. Otherwise, when you leave Safari, the video shows in Picture in Picture for a second or two before smplFrm closes it.
+4. After you come back to Safari, tap the frame once to start keep-awake again.
+
+Other options:
+
+- **HTTPS:** served over `https://`, Safari gives a real wake lock and the video is not needed. See [Why HTTPS helps](#why-https-helps).
+- **A dedicated frame:** set Settings → Display & Brightness → Auto-Lock → Never, and lock the iPad to Safari with Guided Access (see [Kiosk browsers](#kiosk-browsers)).
+
+The video plays with sound on, though it is silent. It may pause music playing on the iPad itself, and may show under Now Playing in Control Center.
+
+Tested on an iPad Air (3rd generation), iPadOS 26.7.3, Safari, over plain `http://`:
+
+| Version | Result |
+|---------|--------|
+| Silent track, muted, looping | Slept |
+| Unmuted, starts over by hand | Stayed awake, after two taps |
+| One tap, closes Picture in Picture | Picture in Picture showed for a second or two after Home, then closed |
 
 ## Why HTTPS helps
 
@@ -65,7 +83,7 @@ Turn the device's own sleep timer off or up as a backup:
 | Device | Setting |
 |--------|---------|
 | Android | Settings → Display → Screen timeout. Or Developer options → Stay awake, which keeps the screen on while charging. |
-| iPad | Settings → Display & Brightness → Auto-Lock → Never. Settings → General → Picture in Picture → Start PiP Automatically off. |
+| iPad | Settings → Display & Brightness → Auto-Lock → Never. See also [iPad](#ipad). |
 | Amazon Fire | Settings → Display → Screen timeout. |
 
 Keep the device plugged in. A screen that never sleeps drains a battery in hours.
