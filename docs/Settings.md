@@ -37,7 +37,7 @@ Available themes:
 | Theme | Status | Settings icon | Description |
 |-------|--------|---------------|-------------|
 | Gallery | Default | Bottom-right, faint until hovered or focused | A wall label in the bottom-left corner over a soft shadow at the bottom of the photo, and a settings panel docked to the left edge. |
-| Classic | Deprecated | Top-left | Translucent rounded bars over the photo, centered settings dialog. |
+| Classic | Deprecated, removal planned for 1.0 | Top-left | Translucent rounded bars over the photo, centered settings dialog. |
 
 ## Images
 
