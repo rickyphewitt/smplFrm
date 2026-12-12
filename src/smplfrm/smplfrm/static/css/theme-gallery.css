@@ -348,6 +348,27 @@ body.photo-changed #spotify-bar {
     opacity: 1;
 }
 
+/* Fullscreen button: above the logo, just as faint until hovered or
+ * focused. The shadow keeps the bone icon legible over a light photo. */
+.fullscreen-btn {
+    top: auto;
+    left: auto;
+    right: 36px;
+    bottom: 78px;
+    width: 30px;
+    height: 30px;
+    font-size: 22px;
+    color: var(--text);
+    opacity: 0.38;
+    filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.8));
+    transition: opacity 180ms ease;
+}
+
+.fullscreen-btn:hover,
+.fullscreen-btn:focus-visible {
+    opacity: 1;
+}
+
 /* ----- Focus indicators -----
  *
  * Every interactive element gets a visible ring in the accent. The logo uses
@@ -359,7 +380,8 @@ body.photo-changed #spotify-bar {
     outline-offset: 3px;
 }
 
-.logo-icon:focus-visible {
+.logo-icon:focus-visible,
+.fullscreen-btn:focus-visible {
     outline-color: var(--text);
 }
 
@@ -841,6 +863,11 @@ input:checked + .slider:before {
         bottom: 34px;
     }
 
+    .fullscreen-btn {
+        right: 20px;
+        bottom: 78px;
+    }
+
     .modal-content {
         width: 100%;
         border-right: 0;
@@ -926,6 +953,7 @@ input:checked + .slider:before {
     }
 
     .logo-icon,
+    .fullscreen-btn,
     .splash-logo,
     .btn,
     .slider:before,

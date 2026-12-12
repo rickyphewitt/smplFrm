@@ -326,6 +326,19 @@ input:checked + .slider {
 }
 
 
+/* Fullscreen button, under the logo. White on a 50% black disc keeps the
+ * icon at 4.0:1 even over a white photograph. */
+.fullscreen-btn {
+    color: white;
+    background: rgba(0, 0, 0, 0.5);
+    border-radius: 50%;
+    transition: background 0.2s;
+}
+
+.fullscreen-btn:hover {
+    background: rgba(0, 0, 0, 0.7);
+}
+
 /* Focus indicators (theme contract item 1, ai/architecture.md).
  *
  * `:focus-visible` rather than `:focus` so a pointer click does not paint a
@@ -334,6 +347,7 @@ input:checked + .slider {
  * without `input:focus-visible + .slider` those controls have no focus
  * indicator at all. Uses the single Classic accent hue (contract item 6). */
 .logo-icon:focus-visible,
+.fullscreen-btn:focus-visible,
 .close-btn:focus-visible,
 .tab-btn:focus-visible,
 .btn:focus-visible,
@@ -364,6 +378,7 @@ input:checked + .slider {
  * simply stop rotating. */
 @media (prefers-reduced-motion: reduce) {
     .logo-icon,
+    .fullscreen-btn,
     .splash-logo,
     .tab-btn,
     .btn,

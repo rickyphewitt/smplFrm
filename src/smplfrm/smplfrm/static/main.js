@@ -17,6 +17,7 @@ import {
   installGlobalRejectionHandler,
   reportError,
 } from './uiErrors.js';
+import { initFullscreenButton, initKeepAwake } from './keepAwake.js';
 
 const IMAGE_ID_ATTR = 'image-id';
 const CLOCK_REFRESH_MS = 1000;
@@ -989,6 +990,8 @@ export function init() {
   installGlobalRejectionHandler();
   initSettingsModal();
   initIdleCursor();
+  initKeepAwake();
+  initFullscreenButton();
   startImages();
 
   if (config.displayClock) {
