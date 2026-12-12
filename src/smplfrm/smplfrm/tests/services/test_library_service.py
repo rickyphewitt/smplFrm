@@ -237,7 +237,7 @@ class TestLibraryScanProgress(TestCase):
 
         with patch.object(
             service.image_service,
-            "create",
+            "read_by_file_name_and_file_path",
             side_effect=RuntimeError("db write failed"),
         ):
             with self.assertRaises(RuntimeError):
@@ -257,7 +257,7 @@ class TestLibraryScanProgress(TestCase):
         with (
             patch.object(
                 service.image_service,
-                "create",
+                "read_by_file_name_and_file_path",
                 side_effect=RuntimeError("db write failed"),
             ),
             patch("smplfrm.services.task_reporting_service.logger") as mock_logger,
@@ -287,7 +287,7 @@ class TestLibraryScanProgress(TestCase):
 
         with patch.object(
             service.image_service,
-            "create",
+            "read_by_file_name_and_file_path",
             side_effect=internal_error,
         ):
             with self.assertRaises(RuntimeError):
@@ -454,3 +454,118 @@ class TestLibraryScanFormats(TestCase):
         self.assertEqual(
             self.scanned_names(_parse_image_formats(" JPG, Png ")), {"x.jpg", "y.PNG"}
         )
+
+
+class TestLibraryScanSkipsBadPhotos(TestCase):
+    """One photo that fails is logged and skipped; the scan goes on."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.library_dir = self._tmp.name
+        for name in ("a.jpg", "b.jpg", "c.jpg"):
+            write_tagged_image(os.path.join(self.library_dir, name))
+
+    def scan(self, service=None):
+        service = service or LibraryService()
+        with override_settings(SMPL_FRM_LIBRARY_DIRS=[self.library_dir]):
+            return service.scan()
+
+    def test_photo_without_exif_date_is_ingested_with_no_date(self):
+        """A photo with no EXIF and no YYYY/MM folder no longer stops the scan."""
+        from smplfrm.services.config_service import ConfigService
+
+        config = ConfigService().load_config()
+        config.force_date_from_path = False
+        config.save()
+
+        skipped = self.scan()
+
+        self.assertEqual(0, skipped)
+        images = ImageService().list(deleted=False)
+        self.assertEqual(3, images.count())
+        for image in images:
+            self.assertIsNone(image.meta.taken)
+
+    def test_scan_continues_past_a_failing_photo(self):
+        service = LibraryService()
+        real_save = service.save_image_meta
+
+        def fail_on_b(image):
+            if image.file_name == "b.jpg":
+                raise ValueError("broken photo")
+            real_save(image)
+
+        with (
+            mock.patch.object(service, "save_image_meta", side_effect=fail_on_b),
+            self.assertLogs("smplfrm.services.library_service", level="INFO") as logs,
+        ):
+            skipped = self.scan(service)
+
+        self.assertEqual(1, skipped)
+        names = set(
+            ImageService().list(deleted=False).values_list("file_name", flat=True)
+        )
+        self.assertEqual({"a.jpg", "c.jpg"}, names)
+
+        errors = [r for r in logs.records if r.levelname == "ERROR"]
+        self.assertEqual(1, len(errors))
+        self.assertIn("b.jpg", errors[0].getMessage())
+        self.assertIn("broken photo", errors[0].getMessage())
+        self.assertTrue(
+            any("1 photo(s) skipped" in r.getMessage() for r in logs.records)
+        )
+
+        task = Task.objects.filter(task_type=TaskType.RESCAN_LIBRARY).latest("created")
+        self.assertEqual("completed", task.status)
+
+    def test_known_photo_that_fails_is_not_marked_deleted(self):
+        self.scan()
+        service = LibraryService()
+
+        with mock.patch.object(
+            service, "save_image_meta", side_effect=ValueError("broken photo")
+        ):
+            with self.assertLogs("smplfrm.services.library_service", level="ERROR"):
+                skipped = self.scan(service)
+
+        self.assertEqual(3, skipped)
+        self.assertEqual(3, ImageService().list(deleted=False).count())
+
+    def test_database_errors_still_fail_the_scan(self):
+        from django.db import OperationalError
+
+        service = LibraryService()
+        with mock.patch.object(
+            service.image_service,
+            "create",
+            side_effect=OperationalError("database is locked"),
+        ):
+            with self.assertRaises(OperationalError):
+                self.scan(service)
+
+        task = Task.objects.filter(task_type=TaskType.RESCAN_LIBRARY).latest("created")
+        self.assertEqual("failed", task.status)
+
+
+class TestExtractMetadataDates(TestCase):
+    """Date tags stored in the EXIF sub-IFD are kept in the exif dict."""
+
+    def test_exif_sub_ifd_dates_are_extracted(self):
+        from PIL import Image as PIL_Image
+        from PIL.ExifTags import IFD, Base
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "dated.jpg")
+            exif = PIL_Image.Exif()
+            exif[Base.DateTime] = "2003:03:03 03:03:03"
+            exif_ifd = exif.get_ifd(IFD.Exif)
+            exif_ifd[Base.DateTimeOriginal] = "2001:01:01 01:01:01"
+            exif_ifd[Base.DateTimeDigitized] = "2002:02:02 02:02:02"
+            PIL_Image.new("RGB", (4, 4)).save(path, "JPEG", exif=exif)
+
+            tags = LibraryService()._extract_metadata(path)
+
+        self.assertEqual("2001:01:01 01:01:01", tags["DateTimeOriginal"])
+        self.assertEqual("2002:02:02 02:02:02", tags["DateTimeDigitized"])
+        self.assertEqual("2003:03:03 03:03:03", tags["DateTime"])

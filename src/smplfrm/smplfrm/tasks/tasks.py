@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 @signals.worker_ready.connect
 @app.task(name="scan_library")
 def scan_library(task_id=None, **kwargs):
-    LibraryService().scan(task_id=task_id)
+    return LibraryService().scan(task_id=task_id)
 
 
 @signals.worker_ready.connect
