@@ -46,6 +46,9 @@ export function initDisplayStatus() {
 }
 
 const flag = (value) => (value ? '1' : '0');
+// `none` when there is no fallback video to describe.
+const videoFlag = (value) =>
+  value === null || value === undefined ? 'none' : flag(value);
 
 function displayMode() {
   const mode = DISPLAY_MODES.find(
@@ -85,6 +88,9 @@ export function buildDisplayStatus() {
     ['lock', awake.lock],
     ['video', awake.video],
     ['video_time', videoTime(awake.videoTime)],
+    ['video_muted', videoFlag(awake.videoMuted)],
+    ['video_loop', awake.videoLoop ?? 'none'],
+    ['video_visible', videoFlag(awake.videoVisible)],
     [
       'fullscreen',
       flag(document.fullscreenElement || document.webkitFullscreenElement),

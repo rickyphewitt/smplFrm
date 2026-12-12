@@ -58,6 +58,13 @@ function tap() {
   document.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
 }
 
+// Without a gesture both the unmuted and the muted play() are refused.
+function blockPlayUntilTap(playSpy) {
+  const refuse = () =>
+    Promise.reject(new DOMException('needs a gesture', 'NotAllowedError'));
+  playSpy.mockImplementationOnce(refuse).mockImplementationOnce(refuse);
+}
+
 function fallbackVideo() {
   return document.querySelector('video');
 }
@@ -158,12 +165,114 @@ describe('initKeepAwake', () => {
 
     const video = fallbackVideo();
     expect(video).not.toBeNull();
-    expect(video.muted).toBe(true);
-    expect(video.loop).toBe(true);
+    // WebKit blocks sleep only for unmuted, non-looping media with audio.
+    expect(video.muted).toBe(false);
+    expect(video.loop).toBe(false);
+    expect(video.hasAttribute('loop')).toBe(false);
+    expect(video.hasAttribute('muted')).toBe(false);
     expect(video.hasAttribute('playsinline')).toBe(true);
     expect(video.getAttribute('aria-hidden')).toBe('true');
     expect(video.src).toMatch(/\/assets\/keep-awake\.mp4$/);
     expect(playSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('never sets loop, and sends the video back before it ends', async () => {
+    setWakeLock(undefined);
+
+    stop = mod.initKeepAwake();
+    await flush();
+    const video = fallbackVideo();
+    let time = 0.75;
+    Object.defineProperty(video, 'currentTime', {
+      configurable: true,
+      get: () => time,
+      set: (value) => {
+        time = value;
+      },
+    });
+
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(time).toBe(0.75);
+
+    time = 1.25;
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(time).toBe(0);
+
+    expect(video.loop).toBe(false);
+    expect(video.hasAttribute('loop')).toBe(false);
+  });
+
+  it('starts the video again if it reaches its end', async () => {
+    setWakeLock(undefined);
+
+    stop = mod.initKeepAwake();
+    await flush();
+    const video = fallbackVideo();
+    Object.defineProperty(video, 'currentTime', {
+      configurable: true,
+      writable: true,
+      value: 2,
+    });
+    video.pause();
+
+    video.dispatchEvent(new Event('ended'));
+    await flush();
+
+    expect(video.currentTime).toBe(0);
+    expect(playSpy).toHaveBeenCalledTimes(2);
+    expect(video.paused).toBe(false);
+    expect(video.loop).toBe(false);
+  });
+
+  it('plays muted until a tap allows sound, then unmutes', async () => {
+    setWakeLock(undefined);
+    // Sound needs a gesture; muted playback does not.
+    playSpy.mockImplementationOnce(() =>
+      Promise.reject(new DOMException('needs a gesture', 'NotAllowedError')),
+    );
+
+    stop = mod.initKeepAwake();
+    await flush();
+    const video = fallbackVideo();
+    expect(playSpy).toHaveBeenCalledTimes(2);
+    expect(video.muted).toBe(true);
+    expect(video.paused).toBe(false);
+    expect(mod.keepAwakeStatus()).toMatchObject({
+      video: 'playing',
+      videoMuted: true,
+    });
+
+    tap();
+    await flush();
+
+    expect(playSpy).toHaveBeenCalledTimes(3);
+    expect(video.muted).toBe(false);
+    expect(mod.keepAwakeStatus().videoMuted).toBe(false);
+
+    // Once it plays with sound, taps no longer touch it.
+    tap();
+    await flush();
+    expect(playSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('reports the video visible when it fills the window', async () => {
+    setWakeLock(undefined);
+
+    stop = mod.initKeepAwake();
+    await flush();
+    const video = fallbackVideo();
+    vi.spyOn(video, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: window.innerWidth,
+      bottom: window.innerHeight,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+    expect(mod.keepAwakeStatus().videoVisible).toBe(true);
+
+    video.style.visibility = 'hidden';
+    expect(mod.keepAwakeStatus().videoVisible).toBe(false);
   });
 
   it('keeps the video big enough for Chrome to count it, but unseen', async () => {
@@ -195,18 +304,16 @@ describe('initKeepAwake', () => {
 
   it('retries the video on the first tap when play was blocked', async () => {
     setWakeLock(undefined);
-    playSpy.mockImplementationOnce(() =>
-      Promise.reject(new DOMException('needs a gesture', 'NotAllowedError')),
-    );
+    blockPlayUntilTap(playSpy);
 
     stop = mod.initKeepAwake();
     await flush();
-    expect(playSpy).toHaveBeenCalledTimes(1);
+    expect(playSpy).toHaveBeenCalledTimes(2);
 
     tap();
     await flush();
 
-    expect(playSpy).toHaveBeenCalledTimes(2);
+    expect(playSpy).toHaveBeenCalledTimes(3);
     expect(fallbackVideo().paused).toBe(false);
   });
 
@@ -232,24 +339,20 @@ describe('initKeepAwake', () => {
 
   it('retries the video on pointerup, the event a finger tap activates on', async () => {
     setWakeLock(undefined);
-    playSpy.mockImplementationOnce(() =>
-      Promise.reject(new DOMException('needs a gesture', 'NotAllowedError')),
-    );
+    blockPlayUntilTap(playSpy);
 
     stop = mod.initKeepAwake();
     await flush();
     document.dispatchEvent(new window.Event('pointerup', { bubbles: true }));
     await flush();
 
-    expect(playSpy).toHaveBeenCalledTimes(2);
+    expect(playSpy).toHaveBeenCalledTimes(3);
     expect(fallbackVideo().paused).toBe(false);
   });
 
   it('retries the video on a key press', async () => {
     setWakeLock(undefined);
-    playSpy.mockImplementationOnce(() =>
-      Promise.reject(new DOMException('needs a gesture', 'NotAllowedError')),
-    );
+    blockPlayUntilTap(playSpy);
 
     stop = mod.initKeepAwake();
     await flush();
@@ -258,7 +361,7 @@ describe('initKeepAwake', () => {
     );
     await flush();
 
-    expect(playSpy).toHaveBeenCalledTimes(2);
+    expect(playSpy).toHaveBeenCalledTimes(3);
   });
 
   it('stops listening for taps once the video is running', async () => {
@@ -399,6 +502,9 @@ describe('initKeepAwake', () => {
         lock: 'none',
         video: 'none',
         videoTime: null,
+        videoMuted: null,
+        videoLoop: null,
+        videoVisible: null,
       });
     });
 
@@ -432,14 +538,15 @@ describe('initKeepAwake', () => {
         lock: 'refused:NotAllowedError',
         video: 'playing',
         videoTime: 1.5,
+        videoMuted: false,
+        videoLoop: 'manual',
+        videoVisible: false,
       });
     });
 
     it('reports a blocked video until a tap starts it', async () => {
       setWakeLock(undefined);
-      playSpy.mockImplementationOnce(() =>
-        Promise.reject(new DOMException('needs a gesture', 'NotAllowedError')),
-      );
+      blockPlayUntilTap(playSpy);
 
       stop = mod.initKeepAwake();
       await flush();
@@ -505,6 +612,9 @@ describe('initKeepAwake', () => {
         lock: 'none',
         video: 'none',
         videoTime: null,
+        videoMuted: null,
+        videoLoop: null,
+        videoVisible: null,
       });
     });
   });

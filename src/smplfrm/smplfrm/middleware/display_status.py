@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 HEADER = "X-Smplfrm-Display"
 
-# The full header is about 180 characters; 512 leaves room for long error
+# The full header is about 230 characters; 512 leaves room for long error
 # names while keeping a hostile header from reaching the parser.
 MAX_HEADER_LENGTH = 512
 
@@ -40,6 +40,10 @@ ALLOWED_VALUES = {
     # MediaError codes are 1 to 4.
     "video": re.compile(rf"none|playing|paused|blocked:{_ERROR_NAME}|error:[1-4]"),
     "video_time": re.compile(r"advancing|stalled|none"),
+    # Safari keeps the screen on only for an unmuted, non-looping video.
+    "video_muted": re.compile(r"[01]|none"),
+    "video_loop": re.compile(r"attr|manual|none"),
+    "video_visible": re.compile(r"[01]|none"),
     "fullscreen": re.compile(r"[01]"),
     # The matched CSS display-mode.
     "standalone": re.compile(r"browser|minimal-ui|standalone|fullscreen"),

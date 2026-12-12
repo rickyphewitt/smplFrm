@@ -9,8 +9,7 @@ import { reportError } from './uiErrors.js';
 // mono AAC track, resolved next to this module so it follows STATIC_URL.
 // The audio track is there for Safari: an iPad over plain http still slept
 // with a video-only file, and NoSleep.js ships a silent track for the same
-// reason (https://github.com/richtr/NoSleep.js). The element stays muted.
-// Made with:
+// reason (https://github.com/richtr/NoSleep.js). Made with:
 //   ffmpeg -f lavfi -i color=c=black:s=64x64:r=10:d=2 \
 //     -f lavfi -i anullsrc=r=22050:cl=mono -t 2 \
 //     -c:v libx264 -profile:v baseline -level 3.0 -pix_fmt yuv420p \
@@ -18,10 +17,18 @@ import { reportError } from './uiErrors.js';
 //     -movflags +faststart -map_metadata -1 keep-awake.mp4
 const KEEP_AWAKE_VIDEO_PATH = './assets/keep-awake.mp4';
 
+// The video jumps back to the start once it passes this many seconds, so
+// it never reaches its end. Half of the 2 s clip leaves room for
+// `timeupdate`, which fires about every 250 ms.
+const RESTART_AFTER_SECONDS = 1;
+
 const IDLE_STATUS = Object.freeze({
   lock: 'none',
   video: 'none',
   videoTime: null,
+  videoMuted: null,
+  videoLoop: null,
+  videoVisible: null,
 });
 
 // Reads the running initKeepAwake()'s state; null while it is not running.
@@ -44,9 +51,14 @@ function errorName(error) {
  * `lock` is `held`, `refused:<ErrorName>` or `none`. `video` is `none` (no
  * fallback video), `playing`, `paused`, `blocked:<ErrorName>` (play() was
  * refused) or `error:<MediaError code>`. `videoTime` is the video's
- * currentTime, or null without a video.
+ * currentTime, or null without a video. `videoMuted` is true or false,
+ * `videoLoop` is `attr` (the loop attribute is set) or `manual`, and
+ * `videoVisible` says whether the video is rendered and on screen (see
+ * isVideoVisible); all three are null without a video.
  *
- * @returns {{lock: string, video: string, videoTime: number|null}}
+ * @returns {{lock: string, video: string, videoTime: number|null,
+ *   videoMuted: boolean|null, videoLoop: string|null,
+ *   videoVisible: boolean|null}}
  */
 export function keepAwakeStatus() {
   return readStatus ? readStatus() : { ...IDLE_STATUS };
@@ -65,7 +77,48 @@ const GESTURE_EVENTS = [
 ];
 
 /**
- * Builds the fallback video: muted, looping, inline, and invisible.
+ * True when the video is rendered, has `visibility: visible`, and is big
+ * and on screen enough for Chrome (see createFallbackVideo). WebKit checks
+ * the renderer, `visibility` and whether it meets the viewport; it does not
+ * look at opacity. See isVisibleInDocumentRect in
+ * https://github.com/WebKit/WebKit/blob/main/Source/WebCore/rendering/RenderElement.cpp
+ *
+ * @param {HTMLVideoElement} video
+ * @returns {boolean}
+ */
+function isVideoVisible(video) {
+  if (!video.isConnected) {
+    return false;
+  }
+  const style = window.getComputedStyle(video);
+  if (style.display === 'none' || style.visibility !== 'visible') {
+    return false;
+  }
+  const rect = video.getBoundingClientRect();
+  const area = rect.width * rect.height;
+  const viewWidth = window.innerWidth;
+  const viewHeight = window.innerHeight;
+  if (!area || !viewWidth || !viewHeight) {
+    return false;
+  }
+  const shownWidth = Math.min(rect.right, viewWidth) - Math.max(rect.left, 0);
+  const shownHeight = Math.min(rect.bottom, viewHeight) - Math.max(rect.top, 0);
+  const shown = Math.max(0, shownWidth) * Math.max(0, shownHeight);
+  return shown / area >= 0.75 && shown / (viewWidth * viewHeight) >= 0.2;
+}
+
+/**
+ * Builds the fallback video: unmuted, inline, invisible, and never looping.
+ *
+ * Safari keeps the screen on only for media that plays, has audio it could
+ * produce, is not muted, and does not loop. WebKit's
+ * HTMLMediaElement::shouldDisableSleep() returns no sleep block when
+ * `loop()` is set or the `ended` event was sent, and counts a muted video
+ * as video only. See
+ * https://github.com/WebKit/WebKit/blob/main/Source/WebCore/html/HTMLMediaElement.cpp
+ * So the clip carries a silent audio track, is never muted once a tap
+ * allows sound, and is sent back to the start by hand before it ends,
+ * as NoSleep.js does.
  *
  * Chrome only keeps the screen on for a playing video that is at least 75%
  * on screen and covers at least 20% of the window, so a 1px or off-screen
@@ -79,11 +132,10 @@ const GESTURE_EVENTS = [
  */
 function createFallbackVideo() {
   const video = document.createElement('video');
-  video.muted = true;
-  video.loop = true;
+  video.muted = false;
+  video.loop = false;
   video.playsInline = true;
-  // iOS reads the attributes, not only the properties, for inline autoplay.
-  video.setAttribute('muted', '');
+  // iOS reads the attribute, not only the property, for inline playback.
   video.setAttribute('playsinline', '');
   video.setAttribute('aria-hidden', 'true');
   video.setAttribute('disablepictureinpicture', '');
@@ -99,6 +151,19 @@ function createFallbackVideo() {
     pointerEvents: 'none',
     zIndex: '-1',
   });
+  const restart = () => {
+    video.currentTime = 0;
+  };
+  video.addEventListener('timeupdate', () => {
+    if (video.currentTime > RESTART_AFTER_SECONDS) {
+      restart();
+    }
+  });
+  // A backstop: if the clip does end, start it again.
+  video.addEventListener('ended', () => {
+    restart();
+    video.play().catch(() => {});
+  });
   // Resolved here, not at import, so importing this module never fails.
   video.src = new URL(KEEP_AWAKE_VIDEO_PATH, import.meta.url).href;
   return video;
@@ -112,7 +177,7 @@ function createFallbackVideo() {
  * drops it while the page stays visible, and on a tap or key press while
  * neither the lock nor the video is running. The Wake Lock API needs a
  * secure context (HTTPS or localhost), so on a plain-http LAN address, or a
- * browser without it, a hidden looping video is played instead. If the lock
+ * browser without it, a hidden video is played instead. If the lock
  * is granted later, the video is paused.
  *
  * Returns a function that removes the listeners, releases the lock and
@@ -129,7 +194,10 @@ export function initKeepAwake() {
   let mediaErrorCode = null;
 
   const holdsLock = () => Boolean(sentinel && !sentinel.released);
-  const isAwake = () => holdsLock() || Boolean(video && !video.paused);
+  // A muted video keeps Chrome awake but not Safari, so taps are still
+  // listened for until one lets the video play with sound.
+  const isAwake = () =>
+    holdsLock() || Boolean(video && !video.paused && !video.muted);
 
   const videoState = () => {
     if (!video) {
@@ -155,6 +223,9 @@ export function initKeepAwake() {
       lock,
       video: videoState(),
       videoTime: video ? Number(video.currentTime) || 0 : null,
+      videoMuted: video ? video.muted : null,
+      videoLoop: video ? (video.loop ? 'attr' : 'manual') : null,
+      videoVisible: video ? isVideoVisible(video) : null,
     };
   };
 
@@ -203,10 +274,28 @@ export function initKeepAwake() {
       });
       document.body.appendChild(video);
     }
-    if (!video.paused) {
+    if (!video.paused && !video.muted) {
       return;
     }
     try {
+      // With sound first: only then does Safari keep the screen on. The
+      // track is silent. Browsers refuse this until the first tap.
+      video.muted = false;
+      await video.play();
+      playError = null;
+      mediaErrorCode = null;
+      if (stopped) {
+        video?.pause();
+      }
+      return;
+    } catch {
+      // Muted until the next tap: enough for Chrome, not for Safari.
+    }
+    if (stopped || !video) {
+      return;
+    }
+    try {
+      video.muted = true;
       await video.play();
       playError = null;
       mediaErrorCode = null;

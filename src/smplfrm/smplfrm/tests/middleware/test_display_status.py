@@ -23,7 +23,8 @@ from smplfrm.middleware.display_status import (
 
 FULL = (
     "secure_context=0;wake_lock_api=0;lock=none;video=playing;"
-    "video_time=advancing;fullscreen=1;standalone=browser;"
+    "video_time=advancing;video_muted=0;video_loop=manual;video_visible=1;"
+    "fullscreen=1;standalone=browser;"
     "visibility=visible;gesture_age=42"
 )
 IPAD_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15"
@@ -53,6 +54,9 @@ class TestParseDisplayStatus(SimpleTestCase):
             "gesture_age=-1",
             "gesture_age=12345678",
             "video_time=fast",
+            "video_muted=yes",
+            "video_loop=native",
+            "video_visible=2",
         ):
             with self.subTest(raw=raw):
                 self.assertIsNone(parse_display_status(raw))
@@ -65,6 +69,16 @@ class TestParseDisplayStatus(SimpleTestCase):
         self.assertEqual(
             parse_display_status("video=blocked:NotAllowedError"),
             "video=blocked:NotAllowedError",
+        )
+
+    def test_video_fields_accept_none(self):
+        self.assertEqual(
+            parse_display_status("video_muted=none;video_loop=none;video_visible=none"),
+            "video_muted=none;video_loop=none;video_visible=none",
+        )
+        self.assertEqual(
+            parse_display_status("video_loop=attr"),
+            "video_loop=attr",
         )
 
     def test_first_value_wins_for_a_repeated_key(self):

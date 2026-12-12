@@ -30,7 +30,14 @@ describe('displayStatus', () => {
     vi.resetModules();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-12T10:00:00Z'));
-    keepAwake = { lock: 'none', video: 'none', videoTime: null };
+    keepAwake = {
+      lock: 'none',
+      video: 'none',
+      videoTime: null,
+      videoMuted: null,
+      videoLoop: null,
+      videoVisible: null,
+    };
     vi.doMock(KEEP_AWAKE_PATH, () => ({
       keepAwakeStatus: () => ({ ...keepAwake }),
     }));
@@ -65,6 +72,9 @@ describe('displayStatus', () => {
         'lock',
         'video',
         'video_time',
+        'video_muted',
+        'video_loop',
+        'video_visible',
         'fullscreen',
         'standalone',
         'visibility',
@@ -73,7 +83,14 @@ describe('displayStatus', () => {
     });
 
     it('describes a plain-http iPad playing the video in fullscreen', () => {
-      keepAwake = { lock: 'none', video: 'playing', videoTime: 0.4 };
+      keepAwake = {
+        lock: 'none',
+        video: 'playing',
+        videoTime: 0.4,
+        videoMuted: false,
+        videoLoop: 'manual',
+        videoVisible: true,
+      };
       setProperty(document, 'fullscreenElement', document.documentElement);
 
       expect(parse(mod.buildDisplayStatus())).toEqual({
@@ -82,6 +99,9 @@ describe('displayStatus', () => {
         lock: 'none',
         video: 'playing',
         video_time: 'advancing',
+        video_muted: '0',
+        video_loop: 'manual',
+        video_visible: '1',
         fullscreen: '1',
         standalone: 'browser',
         visibility: 'visible',
@@ -100,6 +120,9 @@ describe('displayStatus', () => {
         lock: 'held',
         video: 'none',
         video_time: 'none',
+        video_muted: 'none',
+        video_loop: 'none',
+        video_visible: 'none',
       });
     });
 
