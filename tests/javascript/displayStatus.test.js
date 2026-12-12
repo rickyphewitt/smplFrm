@@ -33,12 +33,14 @@ describe('displayStatus', () => {
     keepAwake = {
       lock: 'none',
       video: 'none',
-      videoTime: null,
+      videoProgress: null,
       videoMuted: null,
       videoLoop: null,
       videoVisible: null,
+      videoPipExits: null,
     };
     vi.doMock(KEEP_AWAKE_PATH, () => ({
+      GESTURE_EVENTS: ['pointerup', 'touchend', 'click', 'keydown'],
       keepAwakeStatus: () => ({ ...keepAwake }),
     }));
     setProperty(window, 'isSecureContext', false);
@@ -75,6 +77,7 @@ describe('displayStatus', () => {
         'video_muted',
         'video_loop',
         'video_visible',
+        'video_pip',
         'fullscreen',
         'standalone',
         'visibility',
@@ -86,10 +89,11 @@ describe('displayStatus', () => {
       keepAwake = {
         lock: 'none',
         video: 'playing',
-        videoTime: 0.4,
+        videoProgress: 'advancing',
         videoMuted: false,
         videoLoop: 'manual',
         videoVisible: true,
+        videoPipExits: 0,
       };
       setProperty(document, 'fullscreenElement', document.documentElement);
 
@@ -102,6 +106,7 @@ describe('displayStatus', () => {
         video_muted: '0',
         video_loop: 'manual',
         video_visible: '1',
+        video_pip: '0',
         fullscreen: '1',
         standalone: 'browser',
         visibility: 'visible',
@@ -112,7 +117,7 @@ describe('displayStatus', () => {
     it('describes a secure page holding the lock', () => {
       setProperty(window, 'isSecureContext', true);
       setProperty(navigator, 'wakeLock', { request: vi.fn() });
-      keepAwake = { lock: 'held', video: 'none', videoTime: null };
+      keepAwake = { ...keepAwake, lock: 'held' };
 
       expect(parse(mod.buildDisplayStatus())).toMatchObject({
         secure_context: '1',
@@ -123,22 +128,29 @@ describe('displayStatus', () => {
         video_muted: 'none',
         video_loop: 'none',
         video_visible: 'none',
+        video_pip: 'none',
       });
     });
 
-    it('says whether the video time moved since the last request', () => {
-      keepAwake = { lock: 'none', video: 'playing', videoTime: 0.5 };
-      mod.buildDisplayStatus();
-
-      keepAwake.videoTime = 1.2;
-      expect(parse(mod.buildDisplayStatus()).video_time).toBe('advancing');
-
+    it('passes on video progress as keep-awake reports it', () => {
+      keepAwake = { ...keepAwake, video: 'playing', videoProgress: 'stalled' };
       expect(parse(mod.buildDisplayStatus()).video_time).toBe('stalled');
     });
 
-    it('calls a video at time zero stalled on the first request', () => {
-      keepAwake = { lock: 'none', video: 'playing', videoTime: 0 };
-      expect(parse(mod.buildDisplayStatus()).video_time).toBe('stalled');
+    it('gives the same string when built twice in a row', () => {
+      keepAwake = {
+        ...keepAwake,
+        video: 'playing',
+        videoProgress: 'advancing',
+      };
+      expect(mod.buildDisplayStatus()).toBe(mod.buildDisplayStatus());
+    });
+
+    it('reports Picture in Picture exits as a whole count', () => {
+      keepAwake = { ...keepAwake, videoPipExits: 3 };
+      expect(parse(mod.buildDisplayStatus()).video_pip).toBe('3');
+      keepAwake = { ...keepAwake, videoPipExits: 1e12 };
+      expect(parse(mod.buildDisplayStatus()).video_pip).toBe('9999999');
     });
 
     it('reports the display mode of a home-screen install', () => {
@@ -168,6 +180,22 @@ describe('displayStatus', () => {
 
       document.dispatchEvent(new Event('keydown'));
       expect(parse(mod.buildDisplayStatus()).gesture_age).toBe('0');
+    });
+
+    it.each(['pointerup', 'touchend', 'click', 'keydown'])(
+      'counts %s as a gesture',
+      (type) => {
+        stop = mod.initDisplayStatus();
+        document.dispatchEvent(new Event(type));
+        vi.advanceTimersByTime(5_000);
+        expect(parse(mod.buildDisplayStatus()).gesture_age).toBe('5');
+      },
+    );
+
+    it('does not count pointerdown, which gives no user activation', () => {
+      stop = mod.initDisplayStatus();
+      document.dispatchEvent(new Event('pointerdown'));
+      expect(parse(mod.buildDisplayStatus()).gesture_age).toBe('none');
     });
 
     it('stops counting gestures after stop()', () => {
@@ -204,7 +232,11 @@ describe('displayStatus', () => {
       keepAwake = {
         lock: 'refused:NotAllowedError',
         video: 'blocked:NotAllowedError',
-        videoTime: 0,
+        videoProgress: 'stalled',
+        videoMuted: true,
+        videoLoop: 'manual',
+        videoVisible: false,
+        videoPipExits: 9999999,
       };
       const value = mod.displayStatusHeaders(`${window.location.origin}/x`)[
         'X-Smplfrm-Display'

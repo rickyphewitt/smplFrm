@@ -54,8 +54,13 @@ function setWakeLock(value) {
   });
 }
 
+// The events of one finger tap, in the order a browser sends them.
+const TAP_EVENTS = ['pointerdown', 'pointerup', 'touchend', 'click'];
+
 function tap() {
-  document.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+  for (const type of TAP_EVENTS) {
+    document.dispatchEvent(new window.Event(type, { bubbles: true }));
+  }
 }
 
 // Without a gesture both the unmuted and the muted play() are refused.
@@ -64,6 +69,16 @@ function blockPlayUntilTap(playSpy) {
     Promise.reject(new DOMException('needs a gesture', 'NotAllowedError'));
   playSpy.mockImplementationOnce(refuse).mockImplementationOnce(refuse);
 }
+
+const IDLE = {
+  lock: 'none',
+  video: 'none',
+  videoProgress: null,
+  videoMuted: null,
+  videoLoop: null,
+  videoVisible: null,
+  videoPipExits: null,
+};
 
 function fallbackVideo() {
   return document.querySelector('video');
@@ -498,14 +513,7 @@ describe('initKeepAwake', () => {
 
   describe('keepAwakeStatus', () => {
     it('reports nothing before keep-awake starts', () => {
-      expect(mod.keepAwakeStatus()).toEqual({
-        lock: 'none',
-        video: 'none',
-        videoTime: null,
-        videoMuted: null,
-        videoLoop: null,
-        videoVisible: null,
-      });
+      expect(mod.keepAwakeStatus()).toEqual(IDLE);
     });
 
     it('reports a held lock and no video', async () => {
@@ -537,10 +545,11 @@ describe('initKeepAwake', () => {
       expect(mod.keepAwakeStatus()).toEqual({
         lock: 'refused:NotAllowedError',
         video: 'playing',
-        videoTime: 1.5,
+        videoProgress: 'stalled',
         videoMuted: false,
         videoLoop: 'manual',
         videoVisible: false,
+        videoPipExits: 0,
       });
     });
 
@@ -608,14 +617,337 @@ describe('initKeepAwake', () => {
       stop();
       stop = undefined;
 
-      expect(mod.keepAwakeStatus()).toEqual({
-        lock: 'none',
-        video: 'none',
-        videoTime: null,
-        videoMuted: null,
-        videoLoop: null,
-        videoVisible: null,
+      expect(mod.keepAwakeStatus()).toEqual(IDLE);
+    });
+
+    it('stays with the running instance when an older one stops', async () => {
+      setWakeLock({ request: vi.fn(async () => fakeSentinel()) });
+
+      const stopFirst = mod.initKeepAwake();
+      stop = mod.initKeepAwake();
+      await flush();
+      stopFirst();
+
+      expect(mod.keepAwakeStatus().lock).toBe('held');
+    });
+
+    it('reports a media error with no code as error:0', async () => {
+      setWakeLock(undefined);
+
+      stop = mod.initKeepAwake();
+      await flush();
+      fallbackVideo().dispatchEvent(new Event('error'));
+
+      expect(mod.keepAwakeStatus().video).toBe('error:0');
+    });
+
+    describe('video progress', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-12-12T10:00:00Z'));
       });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      function setTime(video, value) {
+        Object.defineProperty(video, 'currentTime', {
+          configurable: true,
+          writable: true,
+          value,
+        });
+        video.dispatchEvent(new Event('timeupdate'));
+      }
+
+      it('is advancing while timeupdate shows the time moving', async () => {
+        setWakeLock(undefined);
+        stop = mod.initKeepAwake();
+        await flush();
+        const video = fallbackVideo();
+
+        expect(mod.keepAwakeStatus().videoProgress).toBe('stalled');
+        setTime(video, 0.25);
+        expect(mod.keepAwakeStatus().videoProgress).toBe('advancing');
+        // Reading twice in a row gives the same answer.
+        expect(mod.keepAwakeStatus().videoProgress).toBe('advancing');
+      });
+
+      it('is stalled when the time has not moved for over 2 s', async () => {
+        setWakeLock(undefined);
+        stop = mod.initKeepAwake();
+        await flush();
+        const video = fallbackVideo();
+
+        setTime(video, 0.25);
+        vi.setSystemTime(new Date('2026-12-12T10:00:01.500Z'));
+        setTime(video, 0.25);
+        expect(mod.keepAwakeStatus().videoProgress).toBe('advancing');
+        vi.setSystemTime(new Date('2026-12-12T10:00:02.500Z'));
+        expect(mod.keepAwakeStatus().videoProgress).toBe('stalled');
+      });
+
+      it('is stalled for a paused video', async () => {
+        setWakeLock(undefined);
+        stop = mod.initKeepAwake();
+        await flush();
+        const video = fallbackVideo();
+        setTime(video, 0.25);
+        video.pause();
+
+        expect(mod.keepAwakeStatus().videoProgress).toBe('stalled');
+      });
+    });
+  });
+
+  it('shares the gesture events with displayStatus.js, without pointerdown', () => {
+    expect(mod.GESTURE_EVENTS).toEqual([
+      'pointerup',
+      'touchend',
+      'click',
+      'keydown',
+    ]);
+  });
+
+  describe('one tap', () => {
+    it('starts the video with sound within the tap, before any await', async () => {
+      setWakeLock(undefined);
+      blockPlayUntilTap(playSpy);
+      stop = mod.initKeepAwake();
+      await flush();
+      const video = fallbackVideo();
+      expect(video.paused).toBe(true);
+
+      document.dispatchEvent(new window.Event('pointerup', { bubbles: true }));
+
+      // Synchronously, with no flush: play() ran inside the event.
+      expect(playSpy).toHaveBeenCalledTimes(3);
+      expect(video.muted).toBe(false);
+    });
+
+    it('turns sound on with a single tap', async () => {
+      setWakeLock(undefined);
+      blockPlayUntilTap(playSpy);
+      stop = mod.initKeepAwake();
+      await flush();
+
+      tap();
+      await flush();
+
+      const video = fallbackVideo();
+      expect(video.paused).toBe(false);
+      expect(video.muted).toBe(false);
+      expect(mod.keepAwakeStatus()).toMatchObject({
+        video: 'playing',
+        videoMuted: false,
+      });
+    });
+
+    it('ignores pointerdown, which gives no user activation', async () => {
+      setWakeLock(undefined);
+      blockPlayUntilTap(playSpy);
+      stop = mod.initKeepAwake();
+      await flush();
+
+      document.dispatchEvent(
+        new window.Event('pointerdown', { bubbles: true }),
+      );
+      await flush();
+
+      expect(playSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('starts sound on a tap during a lock request still in flight', async () => {
+      let refuse;
+      setWakeLock({
+        request: vi.fn(
+          () =>
+            new Promise((_, reject) => {
+              refuse = () => reject(new DOMException('no', 'NotAllowedError'));
+            }),
+        ),
+      });
+      stop = mod.initKeepAwake();
+      await flush();
+
+      tap();
+      expect(fallbackVideo().muted).toBe(false);
+      expect(fallbackVideo().paused).toBe(false);
+      refuse();
+      await flush();
+      expect(fallbackVideo().paused).toBe(false);
+    });
+  });
+
+  describe('keepAwakeFromGesture', () => {
+    it('starts the video with sound when nothing keeps the screen on', async () => {
+      setWakeLock(undefined);
+      blockPlayUntilTap(playSpy);
+      stop = mod.initKeepAwake();
+      await flush();
+
+      mod.keepAwakeFromGesture();
+
+      expect(playSpy).toHaveBeenCalledTimes(3);
+      expect(fallbackVideo().muted).toBe(false);
+    });
+
+    it('does nothing while a wake lock is held', async () => {
+      setWakeLock({ request: vi.fn(async () => fakeSentinel()) });
+      stop = mod.initKeepAwake();
+      await flush();
+
+      mod.keepAwakeFromGesture();
+
+      expect(fallbackVideo()).toBeNull();
+      expect(playSpy).not.toHaveBeenCalled();
+    });
+
+    it('does nothing before keep-awake starts', () => {
+      expect(() => mod.keepAwakeFromGesture()).not.toThrow();
+      expect(playSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('background and Picture in Picture', () => {
+    it('turns Picture in Picture and AirPlay off on the video', async () => {
+      setWakeLock(undefined);
+      stop = mod.initKeepAwake();
+      await flush();
+      const video = fallbackVideo();
+
+      expect(video.hasAttribute('disablepictureinpicture')).toBe(true);
+      expect(video.disablePictureInPicture).toBe(true);
+      expect(video.getAttribute('x-webkit-airplay')).toBe('deny');
+    });
+
+    it('pauses the video when the page is hidden, and plays it again when shown', async () => {
+      setWakeLock(undefined);
+      stop = mod.initKeepAwake();
+      await flush();
+      const video = fallbackVideo();
+
+      setVisibility('hidden');
+      expect(video.paused).toBe(true);
+
+      setVisibility('visible');
+      await flush();
+      expect(video.paused).toBe(false);
+    });
+
+    it('pauses the video on pagehide', async () => {
+      setWakeLock(undefined);
+      stop = mod.initKeepAwake();
+      await flush();
+
+      window.dispatchEvent(new Event('pagehide'));
+
+      expect(fallbackVideo().paused).toBe(true);
+    });
+
+    it('pauses when the page is hidden while play() is still running', async () => {
+      setWakeLock(undefined);
+      let finishPlay;
+      playSpy.mockImplementationOnce(function play() {
+        Object.defineProperty(this, 'paused', {
+          configurable: true,
+          value: false,
+        });
+        return new Promise((resolve) => {
+          finishPlay = resolve;
+        });
+      });
+      stop = mod.initKeepAwake();
+      await flush();
+
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'hidden',
+      });
+      finishPlay();
+      await flush();
+
+      expect(fallbackVideo().paused).toBe(true);
+    });
+
+    it('undoes Picture in Picture and counts it', async () => {
+      setWakeLock(undefined);
+      stop = mod.initKeepAwake();
+      await flush();
+      const video = fallbackVideo();
+      const exit = vi.fn(() => Promise.resolve());
+      Object.defineProperty(document, 'pictureInPictureElement', {
+        configurable: true,
+        get: () => video,
+      });
+      document.exitPictureInPicture = exit;
+
+      try {
+        video.dispatchEvent(new Event('enterpictureinpicture'));
+
+        expect(exit).toHaveBeenCalledTimes(1);
+        expect(video.paused).toBe(true);
+        expect(mod.keepAwakeStatus().videoPipExits).toBe(1);
+      } finally {
+        delete document.pictureInPictureElement;
+        delete document.exitPictureInPicture;
+      }
+    });
+
+    it('sets the WebKit presentation mode back to inline', async () => {
+      setWakeLock(undefined);
+      stop = mod.initKeepAwake();
+      await flush();
+      const video = fallbackVideo();
+      let mode = 'picture-in-picture';
+      Object.defineProperty(video, 'webkitPresentationMode', {
+        configurable: true,
+        get: () => mode,
+      });
+      video.webkitSetPresentationMode = vi.fn((next) => {
+        mode = next;
+      });
+
+      video.dispatchEvent(new Event('webkitpresentationmodechanged'));
+
+      expect(video.webkitSetPresentationMode).toHaveBeenCalledWith('inline');
+      expect(video.paused).toBe(true);
+      expect(mod.keepAwakeStatus().videoPipExits).toBe(1);
+    });
+
+    it('ignores a presentation change to inline', async () => {
+      setWakeLock(undefined);
+      stop = mod.initKeepAwake();
+      await flush();
+      const video = fallbackVideo();
+      Object.defineProperty(video, 'webkitPresentationMode', {
+        configurable: true,
+        get: () => 'inline',
+      });
+
+      video.dispatchEvent(new Event('webkitpresentationmodechanged'));
+
+      expect(video.paused).toBe(false);
+      expect(mod.keepAwakeStatus().videoPipExits).toBe(0);
+    });
+
+    it('does not throw when the browser refuses to leave Picture in Picture', async () => {
+      setWakeLock(undefined);
+      stop = mod.initKeepAwake();
+      await flush();
+      const video = fallbackVideo();
+      Object.defineProperty(video, 'webkitPresentationMode', {
+        configurable: true,
+        get: () => 'picture-in-picture',
+      });
+      video.webkitSetPresentationMode = () => {
+        throw new DOMException('no', 'InvalidStateError');
+      };
+
+      expect(() =>
+        video.dispatchEvent(new Event('webkitpresentationmodechanged')),
+      ).not.toThrow();
+      expect(video.paused).toBe(true);
     });
   });
 });
@@ -657,6 +989,72 @@ describe('initFullscreenButton', () => {
     delete document.documentElement.requestFullscreen;
     delete document.exitFullscreen;
     vi.restoreAllMocks();
+  });
+
+  describe('with keep-awake running', () => {
+    let stopAwake;
+    let order;
+
+    beforeEach(() => {
+      order = [];
+      vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(
+        function play() {
+          order.push(this.muted ? 'play-muted' : 'play-sound');
+          Object.defineProperty(this, 'paused', {
+            configurable: true,
+            value: false,
+          });
+          return Promise.resolve();
+        },
+      );
+      vi.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(
+        function pause() {
+          Object.defineProperty(this, 'paused', {
+            configurable: true,
+            value: true,
+          });
+        },
+      );
+      vi.spyOn(console, 'debug').mockImplementation(() => {});
+      document.documentElement.requestFullscreen = vi.fn(async () => {
+        order.push('fullscreen');
+      });
+      setVisibility('visible');
+      setFullscreen({ enabled: true });
+    });
+
+    afterEach(() => {
+      stopAwake?.();
+      stopAwake = undefined;
+      setWakeLock(undefined);
+    });
+
+    it('starts the video with sound before asking for fullscreen', async () => {
+      setWakeLock(undefined);
+      stopAwake = mod.initKeepAwake();
+      await flush();
+      // Nothing keeps the screen on with sound yet.
+      fallbackVideo().pause();
+      order.length = 0;
+
+      stop = mod.initFullscreenButton();
+      button.click();
+
+      expect(order.slice(0, 2)).toEqual(['play-sound', 'fullscreen']);
+      expect(fallbackVideo().muted).toBe(false);
+    });
+
+    it('only toggles fullscreen while a wake lock is held', async () => {
+      setWakeLock({ request: vi.fn(async () => fakeSentinel()) });
+      stopAwake = mod.initKeepAwake();
+      await flush();
+
+      stop = mod.initFullscreenButton();
+      button.click();
+
+      expect(order).toEqual(['fullscreen']);
+      expect(fallbackVideo()).toBeNull();
+    });
   });
 
   it('starts hidden in the markup, labelled for screen readers', () => {
@@ -771,12 +1169,9 @@ describe('keep-awake wiring in init()', () => {
     const initKeepAwake = vi.fn();
     const initFullscreenButton = vi.fn();
     // keepAwakeStatus is read by displayStatus.js for the image requests.
-    const keepAwakeStatus = vi.fn(() => ({
-      lock: 'none',
-      video: 'none',
-      videoTime: null,
-    }));
+    const keepAwakeStatus = vi.fn(() => ({ lock: 'none', video: 'none' }));
     vi.doMock(MODULE_PATH, () => ({
+      GESTURE_EVENTS: ['pointerup'],
       initKeepAwake,
       initFullscreenButton,
       keepAwakeStatus,
@@ -805,6 +1200,33 @@ describe('keep-awake wiring in init()', () => {
       expect(initDisplayStatus).toHaveBeenCalledTimes(1);
       const call = global.fetch.mock.calls.find(([url]) =>
         String(url).includes('images?sort=display_priority'),
+      );
+      expect(call[1].headers).toMatchObject({
+        'X-Smplfrm-Display': 'lock=none',
+      });
+      expect(displayStatusHeaders).toHaveBeenCalledWith(call[0]);
+    } finally {
+      vi.doUnmock(STATUS_PATH);
+    }
+  });
+
+  it('sends the display status header on the images_metadata request', async () => {
+    const STATUS_PATH = '../../src/smplfrm/smplfrm/static/displayStatus.js';
+    const displayStatusHeaders = vi.fn(() => ({
+      'X-Smplfrm-Display': 'lock=none',
+    }));
+    vi.doMock(STATUS_PATH, () => ({
+      initDisplayStatus: vi.fn(),
+      displayStatusHeaders,
+    }));
+    window.SMPL_CONFIG.displayDate = true;
+
+    try {
+      const main = await import(MAIN_PATH);
+      await main.refreshPhotoOverlay('abc123');
+
+      const call = global.fetch.mock.calls.find(([url]) =>
+        String(url).includes('images_metadata?filter[image]=abc123'),
       );
       expect(call[1].headers).toMatchObject({
         'X-Smplfrm-Display': 'lock=none',

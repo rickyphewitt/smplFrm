@@ -8,18 +8,16 @@
  *
  * Theme-neutral: nothing here reads or names the active theme.
  */
-import { keepAwakeStatus } from './keepAwake.js';
+import { GESTURE_EVENTS, keepAwakeStatus } from './keepAwake.js';
 
 export const DISPLAY_STATUS_HEADER = 'X-Smplfrm-Display';
 
-// The events that count as a user gesture; see GESTURE_EVENTS in
-// keepAwake.js. pointerdown is left out: pointerup always follows it.
-const GESTURE_EVENTS = ['pointerup', 'touchend', 'click', 'keydown'];
-
 const DISPLAY_MODES = ['fullscreen', 'standalone', 'minimal-ui', 'browser'];
 
+// The server accepts up to seven digits.
+const MAX_COUNT = 9999999;
+
 let lastGestureAt = null;
-let lastVideoTime = null;
 
 const noteGesture = () => {
   lastGestureAt = Date.now();
@@ -61,22 +59,16 @@ function displayMode() {
   return navigator.standalone === true ? 'standalone' : 'browser';
 }
 
-// `advancing` when currentTime moved since the last header. On the first
-// header there is nothing to compare, so a time past zero counts as moving.
-function videoTime(time) {
-  if (time === null) {
-    lastVideoTime = null;
-    return 'none';
-  }
-  const moved = lastVideoTime === null ? time > 0 : time !== lastVideoTime;
-  lastVideoTime = time;
-  return moved ? 'advancing' : 'stalled';
-}
+const count = (value) =>
+  value === null || value === undefined
+    ? 'none'
+    : String(Math.min(Math.max(0, Math.floor(value)), MAX_COUNT));
 
 /**
  * The status as `key=value` pairs joined by `;`, in a fixed order. Values
- * are fixed words, `0`/`1`, or whole seconds, so the header stays ASCII and
- * under 200 characters. The server drops anything else.
+ * are fixed words, `0`/`1`, or whole numbers, so the header stays ASCII and
+ * under 300 characters. The server drops anything else. Reading it changes
+ * nothing, so two calls in a row give the same string.
  *
  * @returns {string}
  */
@@ -87,10 +79,11 @@ export function buildDisplayStatus() {
     ['wake_lock_api', flag(navigator.wakeLock)],
     ['lock', awake.lock],
     ['video', awake.video],
-    ['video_time', videoTime(awake.videoTime)],
+    ['video_time', awake.videoProgress ?? 'none'],
     ['video_muted', videoFlag(awake.videoMuted)],
     ['video_loop', awake.videoLoop ?? 'none'],
     ['video_visible', videoFlag(awake.videoVisible)],
+    ['video_pip', count(awake.videoPipExits)],
     [
       'fullscreen',
       flag(document.fullscreenElement || document.webkitFullscreenElement),

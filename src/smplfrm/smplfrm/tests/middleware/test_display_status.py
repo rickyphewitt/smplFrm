@@ -9,6 +9,7 @@ changes, so an owner can see why a screen went to sleep.
 from unittest import mock
 
 from django.conf import settings
+from django.core.cache import cache
 from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase
 
@@ -17,6 +18,7 @@ from smplfrm.middleware.display_status import (
     HEADER,
     MAX_HEADER_LENGTH,
     DisplayStatusMiddleware,
+    display_key,
     parse_display_status,
     record_display_status,
 )
@@ -24,7 +26,7 @@ from smplfrm.middleware.display_status import (
 FULL = (
     "secure_context=0;wake_lock_api=0;lock=none;video=playing;"
     "video_time=advancing;video_muted=0;video_loop=manual;video_visible=1;"
-    "fullscreen=1;standalone=browser;"
+    "video_pip=0;fullscreen=1;standalone=browser;"
     "visibility=visible;gesture_age=42"
 )
 IPAD_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15"
@@ -57,6 +59,9 @@ class TestParseDisplayStatus(SimpleTestCase):
             "video_muted=yes",
             "video_loop=native",
             "video_visible=2",
+            "video=error:5",
+            "video_pip=-1",
+            "video_pip=12345678",
         ):
             with self.subTest(raw=raw):
                 self.assertIsNone(parse_display_status(raw))
@@ -124,10 +129,34 @@ class TestRecordDisplayStatus(SimpleTestCase):
         self.record(FULL)
         self.assertEqual(self.record(FULL), [])
 
+    def forget_recent_line(self, ip="192.168.1.20", ua=IPAD_UA):
+        """Acts as if LINE_INTERVAL_SECONDS has passed for this display."""
+        cache.delete(f"{display_key(ip, ua)}:recent")
+
     def test_changed_status_is_logged(self):
         self.record(FULL)
+        self.forget_recent_line()
         [record] = self.record(FULL.replace("video=playing", "video=paused"))
         self.assertIn("video=paused", record.getMessage())
+
+    def test_change_right_after_a_line_waits_for_a_later_request(self):
+        paused = FULL.replace("video=playing", "video=paused")
+        self.record(FULL)
+        self.assertEqual(self.record(paused), [])
+        self.forget_recent_line()
+        [record] = self.record(paused)
+        self.assertIn("video=paused", record.getMessage())
+
+    def test_lines_per_minute_are_capped_for_all_displays(self):
+        with mock.patch.object(display_status, "MAX_LINES_PER_MINUTE", 2):
+            logged = [self.record(FULL, ip=f"192.168.1.{n}") for n in range(30, 34)]
+        self.assertEqual([len(lines) for lines in logged], [1, 1, 0, 0])
+        # A skipped display stores nothing, so it is not lost for good.
+        self.assertIsNone(cache.get(display_key("192.168.1.33", IPAD_UA)))
+
+    def test_media_error_without_a_code_is_kept(self):
+        [record] = self.record(FULL.replace("video=playing", "video=error:0"))
+        self.assertIn("video=error:0", record.getMessage())
 
     def test_gesture_age_alone_is_not_a_change(self):
         # The age grows on every request; logging it each time would log

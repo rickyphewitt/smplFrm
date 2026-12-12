@@ -6,8 +6,9 @@ An old tablet, phone or a Raspberry Pi with a screen makes a good frame. This pa
 
 - **Keeps the screen on.** The frame asks the browser for a screen wake lock when it loads, again on your first tap, and again each time you come back to the tab.
 - **Falls back to a hidden video.** Where the browser cannot give a wake lock (a plain `http://` address on your network, or an older iPad), the frame plays a tiny silent video you cannot see. Most browsers keep the screen on while a video plays. Some only start it after one tap, so tap the frame once after it loads.
-  - **iPad over plain http is not supported yet.** On an iPad Air (3rd generation) with iPadOS 26.7.3 and Safari, over plain `http://`, the screen still went to sleep in fullscreen. Until a fix lands, set Settings → Display & Brightness → Auto-Lock → Never on an iPad used only as a frame, or serve smplFrm over `https://` so the wake lock is used.
-  - **A fix is being tried.** A first try added a silent audio track to the video. It did not work: the log showed the video playing in fullscreen, and the iPad still slept. Safari keeps the screen on only for a video that has sound, is not muted, and does not loop. So the video now starts over by hand instead of looping, and plays its silent track unmuted after your first tap. Until that tap it plays muted, which keeps most other browsers awake but not Safari. This has not yet been confirmed on that iPad; this note changes once it has.
+  - **iPad over plain http is not supported yet.** On an iPad Air (3rd generation) with iPadOS 26.7.3 and Safari, over plain `http://`, the screen went to sleep in fullscreen with the first versions of this video. Until the fix below is released, set Settings → Display & Brightness → Auto-Lock → Never on an iPad used only as a frame, or serve smplFrm over `https://` so the wake lock is used.
+  - **The fix.** Safari keeps the screen on only for a video that has sound, is not muted, and does not loop. So the video carries a silent sound track, starts over by hand instead of looping, and plays unmuted after a tap. Until that tap it plays muted, which keeps most other browsers awake but not Safari. On that iPad it stayed awake once it needed two taps. One tap on the frame or on the fullscreen button is now enough; this note changes once that is confirmed on the iPad.
+  - **After you leave Safari.** The video stops while the frame is in the background, so the iPad has nothing to put in Picture in Picture. Tap the frame once when you come back. To stop iPadOS from starting Picture in Picture by itself, turn off Settings → General → Picture in Picture → Start PiP Automatically.
   - **Side effects of the unmuted video.** It makes no sound. On an iPad it may still pause music playing on the iPad itself, and may show up under Now Playing in Control Center.
 - **Reports what each screen is doing.** The frame tells the server whether it holds a wake lock, whether the video plays, and whether it is fullscreen. The server writes one line to its log each time that changes for a screen. See [Why did my screen go dark?](#why-did-my-screen-go-dark).
 - **Fullscreen button.** A small expand icon sits under the logo in Classic and above the logo in Gallery. Tap it, or press Tab to reach it and then Enter, to hide the browser bars. Tap it again, or press Esc, to leave fullscreen. The button is not shown in browsers that cannot go fullscreen, such as Safari on iPhone.
@@ -34,21 +35,22 @@ docker compose logs smpl_frm | grep X-Smplfrm-Display
 Each line names one screen by its address and browser, then its state:
 
 ```text
-... [INFO] smplfrm.middleware.display_status: X-Smplfrm-Display ip=192.168.1.20 ua='Mozilla/5.0 (Macintosh; ...)' secure_context=0;wake_lock_api=0;lock=none;video=playing;video_time=advancing;video_muted=0;video_loop=manual;video_visible=1;fullscreen=1;standalone=browser;visibility=visible;gesture_age=42
+... [INFO] smplfrm.middleware.display_status: X-Smplfrm-Display ip=192.168.1.20 ua='Mozilla/5.0 (Macintosh; ...)' secure_context=0;wake_lock_api=0;lock=none;video=playing;video_time=advancing;video_muted=0;video_loop=manual;video_visible=1;video_pip=0;fullscreen=1;standalone=browser;visibility=visible;gesture_age=42
 ```
 
-A line is written only when something changes, so the last line before the screen went dark shows its state.
+A line is written only when something changes. The frame sends its state only when it asks the server for photos: for the next page of photos and, with Display date on, for each photo's date. With Display date off, lines can be minutes apart, so the last line before the screen went dark can be minutes old. Each screen writes at most one line every 2 seconds, and all screens together at most 30 lines a minute.
 
 | Field | Means |
 |-------|-------|
 | `secure_context` | `1` on `https://` or `localhost`. The wake lock needs it. |
-| `wake_lock_api` | `1` when the browser has the wake lock. |
+| `wake_lock_api` | `1` when the browser offers the wake lock API. `lock` says whether it gave one. |
 | `lock` | `held`, `none`, or `refused:<reason>`. |
-| `video` | `none` (not needed), `playing`, `paused`, `blocked:<reason>` (tap the frame once), or `error:<code>`. |
-| `video_time` | `advancing` when the video is really moving, `stalled` when it is not. |
+| `video` | `none` (not needed), `playing`, `paused`, `blocked:<reason>` (tap the frame once), or `error:<code>` (`0` when the browser gave no code). |
+| `video_time` | `advancing` when the video's time moved in the last 2 seconds, `stalled` when it did not, `none` without a video. |
 | `video_muted` | `1` while the video is muted. Safari needs `0`: tap the frame once. |
 | `video_loop` | `manual` when the video starts over by hand. `attr` means an old version that loops, which Safari ignores. |
-| `video_visible` | `1` when the video is shown and fills enough of the screen. |
+| `video_visible` | `1` when the video is laid out on the page and fills enough of the screen. It is see-through on purpose. |
+| `video_pip` | How many times the frame closed Picture in Picture for its video. |
 | `fullscreen` | `1` in fullscreen. |
 | `standalone` | `browser`, or how a home-screen install opened (`fullscreen`, `standalone`). |
 | `visibility` | `hidden` when the tab is in the background. |
@@ -63,7 +65,7 @@ Turn the device's own sleep timer off or up as a backup:
 | Device | Setting |
 |--------|---------|
 | Android | Settings → Display → Screen timeout. Or Developer options → Stay awake, which keeps the screen on while charging. |
-| iPad | Settings → Display & Brightness → Auto-Lock → Never. |
+| iPad | Settings → Display & Brightness → Auto-Lock → Never. Settings → General → Picture in Picture → Start PiP Automatically off. |
 | Amazon Fire | Settings → Display → Screen timeout. |
 
 Keep the device plugged in. A screen that never sleeps drains a battery in hours.

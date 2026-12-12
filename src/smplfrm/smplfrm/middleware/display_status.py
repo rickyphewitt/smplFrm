@@ -13,6 +13,7 @@ iPad Safari sends a Mac User-Agent, so the header is what tells an iPad apart.
 import hashlib
 import logging
 import re
+import time
 from typing import Callable, Optional
 
 from django.core.cache import cache
@@ -37,13 +38,15 @@ ALLOWED_VALUES = {
     "secure_context": re.compile(r"[01]"),
     "wake_lock_api": re.compile(r"[01]"),
     "lock": re.compile(rf"held|none|refused:{_ERROR_NAME}"),
-    # MediaError codes are 1 to 4.
-    "video": re.compile(rf"none|playing|paused|blocked:{_ERROR_NAME}|error:[1-4]"),
+    # MediaError codes are 1 to 4; 0 is an error event with no MediaError.
+    "video": re.compile(rf"none|playing|paused|blocked:{_ERROR_NAME}|error:[0-4]"),
     "video_time": re.compile(r"advancing|stalled|none"),
     # Safari keeps the screen on only for an unmuted, non-looping video.
     "video_muted": re.compile(r"[01]|none"),
     "video_loop": re.compile(r"attr|manual|none"),
     "video_visible": re.compile(r"[01]|none"),
+    # Times the frame undid Picture in Picture for its video.
+    "video_pip": re.compile(r"none|\d{1,7}"),
     "fullscreen": re.compile(r"[01]"),
     # The matched CSS display-mode.
     "standalone": re.compile(r"browser|minimal-ui|standalone|fullscreen"),
@@ -59,6 +62,18 @@ _UNCOMPARED_KEYS = frozenset({"gesture_age"})
 _CACHE_PREFIX = "display_status:"
 # Long enough to span a night; a display unseen for a day logs again.
 _CACHE_TIMEOUT_SECONDS = 24 * 60 * 60
+
+# The header comes from unauthenticated requests, so lines are bounded.
+# One display logs at most one line per this many seconds; a change inside
+# that window is logged by the next request after it. The frame sends the
+# header only on image requests, which are seconds to minutes apart.
+LINE_INTERVAL_SECONDS = 2
+# All displays together log at most this many lines a minute. Lines also
+# create the per-display keys, so this caps new keys at 30 a minute, each
+# kept for a day.
+# shortcut: a fixed budget shared by every client, so a noisy host can use
+# it up; key it per IP if that is ever reported.
+MAX_LINES_PER_MINUTE = 30
 
 
 def parse_display_status(raw: Optional[str]) -> Optional[str]:
@@ -92,6 +107,13 @@ def _compared_part(status: str) -> str:
     )
 
 
+def display_key(ip: str, user_agent: str) -> str:
+    """The cache key for one display's last logged status."""
+    user_agent = (user_agent or "")[:MAX_USER_AGENT_LENGTH]
+    digest = hashlib.sha256(f"{ip}|{user_agent}".encode()).hexdigest()
+    return f"{_CACHE_PREFIX}{digest}"
+
+
 def record_display_status(raw: Optional[str], ip: str, user_agent: str) -> None:
     """Logs one INFO line when this display's status has changed.
 
@@ -103,11 +125,17 @@ def record_display_status(raw: Optional[str], ip: str, user_agent: str) -> None:
     if status is None:
         return
     user_agent = (user_agent or "")[:MAX_USER_AGENT_LENGTH]
-    digest = hashlib.sha256(f"{ip}|{user_agent}".encode()).hexdigest()
-    key = f"{_CACHE_PREFIX}{digest}"
+    key = display_key(ip, user_agent)
     compared = _compared_part(status)
     try:
         if cache.get(key) == compared:
+            return
+        # Not stored when skipped, so the change is logged later.
+        if not cache.add(f"{key}:recent", 1, timeout=LINE_INTERVAL_SECONDS):
+            return
+        budget_key = f"{_CACHE_PREFIX}budget:{int(time.time() // 60)}"
+        cache.add(budget_key, 0, timeout=120)
+        if cache.incr(budget_key) > MAX_LINES_PER_MINUTE:
             return
         cache.set(key, compared, timeout=_CACHE_TIMEOUT_SECONDS)
     except Exception:
