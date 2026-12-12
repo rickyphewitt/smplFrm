@@ -6,6 +6,8 @@ keys and values, and logs one INFO line per display when the status
 changes, so an owner can see why a screen went to sleep.
 """
 
+import json
+from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
@@ -15,6 +17,7 @@ from django.test import RequestFactory, SimpleTestCase
 
 from smplfrm.middleware import display_status
 from smplfrm.middleware.display_status import (
+    ALLOWED_VALUES,
     HEADER,
     MAX_HEADER_LENGTH,
     DisplayStatusMiddleware,
@@ -28,6 +31,10 @@ FULL = (
     "video_time=advancing;video_muted=0;video_loop=manual;video_visible=1;"
     "video_pip=0;fullscreen=1;standalone=browser;"
     "visibility=visible;gesture_age=42"
+)
+# tests/fixtures/ at the repository root, next to tests/javascript/.
+CONTRACT_PATH = (
+    Path(__file__).resolve().parents[5] / "tests" / "fixtures" / "display_status.json"
 )
 IPAD_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15"
 
@@ -106,6 +113,22 @@ class TestParseDisplayStatus(SimpleTestCase):
     def test_overlong_header_is_ignored_whole(self):
         raw = FULL + ";" + "x" * MAX_HEADER_LENGTH
         self.assertIsNone(parse_display_status(raw))
+
+
+class TestContractSharedWithTheFrame(SimpleTestCase):
+    """The frame's tests build these same lines from the same file, so a
+    field or value added on one side only fails one of the two suites."""
+
+    contract = json.loads(CONTRACT_PATH.read_text())
+
+    def test_allowed_keys_match_the_frame_in_order(self):
+        self.assertEqual(list(ALLOWED_VALUES), self.contract["fields"])
+
+    def test_lines_the_frame_builds_are_kept_whole(self):
+        for name in ("ipad_playing", "largest_values"):
+            with self.subTest(sample=name):
+                line = self.contract[name]
+                self.assertEqual(parse_display_status(line), line)
 
 
 class TestRecordDisplayStatus(SimpleTestCase):

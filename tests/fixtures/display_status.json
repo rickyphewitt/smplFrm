@@ -1,0 +1,20 @@
+{
+  "comment": "The X-Smplfrm-Display contract, read by tests/javascript/displayStatus.test.js (the frame must build these) and src/smplfrm/smplfrm/tests/middleware/test_display_status.py (the server must keep them whole). Change both sides with this file.",
+  "fields": [
+    "secure_context",
+    "wake_lock_api",
+    "lock",
+    "video",
+    "video_time",
+    "video_muted",
+    "video_loop",
+    "video_visible",
+    "video_pip",
+    "fullscreen",
+    "standalone",
+    "visibility",
+    "gesture_age"
+  ],
+  "ipad_playing": "secure_context=0;wake_lock_api=0;lock=none;video=playing;video_time=advancing;video_muted=0;video_loop=manual;video_visible=1;video_pip=0;fullscreen=1;standalone=browser;visibility=visible;gesture_age=42",
+  "largest_values": "secure_context=1;wake_lock_api=1;lock=refused:NotAllowedError;video=blocked:NotAllowedError;video_time=stalled;video_muted=1;video_loop=manual;video_visible=0;video_pip=9999999;fullscreen=0;standalone=minimal-ui;visibility=hidden;gesture_age=9999999"
+}

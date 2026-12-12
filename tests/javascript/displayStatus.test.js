@@ -9,6 +9,8 @@
  * page has to say this itself.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 
 const MODULE_PATH = '../../src/smplfrm/smplfrm/static/displayStatus.js';
 const KEEP_AWAKE_PATH = '../../src/smplfrm/smplfrm/static/keepAwake.js';
@@ -204,6 +206,65 @@ describe('displayStatus', () => {
       stop = undefined;
       document.dispatchEvent(new Event('pointerup'));
       expect(parse(mod.buildDisplayStatus()).gesture_age).toBe('none');
+    });
+  });
+
+  describe('the contract shared with the server', () => {
+    // The server test reads the same file, so a field or value added on
+    // one side only fails one of the two suites.
+    const contract = JSON.parse(
+      readFileSync(
+        resolve(__dirname, '../fixtures/display_status.json'),
+        'utf8',
+      ),
+    );
+
+    it('builds exactly the fields the server allows, in its order', () => {
+      expect(Object.keys(parse(mod.buildDisplayStatus()))).toEqual(
+        contract.fields,
+      );
+    });
+
+    it('builds the iPad line the server test parses', () => {
+      keepAwake = {
+        lock: 'none',
+        video: 'playing',
+        videoProgress: 'advancing',
+        videoMuted: false,
+        videoLoop: 'manual',
+        videoVisible: true,
+        videoPipExits: 0,
+      };
+      setProperty(document, 'fullscreenElement', document.documentElement);
+      stop = mod.initDisplayStatus();
+      document.dispatchEvent(new Event('pointerup'));
+      vi.advanceTimersByTime(42_000);
+
+      expect(mod.buildDisplayStatus()).toBe(contract.ipad_playing);
+    });
+
+    it('caps counts at the largest values the server accepts', () => {
+      setProperty(window, 'isSecureContext', true);
+      setProperty(navigator, 'wakeLock', { request: vi.fn() });
+      setProperty(document, 'visibilityState', 'hidden');
+      setProperty(window, 'matchMedia', (query) => ({
+        matches: query === '(display-mode: minimal-ui)',
+      }));
+      keepAwake = {
+        lock: 'refused:NotAllowedError',
+        video: 'blocked:NotAllowedError',
+        videoProgress: 'stalled',
+        videoMuted: true,
+        videoLoop: 'manual',
+        videoVisible: false,
+        videoPipExits: 1e12,
+      };
+      stop = mod.initDisplayStatus();
+      document.dispatchEvent(new Event('keydown'));
+      // 200 days without a tap: past seven digits of seconds.
+      vi.advanceTimersByTime(200 * 24 * 60 * 60 * 1000);
+
+      expect(mod.buildDisplayStatus()).toBe(contract.largest_values);
     });
   });
 

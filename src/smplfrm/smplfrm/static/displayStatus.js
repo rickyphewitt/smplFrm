@@ -92,9 +92,9 @@ export function buildDisplayStatus() {
     ['visibility', document.visibilityState],
     [
       'gesture_age',
-      lastGestureAt === null
-        ? 'none'
-        : String(Math.floor((Date.now() - lastGestureAt) / 1000)),
+      count(
+        lastGestureAt === null ? null : (Date.now() - lastGestureAt) / 1000,
+      ),
     ],
   ];
   return fields.map(([key, value]) => `${key}=${value}`).join(';');

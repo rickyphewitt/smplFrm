@@ -7,7 +7,9 @@
  * the lock when the tab is hidden) or the lock is dropped while visible, and
  * on a tap or key press while neither the lock nor the video is running.
  * Where the Wake Lock API is missing or refuses (plain http on a LAN
- * address, old iOS), it plays a tiny muted, looping video instead.
+ * address, old iOS), it plays a tiny silent video instead: never looping
+ * (it is restarted by hand), muted until a tap allows sound, and paused
+ * while the page is hidden.
  *
  * initFullscreenButton() shows #fullscreen-btn only when the browser has the
  * Fullscreen API, and the button enters and leaves fullscreen.

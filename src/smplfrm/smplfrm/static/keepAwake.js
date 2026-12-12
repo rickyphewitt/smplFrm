@@ -86,6 +86,14 @@ export function keepAwakeStatus() {
  * Call it at the top of a tap or click handler, before anything that uses
  * up the tap's user activation, such as requestFullscreen() in Chrome;
  * play() does not use it up.
+ *
+ * Why the fullscreen button calls it although the document listens for
+ * gestures too: within one `click`, the button's handler runs before the
+ * document's listener, and requestFullscreen() would use up the activation
+ * first. On a finger tap or a key press the document's earlier `pointerup`
+ * or `keydown` has usually started the sound already, and this returns at
+ * once. It matters for a click that arrives alone, such as one from an
+ * assistive tool.
  */
 export function keepAwakeFromGesture() {
   active?.wakeFromGesture();
