@@ -15,11 +15,11 @@ An old tablet, phone or a Raspberry Pi with a screen makes a good frame. This pa
 1. Open the frame in Safari at the address set in `SMPL_FRM_HOST`, for example `http://<server-ip>:8321`.
 2. Tap the fullscreen button once. This also starts the hidden keep-awake video with its sound on. The sound track is silent, so you hear nothing.
 3. Turn off Settings → General → Picture in Picture → Start PiP Automatically. Otherwise, when you leave Safari, the video shows in Picture in Picture for a second or two before smplFrm closes it.
-4. After you come back to Safari, tap the frame once to start keep-awake again.
+4. Tap the frame once after you come back to Safari. The video's sound needs a tap to start again.
 
 Other options:
 
-- **HTTPS:** served over `https://`, Safari gives a real wake lock and the video is not needed. See [Why HTTPS helps](#why-https-helps).
+- **HTTPS:** served over `https://`, Safari should give a real wake lock, and the video is not needed. Not tested on the iPad. See [Why HTTPS helps](#why-https-helps).
 - **A dedicated frame:** set Settings → Display & Brightness → Auto-Lock → Never, and lock the iPad to Safari with Guided Access (see [Kiosk browsers](#kiosk-browsers)).
 
 The video plays with sound on, though it is silent. It may pause music playing on the iPad itself, and may show under Now Playing in Control Center.
