@@ -1,19 +1,15 @@
-FROM python:3.14-slim
+# Both stages share this base, so the virtual environment built in `builder`
+# links to the same /usr/local/bin/python3.14 in the runtime image.
+FROM python:3.14-slim AS base
 
-# Install system packages
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    libglib2.0-dev \
-    make \
-    && rm -rf /var/lib/apt/lists/*
+# Builder: uv resolves uv.lock into /app/.venv. Nothing from this stage but
+# the environment reaches the runtime image.
+FROM base AS builder
 
 # Install uv from the official image, pinned by version and digest.
 # Keep the version in sync with .github/workflows/ci.yml and lint-python.yml
 # (setup-uv `version`); it must be >= pyproject.toml ([tool.uv] required-version).
 COPY --from=ghcr.io/astral-sh/uv:0.12.20@sha256:100047e74f30778ab704942321a09750d6158739573ff58bf3924085cc6cd2d8 /uv /uvx /bin/
-
-# Create non-root user
-RUN groupadd -g 1000 smplfrm && \
-    useradd -u 1000 -g 1000 -m -s /bin/bash smplfrm
 
 WORKDIR /app
 
@@ -26,29 +22,45 @@ ENV UV_PYTHON_PREFERENCE=only-system \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy
 
-# Install runtime dependencies from uv.lock before copying the full source so
-# this layer is reused when only application code changes. The dev dependency
-# group (pytest, pre-commit, ...) is excluded from the image.
-COPY Makefile pyproject.toml uv.lock .python-version /app/
+# Runtime dependencies only, the same as `make packages
+# UV_SYNC_FLAGS="--locked --no-dev"`: the dev dependency group (pytest,
+# pre-commit, ...) is excluded from the image.
+COPY pyproject.toml uv.lock .python-version /app/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    make packages UV_SYNC_FLAGS="--locked --no-dev"
+    uv sync --locked --no-dev
 
-COPY . /app
+# Runtime: the environment from `builder` plus the app source. No uv.
+FROM base
 
-COPY docker/images/entrypoint.sh /app/entrypoint.sh
+# Install system packages
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gosu \
+    libglib2.0-dev \
+    make \
+    && rm -rf /var/lib/apt/lists/*
 
-# Runtime: `uv run` uses the environment built above as-is and never resolves,
-# downloads, or modifies it.
-ENV UV_RUN_FLAGS=--no-sync
+# Create non-root user
+RUN groupadd -g 1000 smplfrm && \
+    useradd -u 1000 -g 1000 -m -s /bin/bash smplfrm
 
-# Create writable directories and set ownership
+WORKDIR /app
+
+# Commands run from the environment directly; `python` is /app/.venv/bin/python.
+ENV VIRTUAL_ENV=/app/.venv \
+    PATH="/app/.venv/bin:$PATH"
+
+# --chown sets ownership in the same layer. A separate `chown -R` would copy
+# every file into a new layer and double the size of /app.
+COPY --from=builder --chown=smplfrm:smplfrm /app/.venv /app/.venv
+COPY --chown=smplfrm:smplfrm . /app
+COPY --chown=smplfrm:smplfrm docker/images/entrypoint.sh /app/entrypoint.sh
+
+# Create writable directories
 # - db: SQLite database and migrations
 # - staticfiles: collectstatic output
 # - /app: VERSION file written at startup, .cache for spotipy tokens
 RUN mkdir -p /app/src/smplfrm/db /app/src/smplfrm/staticfiles && \
-    chown -R smplfrm:smplfrm /app && \
-    apt-get update && apt-get install -y --no-install-recommends gosu && \
-    rm -rf /var/lib/apt/lists/*
+    chown smplfrm:smplfrm /app /app/src/smplfrm/db /app/src/smplfrm/staticfiles
 
 EXPOSE 8321
 
