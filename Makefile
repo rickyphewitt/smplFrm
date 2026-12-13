@@ -95,11 +95,15 @@ start-celery-beat: check-uv
 docker-services:
 	cd ./docker/compose; docker compose -f services.yaml up -d
 
+# The image has no .git, so the version shown on the About page is passed
+# in as a build arg (see docker/images/Dockerfile).
+DOCKER_VERSION = SMPL_FRM_VERSION=$$(../../scripts/generate_version.sh /dev/stdout)
+
 docker-run:
-	cd ./docker/compose; docker compose -f compose.yaml up
+	cd ./docker/compose; $(DOCKER_VERSION) docker compose -f compose.yaml up
 
 docker-run-no-cache:
-	cd ./docker/compose; docker compose -f compose.yaml up --build
+	cd ./docker/compose; $(DOCKER_VERSION) docker compose -f compose.yaml up --build
 
 pre-commit: packages
 	$(UV_RUN) pre-commit install

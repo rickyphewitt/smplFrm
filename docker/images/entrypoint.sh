@@ -10,9 +10,6 @@ source /app/docker/images/supervise.sh
 # Fix ownership on mounted volumes (may be root-owned from prior runs)
 chown -R smplfrm:smplfrm /app/src/smplfrm/db
 
-# Generate version file from git info
-gosu smplfrm ./scripts/generate_version.sh
-
 # Collect static files and migrate before any process starts: beat and the
 # worker_ready startup tasks read the database. A failure exits here.
 # The image has no uv or make: `python` and `gunicorn` come from

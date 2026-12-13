@@ -45,10 +45,7 @@ Browse to `http://localhost:8321`. The `smplfrm-db` volume keeps your settings w
 
 ## Architecture
 
-On start, the entrypoint script first:
-
-1. Writes the version file.
-2. Collects static files and runs database migrations. If either fails, the container exits.
+On start, the entrypoint script first collects static files and runs database migrations. If either fails, the container exits. The version shown on the About page is written when the image is built: the release tag for releases, the short commit hash for `main` and PR images.
 
 Only then does it start three processes:
 

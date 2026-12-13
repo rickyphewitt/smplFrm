@@ -1,7 +1,9 @@
 # Host virtual environments; the image builds its own from uv.lock.
-# Do not exclude .git: scripts/generate_version.sh reads it at container start.
 .venv
 local_venv
+
+# VERSION comes from the SMPL_FRM_VERSION build arg, not from git.
+.git
 
 # Not used at runtime. Tests need dev dependencies (pytest) that the image
 # does not install; to run them against the image, mount them in.

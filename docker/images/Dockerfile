@@ -53,12 +53,20 @@ COPY --from=builder --chown=smplfrm:smplfrm /app/.venv /app/.venv
 COPY --chown=smplfrm:smplfrm . /app
 COPY --chown=smplfrm:smplfrm docker/images/entrypoint.sh /app/entrypoint.sh
 
-# Create writable directories
+# Version shown on the About page. The image has no .git or git, so
+# generate_version.sh writes this build arg: .github/workflows/docker.yml
+# passes the release tag, or the short commit hash for main and PRs. A build
+# without it shows "unknown". Declared here so a new value rebuilds only this
+# layer.
+ARG SMPL_FRM_VERSION=
+
+# Create writable directories and write VERSION
 # - db: SQLite database and migrations
 # - staticfiles: collectstatic output
-# - /app: VERSION file written at startup, .cache for spotipy tokens
+# - /app: .cache for spotipy tokens
 RUN mkdir -p /app/src/smplfrm/db /app/src/smplfrm/staticfiles && \
-    chown smplfrm:smplfrm /app /app/src/smplfrm/db /app/src/smplfrm/staticfiles
+    chown smplfrm:smplfrm /app /app/src/smplfrm/db /app/src/smplfrm/staticfiles && \
+    ./scripts/generate_version.sh /app/VERSION
 
 EXPOSE 8321
 
