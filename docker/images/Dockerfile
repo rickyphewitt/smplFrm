@@ -75,8 +75,8 @@ EXPOSE 8321
 # - interval 30s, retries 3: Docker's defaults.
 # - timeout 5s: /ready waits at most 2 s on Redis (health_service.py).
 # - start-period 60s: matches STARTUP_GRACE, the time worker and beat get to
-#   write their first heartbeat; start-interval 5s so compose starts the
-#   worker and beat services soon after the web service is up.
+#   write their first heartbeat; start-interval 5s so `healthy` shows soon
+#   after the web service is up.
 # The worker and beat roles serve no HTTP: the split compose turns this
 # check off for them, and `docker run` needs `--no-healthcheck` for them.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=5s --retries=3 \

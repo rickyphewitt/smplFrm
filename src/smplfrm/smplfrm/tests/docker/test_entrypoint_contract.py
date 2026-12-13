@@ -117,9 +117,13 @@ def test_worker_and_beat_roles_exec_celery_as_smplfrm():
     assert blocks["worker"][-1].endswith("worker -E -l info")
     assert blocks["beat"][-1].startswith("exec gosu smplfrm python -m celery")
     assert blocks["beat"][-1].endswith("beat -l info")
-    # Migrations belong to the web service; worker and beat wait for it.
+    # Only the web service migrates; worker and beat wait for it first.
     for role in ("worker", "beat"):
-        assert not any("migrate" in line for line in blocks[role]), role
+        assert not any("manage.py migrate" in line for line in blocks[role]), role
+        wait = _first_index(blocks[role], "manage.py wait_for_migrations")
+        celery = _first_index(blocks[role], "-m celery")
+        assert wait < celery, role
+        assert blocks[role][wait].startswith("gosu smplfrm "), role
 
 
 def test_unknown_role_exits_non_zero():

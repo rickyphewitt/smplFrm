@@ -37,8 +37,8 @@ services:
         healthcheck:
             disable: true
         depends_on:
-            smpl_frm:
-                condition: service_healthy
+          - smpl_frm
+          - cache
 
     beat:
         <<: *smpl-frm
@@ -46,8 +46,8 @@ services:
         healthcheck:
             disable: true
         depends_on:
-            smpl_frm:
-                condition: service_healthy
+          - smpl_frm
+          - cache
 
     cache:
         image: redis:8.12.0-alpine
@@ -64,7 +64,7 @@ volumes:
 docker compose up -d
 ```
 
-Browse to `http://localhost:8321`. The `smplfrm-db` volume keeps your settings when you update the image (see [Volume Mounts](#volume-mounts)). `docker compose ps` shows `smpl_frm` as `healthy` once it is ready, then starts `worker` and `beat`.
+Browse to `http://localhost:8321`. The `smplfrm-db` volume keeps your settings when you update the image (see [Volume Mounts](#volume-mounts)). `docker compose ps` shows `smpl_frm` as `healthy` once it is ready.
 
 ## Architecture
 
@@ -77,7 +77,7 @@ The entrypoint takes one optional argument, the role (`command:` in compose):
 | `beat` | Celery beat (periodic tasks) |
 | none | all three in one container |
 
-Each role runs one process as the container's main process. If it exits, the container exits, and `restart: unless-stopped` starts only that service again. `worker` and `beat` do not migrate. The Quick Start starts them after `smpl_frm` is `healthy`, which means migrations have run. The image version shown on the About page is written when the image is built: the release tag for releases, the short commit hash for `main` and PR images.
+Each role runs one process as the container's main process. If it exits, the container exits, and `restart: unless-stopped` starts only that service again. Only `web` migrates. `worker` and `beat` first wait for the database and for every migration to be applied, checking every 2 seconds, then start. A fresh install migrates in about 15 seconds; an upgrade on a slow machine can take minutes. After 5 minutes they exit, and `restart: unless-stopped` starts the wait again. Their logs say `Waiting for the web service to apply migrations` meanwhile. The image version shown on the About page is written when the image is built: the release tag for releases, the short commit hash for `main` and PR images.
 
 ### Health checks
 
@@ -88,7 +88,7 @@ Each role runs one process as the container's main process. If it exits, the con
 
 A `503` names only the failed checks, for example `{"status": "unavailable", "failed": ["redis", "worker", "beat"]}`. The check names are `database`, `migrations`, `redis`, `worker` and `beat`. When Redis is down, `worker` and `beat` fail too, because their heartbeats are kept in Redis. Both routes need no login and are not rate-limited, so Docker can call them.
 
-The worker writes a heartbeat to Redis about every 10 seconds, and beat writes one from its scheduler loop as often. `/ready` fails `worker` or `beat` when the last one is more than 60 seconds old, or missing. That is six missed writes, so a short Redis reconnect or a slow tick does not trip it. For the first 60 seconds after the web server starts, `worker` and `beat` are not checked, so the web service can become healthy before they start.
+The worker writes a heartbeat to Redis about every 10 seconds, and beat writes one from its scheduler loop as often. `/ready` fails `worker` or `beat` when the last one is more than 60 seconds old, or missing. That is six missed writes, so a short Redis reconnect or a slow tick does not trip it. For the first 60 seconds after the web server starts, `worker` and `beat` are not checked, so they have time to start and write their first heartbeat.
 
 The image `HEALTHCHECK` calls `http://localhost:8321/ready` every 30 seconds with Python (the image has no `curl`). After 3 failures in a row the container shows `unhealthy`, so a stopped beat shows about 2 to 3 minutes later. `localhost` is always an allowed host, whatever `SMPL_FRM_HOST` is. The `worker` and `beat` roles serve no HTTP, so the Quick Start turns the check off for them (`healthcheck: disable: true`). With `docker run`, add `--no-healthcheck` for them. A dead or stuck worker or beat shows on `smpl_frm` instead.
 
@@ -214,8 +214,7 @@ Redis 7.4 cannot read data saved by Redis 8 ("Can't handle RDB format version").
 | Photos not showing | The frame shows "No photos found" with the folder it looks in. Verify the volume mount path and `SMPL_FRM_LIBRARY_DIRS` match, check that your files use a format in `SMPL_FRM_IMAGE_FORMATS` (default `jpg,jpeg,png`, any case), then run Settings → Library → Rescan. If it says "No photos match this filter", edit or turn off that filter under Settings → Filters. |
 | Port already in use | Stop any local dev server or change the host port mapping. |
 | Container shows `unhealthy` | Open `http://localhost:8321/ready`: the `failed` list names the checks. Check that service's logs, for example `docker compose logs beat`. |
-| `worker` and `beat` never start | They wait for `smpl_frm` to be `healthy`. Check `docker compose logs smpl_frm`, then `/ready`. |
-| `dependency failed to start: container …smpl_frm… is unhealthy` after you stopped `worker` or `beat` | `smpl_frm` is unhealthy because that service is down, and `start` or `up -d` waits for it to be healthy. Start them without the wait: `docker compose up -d --no-deps worker beat` (or `docker compose restart beat`). A crash is not affected: Docker restarts the service by itself. |
+| `worker` or `beat` logs `Waiting for the web service to apply migrations` | They wait until `smpl_frm` has migrated. Check `docker compose logs smpl_frm`: a failed migration stops it. |
 
 ## Building from Source
 

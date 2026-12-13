@@ -22,7 +22,7 @@ x-smpl-frm: &smpl-frm
 services:
     # Web: collects static files, migrates, then runs Gunicorn. The image
     # HEALTHCHECK calls GET /ready, which also needs fresh worker and beat
-    # heartbeats.
+    # heartbeats, so `docker ps` shows a dead worker or beat here.
     smpl_frm:
         <<: *smpl-frm
         build:
@@ -40,9 +40,11 @@ services:
         depends_on:
           - cache
 
-    # Worker and beat start once the web service is healthy, so migrations
-    # have run. They serve no HTTP, so the image HEALTHCHECK is off for them;
-    # a dead or stuck worker or beat shows up in smpl_frm's /ready instead.
+    # Worker and beat start with the web service and wait in the entrypoint
+    # until it has applied migrations. They do not wait for it to be healthy:
+    # it is healthy only once their heartbeats are fresh. They serve no HTTP,
+    # so the image HEALTHCHECK is off for them; a dead or stuck worker or
+    # beat shows up in smpl_frm's /ready instead.
     worker:
         <<: *smpl-frm
         command: worker
@@ -54,7 +56,9 @@ services:
             disable: true
         depends_on:
             smpl_frm:
-                condition: service_healthy
+                condition: service_started
+            cache:
+                condition: service_started
 
     beat:
         <<: *smpl-frm
@@ -64,7 +68,9 @@ services:
             disable: true
         depends_on:
             smpl_frm:
-                condition: service_healthy
+                condition: service_started
+            cache:
+                condition: service_started
 
     cache:
         image: redis:8.12.0-alpine

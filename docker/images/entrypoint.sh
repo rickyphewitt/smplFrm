@@ -11,8 +11,10 @@
 #
 # A role runs its process with `exec`, so it is the container's main process
 # and gets `docker stop` signals directly; Docker's `restart:` then acts on it
-# alone. Worker and beat do not migrate: the split compose starts them only
-# after the web service is healthy, which needs migrations applied.
+# alone. Only web migrates. Worker and beat first wait, up to 300 s, for the
+# database and for every migration to be applied (manage.py
+# wait_for_migrations), then start Celery. On timeout they exit 1, so the
+# restart policy tries again.
 set -euo pipefail
 
 role=${1:-}
@@ -38,9 +40,11 @@ case "$role" in
         exec gosu smplfrm gunicorn smplfrm.wsgi:application
         ;;
     worker)
+        gosu smplfrm python manage.py wait_for_migrations
         exec gosu smplfrm python -m celery -A smplfrm worker -E -l info
         ;;
     beat)
+        gosu smplfrm python manage.py wait_for_migrations
         exec gosu smplfrm python -m celery -A smplfrm beat -l info
         ;;
 esac

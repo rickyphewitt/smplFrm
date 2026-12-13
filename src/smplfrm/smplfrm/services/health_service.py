@@ -85,6 +85,23 @@ def _web_started_at() -> float:
         return _IMPORTED_AT
 
 
+def migrations_applied() -> bool:
+    """True when the database answers and no migration is unapplied.
+
+    Used by `manage.py wait_for_migrations`. Any error, such as SQLite's
+    lock while the web role migrates, counts as "not yet". The connection is
+    closed after each try so the next one starts clean.
+    """
+    try:
+        return HealthService._database() and HealthService._migrations()
+    except Exception:
+        return False
+    finally:
+        # Inside a transaction (tests) closing would break it.
+        if not connection.in_atomic_block:
+            connection.close()
+
+
 class HealthService:
     """Runs the /ready checks. Each failure is named, never explained."""
 
