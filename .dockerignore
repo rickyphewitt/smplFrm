@@ -1,4 +1,48 @@
 # Host virtual environments; the image builds its own from uv.lock.
-# Do not exclude .git: scripts/generate_version.sh reads it at container start.
 .venv
 local_venv
+
+# VERSION comes from the SMPL_FRM_VERSION build arg, not from git.
+.git
+VERSION
+
+# Not used at runtime. Tests need dev dependencies (pytest) that the image
+# does not install; to run them against the image, mount them in.
+tests
+src/smplfrm/smplfrm/tests
+docs
+examples
+node_modules
+.github
+**/__pycache__
+
+# Local secrets and state from a working copy: env files, the SQLite DB,
+# spotipy tokens, logs, collectstatic output. The image creates db/ and
+# staticfiles/ itself; settings come from the environment at run time.
+.env*
+src/smplfrm/db
+src/smplfrm/.cache
+src/smplfrm/staticfiles
+**/*.log
+
+# Developer tooling: AI guidelines, editor, lint, test and JS tool config.
+# docker/compose holds sample env files (redis.env) for running the image.
+.kiro
+.claude
+ai
+CLAUDE.md
+.idea
+.vscode
+.pytest_cache
+**/.pytest_cache
+.ruff_cache
+coverage
+htmlcov
+.pre-commit-config.yaml
+.prettierrc
+.nvmrc
+eslint.config.js
+vitest.config.js
+package.json
+package-lock.json
+docker/compose

@@ -3,6 +3,9 @@ services:
         build:
             context: ../../
             dockerfile: ./docker/images/Dockerfile
+            # Shown on the About page; `make docker-run` sets it from git.
+            args:
+                SMPL_FRM_VERSION: ${SMPL_FRM_VERSION:-}
         restart: unless-stopped
         # Gunicorn allows 30 s for in-flight requests. The entrypoint sends
         # SIGKILL after SMPL_FRM_STOP_TIMEOUT (set in config.env); Docker's

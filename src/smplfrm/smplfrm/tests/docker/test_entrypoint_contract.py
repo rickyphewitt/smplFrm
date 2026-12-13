@@ -28,10 +28,22 @@ def _first_index(lines, needle):
 def test_migrations_run_before_any_process_starts():
     lines = _lines()
 
-    migrate = _first_index(lines, "make staticfiles migrations")
+    collectstatic = _first_index(lines, "manage.py collectstatic")
+    migrate = _first_index(lines, "manage.py migrate")
     first_start = _first_index(lines, "supervise_start")
 
+    assert collectstatic < first_start
     assert migrate < first_start
+
+
+def test_entrypoint_needs_no_make_uv_or_git():
+    # The runtime image has none of them (#322): uv stays in the builder
+    # stage, make is not installed, and VERSION is written at build time.
+    for line in _lines():
+        words = line.split()
+        assert "make" not in words, line
+        assert "uv" not in words, line
+        assert "git" not in words, line
 
 
 def test_entrypoint_supervises_worker_beat_and_gunicorn():

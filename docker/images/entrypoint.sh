@@ -10,18 +10,17 @@ source /app/docker/images/supervise.sh
 # Fix ownership on mounted volumes (may be root-owned from prior runs)
 chown -R smplfrm:smplfrm /app/src/smplfrm/db
 
-# Generate version file from git info
-gosu smplfrm ./scripts/generate_version.sh
-
 # Collect static files and migrate before any process starts: beat and the
 # worker_ready startup tasks read the database. A failure exits here.
-gosu smplfrm make staticfiles migrations
-
-# Start each process directly, not through make: make does not pass SIGTERM
-# on, so `docker stop` would never reach them. gosu execs, and `uv run`
-# forwards signals to its child. --no-sync matches UV_RUN_FLAGS in the image.
+# The image has no uv or make: `python` and `gunicorn` come from
+# /app/.venv/bin on PATH (set in the Dockerfile).
 cd /app/src/smplfrm
-supervise_start celery-worker gosu smplfrm uv run --no-sync python -m celery -A smplfrm worker -E -l info
-supervise_start celery-beat gosu smplfrm uv run --no-sync python -m celery -A smplfrm beat -l info
-supervise_start gunicorn gosu smplfrm uv run --no-sync gunicorn smplfrm.wsgi:application
+gosu smplfrm python manage.py collectstatic --noinput
+gosu smplfrm python manage.py migrate
+
+# Start each process directly so `docker stop` reaches it: gosu execs, so
+# the supervisor signals the process itself.
+supervise_start celery-worker gosu smplfrm python -m celery -A smplfrm worker -E -l info
+supervise_start celery-beat gosu smplfrm python -m celery -A smplfrm beat -l info
+supervise_start gunicorn gosu smplfrm gunicorn smplfrm.wsgi:application
 supervise_wait
