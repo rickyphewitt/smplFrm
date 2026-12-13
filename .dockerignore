@@ -2,3 +2,13 @@
 # Do not exclude .git: scripts/generate_version.sh reads it at container start.
 .venv
 local_venv
+
+# Not used at runtime. Tests need dev dependencies (pytest) that the image
+# does not install; to run them against the image, mount them in.
+tests
+src/smplfrm/smplfrm/tests
+docs
+examples
+node_modules
+.github
+**/__pycache__
