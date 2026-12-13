@@ -33,6 +33,7 @@ from smplfrm.views.api.v1 import (
     library_filter_rules,
     library_filter_settings,
 )
+from smplfrm.views import health
 from smplfrm.views.index_view import IndexView
 from smplfrm.plugins import get_plugin_router
 
@@ -67,6 +68,9 @@ api_v1_plugins_router = get_plugin_router()
 handler400 = "smplfrm.views.errors.bad_request"
 
 urlpatterns = [
+    # Docker health routes (#323): outside /api/v1, no auth, no throttle.
+    path("health", health.health, name="health"),
+    path("ready", health.ready, name="ready"),
     path("admin/", admin.site.urls),
     path("api/v1/plugins/", include(api_v1_plugins_router.urls)),
     path("api/v1/", include(api_v1_router.urls)),

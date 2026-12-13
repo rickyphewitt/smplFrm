@@ -285,7 +285,9 @@ REST_FRAMEWORK = {
 # celery config
 CELERY_BROKER_URL = f"redis://:{REDIS_PASSWORD}@{REDIS_HOST}:6379/0"
 CELERY_RESULT_BACKEND = f"redis://:{REDIS_PASSWORD}@{REDIS_HOST}:6379/0"
-CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers.DatabaseScheduler"
+# django-celery-beat's DatabaseScheduler plus the beat heartbeat that
+# GET /ready reads (smplfrm/scheduler.py).
+CELERY_BEAT_SCHEDULER = "smplfrm.scheduler.HeartbeatScheduler"
 
 # Build beat schedule with core tasks and plugin tasks
 from smplfrm.plugins import get_beat_schedules  # noqa: E402

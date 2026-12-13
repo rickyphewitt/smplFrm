@@ -5,6 +5,7 @@ upgraded database beat crashed with `no such table` and the startup scan
 failed. Migrations must finish before any supervised process starts.
 """
 
+import re
 import runpy
 from pathlib import Path
 
@@ -58,7 +59,9 @@ def test_entrypoint_supervises_worker_beat_and_gunicorn():
     assert _lines()[-1] == "supervise_wait"
 
 
-def test_gunicorn_config_keeps_the_previous_flags():
+def test_gunicorn_config_keeps_the_previous_flags(monkeypatch):
+    # The config sets the web start time (#323); keep it out of other tests.
+    monkeypatch.setenv("SMPL_FRM_WEB_STARTED_AT", "0")
     conf = runpy.run_path(str(GUNICORN_CONF))
 
     assert conf["bind"] == "0.0.0.0:8321"
@@ -70,7 +73,63 @@ def test_gunicorn_config_keeps_the_previous_flags():
 def test_gunicorn_config_survives_unknown_cpu_count(monkeypatch):
     # os.cpu_count() returns None when the count cannot be determined.
     monkeypatch.setattr("os.cpu_count", lambda: None)
+    monkeypatch.setenv("SMPL_FRM_WEB_STARTED_AT", "0")
 
     conf = runpy.run_path(str(GUNICORN_CONF))
 
     assert conf["workers"] == 3
+
+
+ROLE_PATTERN = re.compile(r"^(\w+)\)$")
+
+
+def _role_blocks():
+    """Map each `case "$role"` branch label to its lines, up to `;;`."""
+    blocks, current = {}, None
+    for line in _lines():
+        match = ROLE_PATTERN.match(line)
+        if match:
+            current = match.group(1)
+            blocks[current] = []
+        elif line == ";;":
+            current = None
+        elif current:
+            blocks[current].append(line)
+    return blocks
+
+
+def test_entrypoint_has_web_worker_and_beat_roles():
+    # #323: one image, one service per role in the split compose.
+    assert {"web", "worker", "beat"} <= set(_role_blocks())
+
+
+def test_web_role_migrates_before_gunicorn():
+    web = _role_blocks()["web"]
+    migrate = _first_index(web, "manage.py migrate")
+    gunicorn = _first_index(web, "gunicorn smplfrm.wsgi:application")
+    assert migrate < gunicorn
+    assert web[gunicorn].startswith("exec gosu smplfrm ")
+
+
+def test_worker_and_beat_roles_exec_celery_as_smplfrm():
+    blocks = _role_blocks()
+    assert blocks["worker"][-1].startswith("exec gosu smplfrm python -m celery")
+    assert blocks["worker"][-1].endswith("worker -E -l info")
+    assert blocks["beat"][-1].startswith("exec gosu smplfrm python -m celery")
+    assert blocks["beat"][-1].endswith("beat -l info")
+    # Migrations belong to the web service; worker and beat wait for it.
+    for role in ("worker", "beat"):
+        assert not any("migrate" in line for line in blocks[role]), role
+
+
+def test_unknown_role_exits_non_zero():
+    text = ENTRYPOINT.read_text()
+    assert re.search(r"^\s*\*\).*exit 2", text, re.M), "needs a catch-all branch"
+
+
+def test_no_role_keeps_the_all_in_one_supervisor():
+    # The supervised start (#317/#332) runs after the role branches, so only
+    # a run with no role argument reaches it.
+    lines = _lines()
+    last_esac = max(i for i, line in enumerate(lines) if line == "esac")
+    assert last_esac < _first_index(lines, "supervise_start")

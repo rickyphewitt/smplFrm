@@ -1,28 +1,70 @@
+# Split setup (#323): the web server, the Celery worker and Celery beat run as
+# their own services from one image, so Docker restarts only the one that
+# stops. The entrypoint argument (`command:`) picks the role. Without one, a
+# single container runs all three (see docs/Docker.md).
+#
+# Settings shared by the three smplFrm services. The image is built once,
+# by smpl_frm; worker and beat reuse it.
+x-smpl-frm: &smpl-frm
+    image: smplfrm-local:latest
+    restart: unless-stopped
+    env_file:
+      - config.env
+      - redis.env
+    volumes:
+        - ../../library:/app/library
+        # One SQLite file shared by all three. Named volumes live on this
+        # host, so SQLite's file locks work across the containers.
+        - db:/app/src/smplfrm/db
+    networks:
+      - smpl_frm_net
+
 services:
+    # Web: collects static files, migrates, then runs Gunicorn. The image
+    # HEALTHCHECK calls GET /ready, which also needs fresh worker and beat
+    # heartbeats.
     smpl_frm:
+        <<: *smpl-frm
         build:
             context: ../../
             dockerfile: ./docker/images/Dockerfile
             # Shown on the About page; `make docker-run` sets it from git.
             args:
                 SMPL_FRM_VERSION: ${SMPL_FRM_VERSION:-}
-        restart: unless-stopped
-        # Gunicorn allows 30 s for in-flight requests. The entrypoint sends
-        # SIGKILL after SMPL_FRM_STOP_TIMEOUT (set in config.env); Docker's
-        # grace period must be longer so the entrypoint exits on its own.
+        command: web
+        # Gunicorn allows 30 s for in-flight requests; Docker's grace period
+        # must be longer so it exits on its own.
         stop_grace_period: 40s
         ports:
          - "8321:8321"
-        env_file:
-          - config.env
-          - redis.env
-        volumes:
-            - ../../library:/app/library
-            - db:/app/src/smplfrm/db
         depends_on:
           - cache
-        networks:
-          - smpl_frm_net
+
+    # Worker and beat start once the web service is healthy, so migrations
+    # have run. They serve no HTTP, so the image HEALTHCHECK is off for them;
+    # a dead or stuck worker or beat shows up in smpl_frm's /ready instead.
+    worker:
+        <<: *smpl-frm
+        command: worker
+        # The worker finishes its running tasks on SIGTERM; a library scan
+        # past this is killed and runs again on the next start.
+        stop_grace_period: 40s
+        pull_policy: never
+        healthcheck:
+            disable: true
+        depends_on:
+            smpl_frm:
+                condition: service_healthy
+
+    beat:
+        <<: *smpl-frm
+        command: beat
+        pull_policy: never
+        healthcheck:
+            disable: true
+        depends_on:
+            smpl_frm:
+                condition: service_healthy
 
     cache:
         image: redis:8.12.0-alpine
