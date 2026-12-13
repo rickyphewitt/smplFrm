@@ -32,11 +32,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Runtime: the environment from `builder` plus the app source. No uv.
 FROM base
 
-# Install system packages
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gosu \
-    libglib2.0-dev \
-    make \
+# gosu drops to the smplfrm user in entrypoint.sh. opencv-python-headless
+# bundles the libraries it needs, so no GL or GLib packages are installed.
+RUN apt-get update && apt-get install -y --no-install-recommends gosu \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user
