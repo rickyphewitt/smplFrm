@@ -6,6 +6,7 @@ wiki links the page that explains both.
 """
 
 import json
+import re
 from pathlib import Path
 
 from django.test import SimpleTestCase
@@ -34,6 +35,16 @@ class TestKeepAwakeVideo(SimpleTestCase):
     def test_video_is_an_mp4(self):
         # ISO base media files start with a box whose type is "ftyp".
         self.assertEqual(KEEP_AWAKE_VIDEO.read_bytes()[4:8], b"ftyp")
+
+    def test_video_has_one_video_and_one_audio_track(self):
+        # Each track has a handler box: "hdlr", 4 bytes of version and flags,
+        # 4 bytes pre_defined, then the handler type. Safari on an iPad over
+        # plain http still slept with a video-only file; WebKit seems to
+        # hold the screen on only for a video that has an audio track.
+        handlers = re.findall(
+            rb"hdlr.{8}(vide|soun)", KEEP_AWAKE_VIDEO.read_bytes(), re.DOTALL
+        )
+        self.assertEqual(sorted(handlers), [b"soun", b"vide"])
 
 
 class TestKioskDocs(SimpleTestCase):
