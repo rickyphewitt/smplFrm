@@ -32,7 +32,7 @@ ___
 The recommended way to run smplFrm is with Docker Compose. The image bundles the web server, Celery worker, and Celery beat into a single container — only Redis is needed as a separate service.
 
 ### Docker Compose
-Create a `compose.yaml` with the following (or use the one at [docker/compose/compose.yaml](docker/compose/compose.yaml)). `smplfrm/smplfrm:latest` exists from v0.7.0 on. Until v0.7.0 is out, use `dke39vsh3gghs/smplfrm:v0.6.0` instead (see [the image name note](#docker-hub-labels)).
+Create a `compose.yaml` with the following (or use the one at [docker/compose/compose.yaml](docker/compose/compose.yaml)).
 ```yaml
 services:
     smpl_frm:
@@ -79,11 +79,11 @@ The following environment variables ship with insecure defaults and **must be ch
 ### Docker Hub Labels
 Repo: https://hub.docker.com/r/smplfrm/smplfrm
 
-> **New image name.** Images move from `dke39vsh3gghs/smplfrm` to `smplfrm/smplfrm`, starting with the first release after v0.6.0. Until that release, `v0.6.0` and older exist only as `dke39vsh3gghs/smplfrm`: use that name in the commands here. The old name keeps getting the same tags for two more releases, so current setups keep working.
+> **Image name.** Images are published as `smplfrm/smplfrm` from v0.7.0 on. `v0.6.0` and older exist only as `dke39vsh3gghs/smplfrm`. The old name still gets copies of new tags for now, so current setups keep working. This stops in a later release, so switch to `smplfrm/smplfrm`.
 
-* `vX.Y.Z` – releases, for example `v0.6.0`. Recommended.
-* `vX.Y` – minor alias, pushed from the next release on. None exists yet.
-* `latest` – newest release, from the next release on.
+* `vX.Y.Z` – releases, for example `v0.7.0`. Recommended.
+* `vX.Y` – minor alias, for example `v0.7`. Points to the newest patch release.
+* `latest` – newest release.
 * `main` – newest commit on `main`, for testing.
 * Releases before v0.5.0 use tags without the `v` (`0.4.0`).
 
@@ -94,7 +94,7 @@ Every image pushed to Docker Hub carries a [build provenance attestation](https:
 
 Verify a tag with the [GitHub CLI](https://cli.github.com/):
 ```bash
-gh attestation verify oci://smplfrm/smplfrm:v0.6.0 \
+gh attestation verify oci://smplfrm/smplfrm:v0.7.0 \
   --owner rickyphewitt \
   --signer-workflow rickyphewitt/smplFrm/.github/workflows/docker.yml
 ```
