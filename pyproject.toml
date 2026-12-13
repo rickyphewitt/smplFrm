@@ -8,7 +8,7 @@ name = "smplfrm"
 version = "0.0.0"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "opencv-python~=5.1.0.95",
+    "opencv-python-headless~=5.1.0.95",
     "pillow~=13.0.0",
     "python-dateutil~=4.0.0",
     "Django~=6.0.7",
