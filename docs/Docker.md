@@ -168,9 +168,9 @@ Redis 7.4 cannot read data saved by Redis 8 ("Can't handle RDB format version").
 
 ```bash
 docker build -f docker/images/Dockerfile -t smplfrm \
-  --build-arg SMPL_FRM_VERSION=$(git describe --tags --always) .
+  --build-arg SMPL_FRM_VERSION=$(./scripts/generate_version.sh /dev/stdout) .
 ```
 
 The build context is the repository root. The Dockerfile is at `docker/images/Dockerfile`.
 
-The image has no `.git`, so the version on the About page comes from the `SMPL_FRM_VERSION` build arg. Without it the About page shows `unknown`. `make docker-run` sets it for you.
+The image has no `.git`, so the version on the About page comes from the `SMPL_FRM_VERSION` build arg. Without it the About page shows `unknown`. The script prints the release tag when HEAD is tagged, else the short commit hash, the same as CI. `make docker-run` sets it for you.
