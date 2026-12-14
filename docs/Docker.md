@@ -119,13 +119,13 @@ See [Environment Variables](Environment-Variables) for the full reference of all
 
 **Repo:** https://hub.docker.com/r/smplfrm/smplfrm
 
-> **New image name.** Images move from `dke39vsh3gghs/smplfrm` to `smplfrm/smplfrm`, starting with the first release after v0.6.0. Until that release, `v0.6.0` and older exist only as `dke39vsh3gghs/smplfrm`: use that name in the commands here. The old name keeps getting the same tags for two more releases, so current setups keep working.
+> **Image name.** Images are published as `smplfrm/smplfrm` from v0.7.0 on. `v0.6.0` and older exist only as `dke39vsh3gghs/smplfrm`. The old name still gets copies of new tags for now, so current setups keep working. This stops in a later release, so switch to `smplfrm/smplfrm`.
 
 | Tag | Description |
 |-----|-------------|
-| `vX.Y.Z` | Releases, for example `v0.6.0`. Recommended for production. |
-| `vX.Y` | Minor alias, pushed from the next release on. None exists yet. |
-| `latest` | Newest release, from the next release on. |
+| `vX.Y.Z` | Releases, for example `v0.7.0`. Recommended for production. |
+| `vX.Y` | Minor alias, for example `v0.7`. Points to the newest patch release. |
+| `latest` | Newest release. |
 | `main` | Newest commit on `main`, for testing. |
 
 Releases before v0.5.0 use tags without the `v` (`0.4.0`).
@@ -169,7 +169,7 @@ docker compose start
 
 To roll back to the old version, use the backup you took before the update:
 
-1. In `compose.yaml`, set `image:` back to the old tag.
+1. In `compose.yaml`, set `image:` back to the old tag. For `v0.6.0` and older, also use the old name `dke39vsh3gghs/smplfrm`.
 2. Restore the backup and recreate the container:
 
    ```bash
