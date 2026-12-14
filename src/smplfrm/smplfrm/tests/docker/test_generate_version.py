@@ -1,8 +1,8 @@
 """Tests for scripts/generate_version.sh.
 
-The image has no .git and no git (#322), so the Dockerfile runs the script
-at build time with SMPL_FRM_VERSION set from the publish workflow. Locally
-the script still reads the tag or short hash from git.
+The image has no .git and no git, to keep it small, so the Dockerfile runs
+the script at build time with SMPL_FRM_VERSION set from the publish workflow.
+Locally the script still reads the tag or short hash from git.
 """
 
 import os

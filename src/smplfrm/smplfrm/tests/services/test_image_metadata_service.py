@@ -34,7 +34,7 @@ class TestImageService(TestCase):
                 ),
             ),
             # Was the raw string, which then failed to save into `taken`.
-            # An unparsable value now means "no date" (#341).
+            # An unparsable value now means "no date", so the scan keeps going.
             ("UnparsableDate", None),
         ]
 

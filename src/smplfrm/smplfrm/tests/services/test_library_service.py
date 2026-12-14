@@ -237,7 +237,7 @@ class TestLibraryScanProgress(TestCase):
 
         with patch.object(
             service.image_service,
-            # Was "create". A per-photo failure is now skipped (#341), so the
+            # Was "create". A per-photo failure is now skipped, so the
             # scan-level lookup is what fails the whole task.
             "read_by_file_name_and_file_path",
             side_effect=RuntimeError("db write failed"),
@@ -259,7 +259,7 @@ class TestLibraryScanProgress(TestCase):
         with (
             patch.object(
                 service.image_service,
-                # Was "create". A per-photo failure is now skipped (#341), so
+                # Was "create". A per-photo failure is now skipped, so
                 # the scan-level lookup is what fails the whole task.
                 "read_by_file_name_and_file_path",
                 side_effect=RuntimeError("db write failed"),
@@ -291,7 +291,7 @@ class TestLibraryScanProgress(TestCase):
 
         with patch.object(
             service.image_service,
-            # Was "create". A per-photo failure is now skipped (#341), so the
+            # Was "create". A per-photo failure is now skipped, so the
             # scan-level lookup is what fails the whole task.
             "read_by_file_name_and_file_path",
             side_effect=internal_error,

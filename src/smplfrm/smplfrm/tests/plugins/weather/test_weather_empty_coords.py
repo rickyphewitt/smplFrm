@@ -7,7 +7,7 @@ from smplfrm.plugins.weather.weather import WeatherPlugin
 
 
 class TestWeatherEmptyCoords(TestCase):
-    """Regression tests for empty/invalid coordinates (#163)."""
+    """Regression tests: empty or invalid coordinates must not cause a 500."""
 
     @patch("smplfrm.plugins.weather.weather.BasePlugin.get_plugin_settings")
     def test_configure_with_empty_coords_raises(self, mock_settings):

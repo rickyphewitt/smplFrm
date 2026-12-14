@@ -19,7 +19,7 @@ class TestWeatherOnSettingsChanged(TestCase):
 
 
 class TestWeatherSettingsRefreshAPI(TestCase):
-    """Regression: weather data must refresh after saving plugin settings (issue #153)."""
+    """Regression: weather data must refresh after saving plugin settings."""
 
     def setUp(self):
         self.client = APIClient()
