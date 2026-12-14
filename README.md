@@ -29,72 +29,104 @@ ___
 * Put your photos in the `library` folder (or set `SMPL_FRM_LIBRARY_DIRS`) and re-run the server
 
 ### Docker
-The recommended way to run smplFrm is with Docker Compose. The image bundles the web server, Celery worker, and Celery beat into a single container — only Redis is needed as a separate service.
+The recommended way to run smplFrm is with Docker Compose. One image runs three services: the web server, the Celery worker and Celery beat. Redis is the fourth service.
 
 ### Docker Compose
-Create a `compose.yaml` with the following (or use the one at [docker/compose/compose.yaml](docker/compose/compose.yaml)).
+Create a `compose.yaml` with the following. Fill in the four values marked `Set me`: your photo folder, `SMPL_FRM_HOST` and the two secrets. Generate each secret with `openssl rand -hex 32` (or `python3 -c "import secrets; print(secrets.token_hex(32))"`).
 ```yaml
+# Fill in the four values marked "Set me" below, then run: docker compose up -d
+#
+# Settings shared by the three smplFrm services: web, worker and beat.
+x-smpl-frm: &smpl-frm
+    image: smplfrm/smplfrm:v1.0.0
+    restart: unless-stopped
+    environment:
+        SMPL_FRM_LIBRARY_DIRS: /app/library
+        # Set me: the name or IP of the machine running Docker. Every screen
+        # must open this same name, for example http://192.168.1.20:8321.
+        SMPL_FRM_HOST: 192.168.1.20
+        # Set me: generate with `openssl rand -hex 32`.
+        DJANGO_SECRET_KEY: generate-me
+        REDIS_HOST: cache
+        # Set me: generate with `openssl rand -hex 32`. The cache service
+        # below reads the same value.
+        REDIS_PASSWORD: &redis-password generate-me
+        PYTHONUNBUFFERED: "1"
+    volumes:
+        # Set me: the folder with your photos.
+        - /path/to/your/photos:/app/library
+        # Keeps your settings across upgrades.
+        - smplfrm-db:/app/src/smplfrm/db
+
 services:
     smpl_frm:
-        image: smplfrm/smplfrm:latest
-        restart: unless-stopped
+        <<: *smpl-frm
+        command: web
         stop_grace_period: 40s
         ports:
           - "8321:8321"
-        environment:
-            - SMPL_FRM_LIBRARY_DIRS=/app/library
-            - REDIS_HOST=cache
-            - REDIS_PASSWORD=change-me
-            - PYTHONUNBUFFERED=1
-            - SMPL_FRM_STOP_TIMEOUT=35
-        volumes:
-            - /path/to/your/photos:/app/library
-            - smplfrm-db:/app/src/smplfrm/db
         depends_on:
+          - cache
+
+    worker:
+        <<: *smpl-frm
+        command: worker
+        stop_grace_period: 40s
+        healthcheck:
+            disable: true
+        depends_on:
+          - smpl_frm
+          - cache
+
+    beat:
+        <<: *smpl-frm
+        command: beat
+        healthcheck:
+            disable: true
+        depends_on:
+          - smpl_frm
           - cache
 
     cache:
         image: redis:8.12.0-alpine
+        restart: unless-stopped
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
-            - REDIS_PASSWORD=change-me
-        restart: unless-stopped
+            REDIS_PASSWORD: *redis-password
 
 volumes:
-  smplfrm-db:
+    smplfrm-db:
 ```
-Run `docker compose up -d` and browse to `http://localhost:8321`. The `smplfrm-db` volume keeps your settings when you update the image.
+Run `docker compose up -d` and browse to `http://<SMPL_FRM_HOST>:8321`. `docker compose ps` shows `smpl_frm` as `healthy` once the web server, worker and beat are all up, about a minute after the first start.
 
-For detailed configuration see the [Docker wiki page](https://github.com/rickyphewitt/smplFrm/wiki/Docker).
+The `smplfrm-db` volume keeps your settings across upgrades. `docker compose down` keeps it; `docker compose down -v` deletes it. To upgrade, change the image tag and see [Upgrade](https://github.com/rickyphewitt/smplFrm/wiki/Docker#upgrade) and [Backup and restore](https://github.com/rickyphewitt/smplFrm/wiki/Docker#backup-and-restore). For detailed configuration see the [Docker wiki page](https://github.com/rickyphewitt/smplFrm/wiki/Docker).
 
 ### Default Passwords
 
-The following environment variables ship with insecure defaults and **must be changed** in any non-development deployment:
+These environment variables have insecure defaults. The quick start above sets both; **change them** in any non-development deployment:
 
-| Variable | Default | How to generate a secure value |
+| Variable | Default when unset | How to generate a secure value |
 |----------|---------|-------------------------------|
-| `DJANGO_SECRET_KEY` | `change-me` | `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"` |
-| `REDIS_PASSWORD` | `change-me` | `openssl rand -base64 32` |
+| `DJANGO_SECRET_KEY` | `django-insecure-1s5!+gf*u0x34#3+@1w%=np!^1o_ee$@$!_j2c!uh!aidkr3ja` (public, from `settings.py`) | `openssl rand -hex 32` |
+| `REDIS_PASSWORD` | `change-me` (from `settings.py`) | `openssl rand -hex 32` |
+
+Use hex values. In `compose.yaml` a `$` starts a Compose variable and ` #` starts a comment, and the Redis password is also put into a `redis://` URL, where `/` or `@` breaks it.
 
 ### Docker Hub Labels
 Repo: https://hub.docker.com/r/smplfrm/smplfrm
 
-> **Image name.** Images are published as `smplfrm/smplfrm` from v0.7.0 on. `v0.6.0` and older exist only as `dke39vsh3gghs/smplfrm`. The old name still gets copies of new tags for now, so current setups keep working. This stops in a later release, so switch to `smplfrm/smplfrm`.
-
-* `vX.Y.Z` – releases, for example `v0.7.0`. Recommended.
-* `vX.Y` – minor alias, for example `v0.7`. Points to the newest patch release.
+* `vX.Y.Z` – releases, for example `v1.0.0`. Recommended.
+* `vX.Y` – minor alias, for example `v1.0`. Points to the newest patch release.
 * `latest` – newest release.
 * `main` – newest commit on `main`, for testing.
 * Releases before v0.5.0 use tags without the `v` (`0.4.0`).
-
-Pull request images live in a separate repo, [`smplfrm/smplfrm-pr`](https://hub.docker.com/r/smplfrm/smplfrm-pr), tagged `pr-<number>`. Every PR to this repo gets one. They are for testing only and are deleted when the PR closes. Images from fork PRs contain code from outside this project and are untrusted; they are pushed only after a maintainer approves.
 
 ### Verifying Image Provenance
 Every image pushed to Docker Hub carries a [build provenance attestation](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) signed by the publish workflow. It binds the image digest to the commit, workflow, and run that built it, so you can confirm an image came from this repository rather than from someone holding registry credentials.
 
 Verify a tag with the [GitHub CLI](https://cli.github.com/):
 ```bash
-gh attestation verify oci://smplfrm/smplfrm:v0.7.0 \
+gh attestation verify oci://smplfrm/smplfrm:v1.0.0 \
   --owner rickyphewitt \
   --signer-workflow rickyphewitt/smplFrm/.github/workflows/docker.yml
 ```
@@ -102,7 +134,7 @@ Add `--bundle-from-oci` to read the attestation from Docker Hub instead of the G
 
 * Verification applies to the digest a tag currently resolves to, not to the tag itself. If a tag is moved, re-run the command to check whether the new image is attested.
 * `--signer-workflow` is what makes the result meaningful. Without it you only prove that something in the organization signed the image.
-* An attestation records where an image came from, not that it was intended for release. `main` images are attested too. PR images in `smplfrm-pr` are not.
+* An attestation records where an image came from, not that it was intended for release. `main` images are attested too. Pull request images are not.
 
 ### Environment variables
 For a full list of environment variables see the [Environment Variable wiki page](https://github.com/rickyphewitt/smplFrm/wiki/Environment-Variables)

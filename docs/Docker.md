@@ -4,20 +4,42 @@ smplFrm is distributed as a single Docker image that holds the Django web server
 
 ## Quick Start
 
-`smplfrm/smplfrm:latest` is the newest release (see [Docker Hub](#docker-hub)). The three-service setup below needs the release after v0.7.0. With v0.7.0 or older, drop the `command:` line and the `worker` and `beat` services: one container then runs all three. Docker Engine 25 or newer is needed for the image health check.
+This is the same `compose.yaml` as in the [README](https://github.com/rickyphewitt/smplFrm#docker-compose). The image tag is pinned; change it to upgrade (see [Upgrade](#upgrade)). Docker Engine 25 or newer is needed for the image health check.
+
+Fill in the four values marked `Set me`:
+
+| Value | What to put |
+|-------|-------------|
+| `/path/to/your/photos` | The folder with your photos. |
+| `SMPL_FRM_HOST` | The name or IP of the machine running Docker, for example `192.168.1.20` or `frame.local`. Every screen must open this same name, for example `http://192.168.1.20:8321`. Any other name gets a 400 page. See [Choosing SMPL_FRM_HOST](Environment-Variables#choosing-smpl_frm_host). |
+| `DJANGO_SECRET_KEY` | A new secret: `openssl rand -hex 32`. |
+| `REDIS_PASSWORD` | Another new secret: `openssl rand -hex 32`. The `cache` service reads the same value. |
+
+Use hex secrets: a `$` in `compose.yaml` starts a Compose variable, and the Redis password also goes into a `redis://` URL.
 
 ```yaml
-# Shared by the three smplFrm services below.
+# Fill in the four values marked "Set me" below, then run: docker compose up -d
+#
+# Settings shared by the three smplFrm services: web, worker and beat.
 x-smpl-frm: &smpl-frm
-    image: smplfrm/smplfrm:latest
+    image: smplfrm/smplfrm:v1.0.0
     restart: unless-stopped
     environment:
-        - SMPL_FRM_LIBRARY_DIRS=/app/library
-        - REDIS_HOST=cache
-        - REDIS_PASSWORD=change-me
-        - PYTHONUNBUFFERED=1
+        SMPL_FRM_LIBRARY_DIRS: /app/library
+        # Set me: the name or IP of the machine running Docker. Every screen
+        # must open this same name, for example http://192.168.1.20:8321.
+        SMPL_FRM_HOST: 192.168.1.20
+        # Set me: generate with `openssl rand -hex 32`.
+        DJANGO_SECRET_KEY: generate-me
+        REDIS_HOST: cache
+        # Set me: generate with `openssl rand -hex 32`. The cache service
+        # below reads the same value.
+        REDIS_PASSWORD: &redis-password generate-me
+        PYTHONUNBUFFERED: "1"
     volumes:
+        # Set me: the folder with your photos.
         - /path/to/your/photos:/app/library
+        # Keeps your settings across upgrades.
         - smplfrm-db:/app/src/smplfrm/db
 
 services:
@@ -51,20 +73,20 @@ services:
 
     cache:
         image: redis:8.12.0-alpine
+        restart: unless-stopped
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
-            - REDIS_PASSWORD=change-me
-        restart: unless-stopped
+            REDIS_PASSWORD: *redis-password
 
 volumes:
-  smplfrm-db:
+    smplfrm-db:
 ```
 
 ```bash
 docker compose up -d
 ```
 
-Browse to `http://localhost:8321`. The `smplfrm-db` volume keeps your settings when you update the image (see [Volume Mounts](#volume-mounts)). `docker compose ps` shows `smpl_frm` as `healthy` once it is ready.
+Browse to `http://<SMPL_FRM_HOST>:8321`. The `smplfrm-db` volume keeps your settings when you update the image (see [Volume Mounts](#volume-mounts)). `docker compose ps` shows `smpl_frm` as `healthy` once it is ready.
 
 ## Architecture
 
@@ -119,12 +141,12 @@ See [Environment Variables](Environment-Variables) for the full reference of all
 
 **Repo:** https://hub.docker.com/r/smplfrm/smplfrm
 
-> **Image name.** Images are published as `smplfrm/smplfrm` from v0.7.0 on. `v0.6.0` and older exist only as `dke39vsh3gghs/smplfrm`. The old name still gets copies of new tags for now, so current setups keep working. This stops in a later release, so switch to `smplfrm/smplfrm`.
+`v0.6.0` and older exist only under the old name `dke39vsh3gghs/smplfrm`.
 
 | Tag | Description |
 |-----|-------------|
-| `vX.Y.Z` | Releases, for example `v0.7.0`. Recommended for production. |
-| `vX.Y` | Minor alias, for example `v0.7`. Points to the newest patch release. |
+| `vX.Y.Z` | Releases, for example `v1.0.0`. Recommended for production. |
+| `vX.Y` | Minor alias, for example `v1.0`. Points to the newest patch release. |
 | `latest` | Newest release. |
 | `main` | Newest commit on `main`, for testing. |
 
@@ -132,34 +154,44 @@ Releases before v0.5.0 use tags without the `v` (`0.4.0`).
 
 Pull request images are in a separate repo, [`smplfrm/smplfrm-pr`](https://hub.docker.com/r/smplfrm/smplfrm-pr), tagged `pr-<number>`. Every PR to this repo gets one. They are for testing only and are deleted when the PR closes. Images from fork PRs are untrusted and are pushed only after a maintainer approves.
 
-## Updating
+## Upgrade
 
-Back up the database first. An update runs database migrations. A rollback needs this backup; older images are not tested against a migrated database.
+An upgrade runs database migrations. [Back up](#backup-and-restore) the database first: a rollback needs that copy, and older images are not tested against a migrated database.
 
-1. Stop smplFrm and copy `db.sqlite3` out of the container. Stop every service: the worker and beat write to the database too.
-
-   ```bash
-   docker compose stop
-   docker compose cp smpl_frm:/app/src/smplfrm/db/db.sqlite3 ./db.sqlite3.bak
-   ```
-
-   If you mount a host folder instead of a named volume, copy `db.sqlite3` from that folder while smplFrm is stopped.
-2. Pull the new image and start it:
+1. Read the [Upgrade notes](#upgrade-notes) for every release between yours and the new one. Each release on GitHub starts with them too.
+2. In `compose.yaml`, set `image:` to the new tag, for example `smplfrm/smplfrm:v1.0.1`.
+3. Pull the new image and start it:
 
    ```bash
+   docker compose down
    docker compose pull
    docker compose up -d
    ```
 
-3. Check the logs: `docker compose logs smpl_frm`. Migrations run automatically on startup, before the web server starts. If one fails, the container exits.
+   `docker compose down` keeps the `smplfrm-db` volume. Never add `-v`: that deletes the volume and your settings.
+4. Check the logs: `docker compose logs smpl_frm`. The web service migrates on start, before the web server starts. If a migration fails, it exits. `worker` and `beat` wait for the migrations, then start. `docker compose ps` shows `smpl_frm` as `healthy` when all three run.
 
 Keep the backup until the new version works.
 
 Without a DB mount (see [Volume Mounts](#volume-mounts)), every update starts with an empty database and your settings are lost.
 
-### Restore a backup
+## Backup and restore
 
-To put the copy back on the same version, restore it while smplFrm is stopped:
+The database is one file, `db.sqlite3`, in the `smplfrm-db` volume. Copy it while every service is stopped: the worker and beat write to it too.
+
+### Back up
+
+```bash
+docker compose stop
+docker compose cp smpl_frm:/app/src/smplfrm/db/db.sqlite3 ./db.sqlite3.bak
+docker compose start
+```
+
+If you mount a host folder instead of a named volume, copy `db.sqlite3` from that folder while smplFrm is stopped.
+
+### Restore
+
+To put the copy back on the same version:
 
 ```bash
 docker compose stop
@@ -167,10 +199,10 @@ docker compose cp ./db.sqlite3.bak smpl_frm:/app/src/smplfrm/db/db.sqlite3
 docker compose start
 ```
 
-To roll back to the old version, use the backup you took before the update:
+To roll back to the old version, use the backup you took before the upgrade:
 
 1. In `compose.yaml`, set `image:` back to the old tag. For `v0.6.0` and older, also use the old name `dke39vsh3gghs/smplfrm`.
-2. Restore the backup and recreate the container:
+2. Restore the backup and recreate the containers:
 
    ```bash
    docker compose stop
@@ -182,14 +214,15 @@ Use `up -d` here, not `start`. `start` runs the new image again, which migrates 
 
 If you mount a host folder, copy the file back into that folder instead, while smplFrm is stopped.
 
-### Upgrade notes
+## Upgrade notes
 
-#### Next release
+### 1.0.0
 
 - New routes `GET /health` and `GET /ready`, and an image `HEALTHCHECK` (see [Health checks](#health-checks)). `docker ps` now shows `healthy` or `unhealthy`.
 - The entrypoint takes a role: `web`, `worker` or `beat`. The [Quick Start](#quick-start) now runs them as three services. A setup with no `command:` keeps working as one container.
+- The [Quick Start](#quick-start) now pins `smplfrm/smplfrm:v1.0.0` (was `latest`) and sets `SMPL_FRM_HOST`, `DJANGO_SECRET_KEY` and `REDIS_PASSWORD`. Set your own secrets.
 
-#### 0.7.0
+### 0.7.0
 
 - New migrations `0014` to `0016` add photo tags and library filters. They run on first start.
 - **Gallery is now the default theme.** The built-in presets (`smplFrm Default`, Info, Media, Minimal) switch to Gallery on first start. If your active config is one of these presets, your frame changes. This is the case if you never saved your own config. A config you saved yourself keeps its theme. To go back, pick Classic under Settings → Display → Theme, save, then reload the page. Saving makes your own copy of the preset, so Classic stays. In Gallery the settings icon is bottom-right, faint until you hover over it.

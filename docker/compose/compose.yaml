@@ -72,14 +72,14 @@ services:
             cache:
                 condition: service_started
 
+    # Same as the quick start in the README: Redis holds only the image
+    # cache and queued tasks, so it gets no volume of its own.
     cache:
         image: redis:8.12.0-alpine
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
-        restart: always
+        restart: unless-stopped
         env_file:
           - redis.env
-        volumes:
-          - cache:/data
         networks:
           - smpl_frm_net
 
@@ -87,7 +87,5 @@ networks:
   smpl_frm_net:
 
 volumes:
-  cache:
-    driver: local
   db:
     driver: local
