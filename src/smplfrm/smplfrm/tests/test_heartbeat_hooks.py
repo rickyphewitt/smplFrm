@@ -1,4 +1,4 @@
-"""The worker and beat hooks that write the /ready heartbeats (#323)."""
+"""The worker and beat hooks that write the /ready heartbeats."""
 
 from unittest import mock
 

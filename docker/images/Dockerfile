@@ -70,7 +70,7 @@ RUN mkdir -p /app/src/smplfrm/db /app/src/smplfrm/staticfiles && \
 
 EXPOSE 8321
 
-# Calls GET /ready (#323) with the standard library: the slim base has no
+# Calls GET /ready with the standard library: the slim base has no
 # curl. An HTTP error or a refused connection raises, so python exits 1.
 # - interval 30s, retries 3: Docker's defaults.
 # - timeout 5s: /ready waits at most 2 s on Redis (health_service.py).

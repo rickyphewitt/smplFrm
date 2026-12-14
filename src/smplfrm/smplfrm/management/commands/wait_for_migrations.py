@@ -1,4 +1,4 @@
-"""Wait until the database answers and every migration is applied (#323).
+"""Wait until the database answers and every migration is applied.
 
 The worker and beat roles in docker/images/entrypoint.sh run this before
 Celery. Only the web role migrates, and in the split compose all three start

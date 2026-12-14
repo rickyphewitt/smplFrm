@@ -1,15 +1,21 @@
-"""Readiness checks for GET /ready and the heartbeats they read (#323).
+"""Readiness checks for GET /ready and the heartbeats they read.
 
 The Celery worker and beat each write the current time to a Redis key:
 
 - the worker on Celery's ``heartbeat_sent`` signal, which its event loop
   sends every 2 s (``celery.worker.heartbeat.Heart``), so a hung worker stops
-  writing even when its process is still there;
+  writing even when its process is still there. The signal is sent only when
+  worker events are on, which is why the worker always runs with ``-E``;
 - beat on every scheduler tick (``smplfrm.scheduler.HeartbeatScheduler``),
   at most 5 s apart with django-celery-beat (``DEFAULT_MAX_INTERVAL``).
 
 Each writes at most once per ``HEARTBEAT_WRITE_INTERVAL`` to keep Redis
 traffic low. /ready fails a heartbeat older than ``HEARTBEAT_MAX_AGE``.
+
+The keys live in the Celery broker database, not in the Django cache
+database: the Clear Cache task flushes the cache database, which would wipe
+the heartbeats and make /ready report worker and beat as down until their
+next write.
 """
 
 import logging
@@ -29,6 +35,8 @@ logger = logging.getLogger(__name__)
 WORKER = "smplfrm:heartbeat:worker"
 BEAT = "smplfrm:heartbeat:beat"
 
+CHECK_NAMES = ("database", "migrations", "redis", "worker", "beat")
+
 # One write per 10 s: 5 worker heartbeats or 2 beat ticks.
 HEARTBEAT_WRITE_INTERVAL = 10
 
@@ -40,42 +48,71 @@ HEARTBEAT_WRITE_INTERVAL = 10
 HEARTBEAT_MAX_AGE = 60
 
 # Seconds after the web server starts during which the worker and beat
-# checks are skipped. In the split compose, worker and beat start only after
-# the web service is healthy, so the web service must pass without them
-# first. 60 s covers a Celery start (about 10 s here) on slow hardware.
+# checks are skipped. Worker and beat start together with the web service,
+# wait for its migrations, then start Celery; 60 s covers that (about 35 s
+# on a fresh install here) on slow hardware.
 STARTUP_GRACE = 60
 
-# A /ready call must answer well inside the HEALTHCHECK timeout (5 s).
+# Each Redis call waits at most this long. Worst case for one /ready call:
+# up to 5 s for each of the two database checks when another process holds
+# the SQLite write lock (Django's default SQLite `timeout`), plus up to 2 s
+# for each of the three Redis calls: about 16 s. That is longer than the
+# HEALTHCHECK timeout (5 s), so such a call counts as one failed check;
+# Docker needs 3 in a row before it shows `unhealthy`.
 REDIS_TIMEOUT = 2
+
+# /ready answers from memory for this long, so a burst of calls costs one
+# set of checks per Gunicorn worker. Docker calls every 30 s.
+READY_CACHE_SECONDS = 2
 
 # Set by gunicorn.conf.py in the Gunicorn master. Without Gunicorn (the
 # Django dev server, tests) this module's import time stands in.
 STARTED_AT_ENV = "SMPL_FRM_WEB_STARTED_AT"
 _IMPORTED_AT = time.time()
 _client: Optional[redis.Redis] = None
+_ready_cache: dict = {}
+_failing: set = set()
 
 
 def _redis_client() -> redis.Redis:
-    """A Redis client with short timeouts, shared by this process.
+    """A Redis client for the heartbeat keys, shared by this process.
 
-    Separate from the Django cache client so a down Redis cannot make
-    /ready wait longer than ``REDIS_TIMEOUT``. No retries: redis-py 8
-    retries a failed call 10 times with backoff by default (about 4 s
-    measured against a stopped Redis), which would push /ready past the
-    HEALTHCHECK timeout. A missed heartbeat write is retried by the next one.
+    Built from CELERY_BROKER_URL, so host, port, password and database are
+    set in one place (settings.py). Separate from the Django cache client so
+    a down Redis cannot make /ready wait longer than ``REDIS_TIMEOUT``. No
+    retries: redis-py 8 retries a failed call 10 times with backoff by
+    default (about 4 s measured against a stopped Redis). A missed heartbeat
+    write is retried by the next one.
     """
     global _client
     if _client is None:
-        _client = redis.Redis(
-            host=settings.REDIS_HOST,
-            port=6379,
-            db=1,
-            password=settings.REDIS_PASSWORD,
+        _client = redis.Redis.from_url(
+            settings.CELERY_BROKER_URL,
             socket_timeout=REDIS_TIMEOUT,
             socket_connect_timeout=REDIS_TIMEOUT,
             retry=Retry(NoBackoff(), 0),
         )
     return _client
+
+
+def _log_failure(name: str) -> None:
+    """Log a failing check or write once per outage, with the traceback.
+
+    Called from an ``except`` block. Later failures of the same name stay
+    quiet until it works again, so a Redis outage does not write a line
+    every few seconds. The log is server-side only; responses name the
+    check and nothing else.
+    """
+    if name in _failing:
+        return
+    _failing.add(name)
+    logger.error("Health check %s failed", name, exc_info=True)
+
+
+def _log_success(name: str) -> None:
+    if name in _failing:
+        _failing.discard(name)
+        logger.info("Health check %s works again", name)
 
 
 def _web_started_at() -> float:
@@ -102,6 +139,17 @@ def migrations_applied() -> bool:
             connection.close()
 
 
+def ready_failures() -> list[str]:
+    """``HealthService().failed_checks()``, reused for READY_CACHE_SECONDS."""
+    now = time.monotonic()
+    cached = _ready_cache.get("result")
+    if cached is not None and now - cached[0] < READY_CACHE_SECONDS:
+        return list(cached[1])
+    failed = HealthService().failed_checks()
+    _ready_cache["result"] = (now, list(failed))
+    return failed
+
+
 class HealthService:
     """Runs the /ready checks. Each failure is named, never explained."""
 
@@ -117,21 +165,19 @@ class HealthService:
 
     def failed_checks(self) -> list[str]:
         """Return the names of the failed checks, in a fixed order."""
-        failed = [
-            name
-            for name, check in (
-                ("database", self._database),
-                ("migrations", self._migrations),
-                ("redis", self._redis),
-            )
-            if not self._passes(name, check)
-        ]
+        failed = []
+        if not self._passes("database", self._database):
+            # Applied migrations are read from the same database.
+            failed += ["database", "migrations"]
+        elif not self._passes("migrations", self._migrations):
+            failed.append("migrations")
+        if not self._passes("redis", self._redis):
+            failed.append("redis")
         if self._clock() - self._started_at < STARTUP_GRACE:
             return failed
         if "redis" in failed:
             # The heartbeats live in Redis. Skip the reads so a hung Redis
-            # costs one timeout, not three, and /ready stays under the
-            # HEALTHCHECK timeout.
+            # costs one timeout, not three.
             return failed + ["worker", "beat"]
         for name, key in (("worker", WORKER), ("beat", BEAT)):
             if not self._passes(name, lambda key=key: self._fresh(key)):
@@ -141,11 +187,13 @@ class HealthService:
     @staticmethod
     def _passes(name: str, check: Callable[[], bool]) -> bool:
         try:
-            return bool(check())
-        except Exception as exc:
-            # Server log only; the response names the check and nothing else.
-            logger.warning("Ready check %s failed: %s", name, type(exc).__name__)
+            ok = bool(check())
+        except Exception:
+            _log_failure(name)
             return False
+        if ok:
+            _log_success(name)
+        return ok
 
     def _redis_or_default(self) -> redis.Redis:
         return self._client if self._client is not None else _redis_client()
@@ -184,21 +232,25 @@ class HeartbeatWriter:
         self._key = key
         self._client = client
         self._clock = clock
-        self._last_write: Optional[float] = None
+        self._last_try: Optional[float] = None
 
     def beat(self) -> None:
         now = self._clock()
         if (
-            self._last_write is not None
-            and now - self._last_write < HEARTBEAT_WRITE_INTERVAL
+            self._last_try is not None
+            and now - self._last_try < HEARTBEAT_WRITE_INTERVAL
         ):
             return
+        # Set before the write: a failed write also waits one interval, so a
+        # Redis outage does not block the worker's event loop or beat's tick
+        # on every heartbeat.
+        self._last_try = now
         try:
             client = self._client if self._client is not None else _redis_client()
             client.set(self._key, repr(now))
-        except Exception as exc:
+        except Exception:
             # Never break the worker or beat over a heartbeat; /ready will
-            # report the stale key. Retried on the next call.
-            logger.warning("Heartbeat %s not written: %s", self._key, exc)
+            # report the stale key.
+            _log_failure(f"heartbeat {self._key}")
             return
-        self._last_write = now
+        _log_success(f"heartbeat {self._key}")

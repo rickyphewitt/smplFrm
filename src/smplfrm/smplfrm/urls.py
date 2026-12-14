@@ -68,7 +68,7 @@ api_v1_plugins_router = get_plugin_router()
 handler400 = "smplfrm.views.errors.bad_request"
 
 urlpatterns = [
-    # Docker health routes (#323): outside /api/v1, no auth, no throttle.
+    # Docker health routes: outside /api/v1, no auth, no throttle.
     path("health", health.health, name="health"),
     path("ready", health.ready, name="ready"),
     path("admin/", admin.site.urls),

@@ -241,3 +241,48 @@ def test_invalid_stop_timeout_falls_back_to_the_default(tmp_path, value):
 
     assert result.returncode == 2, result.stderr
     assert f"invalid SMPL_FRM_STOP_TIMEOUT '{value}', using 8" in result.stdout
+
+
+def test_supervise_run_returns_the_command_status(tmp_path):
+    script = _script(
+        tmp_path,
+        """\
+        rc=0
+        supervise_run bash -c 'exit 3' || rc=$?
+        echo "rc=$rc"
+        supervise_run true
+        echo done
+        """,
+    )
+
+    result = _run(script)
+
+    assert result.returncode == 0, result.stderr
+    assert "rc=3" in result.stdout
+    assert "done" in result.stdout
+
+
+def test_supervise_run_stops_on_sigterm_at_once(tmp_path):
+    # `docker stop` during a long foreground step, such as the wait for
+    # migrations, must stop the container at once, not after Docker's
+    # grace period.
+    script = _script(
+        tmp_path,
+        f"""\
+        supervise_run {_service(tmp_path, "child")}
+        echo "not reached"
+        """,
+    )
+    proc = subprocess.Popen(["bash", str(script)], stdout=subprocess.PIPE, text=True)
+    time.sleep(0.5)
+    started = time.monotonic()
+    proc.send_signal(signal.SIGTERM)
+    out, _ = proc.communicate(timeout=5)
+
+    assert proc.returncode == 143
+    assert time.monotonic() - started < 2
+    assert "not reached" not in out
+    deadline = time.monotonic() + 2
+    while not (tmp_path / "child").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert (tmp_path / "child").read_text().strip() == "term"

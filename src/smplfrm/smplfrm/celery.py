@@ -35,7 +35,7 @@ _worker_heartbeat = None
 
 @signals.heartbeat_sent.connect
 def write_worker_heartbeat(sender, **kwargs):
-    """Record the worker heartbeat that GET /ready reads (#323).
+    """Record the worker heartbeat that GET /ready reads.
 
     Celery sends this from the worker's event loop every 2 s.
     HeartbeatWriter keeps it to one Redis write per 10 s.

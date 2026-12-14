@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts smplFrm. The optional argument picks one role per container (#323):
+# Starts smplFrm. The optional argument picks one role per container:
 #
 #   web     collect static files, migrate, then run Gunicorn
 #   worker  run the Celery worker
@@ -14,7 +14,12 @@
 # alone. Only web migrates. Worker and beat first wait, up to 300 s, for the
 # database and for every migration to be applied (manage.py
 # wait_for_migrations), then start Celery. On timeout they exit 1, so the
-# restart policy tries again.
+# restart policy tries again. The wait runs under supervise_run so
+# `docker stop` ends it at once.
+#
+# The worker always runs with -E (send task events): Celery sends the
+# heartbeat_sent signal, which writes the worker heartbeat that GET /ready
+# reads, only when worker events are on.
 set -euo pipefail
 
 role=${1:-}
@@ -40,11 +45,12 @@ case "$role" in
         exec gosu smplfrm gunicorn smplfrm.wsgi:application
         ;;
     worker)
-        gosu smplfrm python manage.py wait_for_migrations
+        supervise_run gosu smplfrm python manage.py wait_for_migrations
+        # -E: see the note at the top; /ready needs it.
         exec gosu smplfrm python -m celery -A smplfrm worker -E -l info
         ;;
     beat)
-        gosu smplfrm python manage.py wait_for_migrations
+        supervise_run gosu smplfrm python manage.py wait_for_migrations
         exec gosu smplfrm python -m celery -A smplfrm beat -l info
         ;;
 esac
@@ -57,6 +63,7 @@ gosu smplfrm python manage.py migrate
 
 # Start each process directly so `docker stop` reaches it: gosu execs, so
 # the supervisor signals the process itself.
+# -E: see the note at the top; /ready needs it.
 supervise_start celery-worker gosu smplfrm python -m celery -A smplfrm worker -E -l info
 supervise_start celery-beat gosu smplfrm python -m celery -A smplfrm beat -l info
 supervise_start gunicorn gosu smplfrm gunicorn smplfrm.wsgi:application

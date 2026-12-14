@@ -1,4 +1,4 @@
-"""Celery beat scheduler that also writes the beat heartbeat (#323).
+"""Celery beat scheduler that also writes the beat heartbeat.
 
 Set as CELERY_BEAT_SCHEDULER in settings.py. It is django-celery-beat's
 DatabaseScheduler plus one heartbeat write per tick, so the heartbeat stops

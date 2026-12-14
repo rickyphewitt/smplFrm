@@ -1,4 +1,4 @@
-# Split setup (#323): the web server, the Celery worker and Celery beat run as
+# Split setup: the web server, the Celery worker and Celery beat run as
 # their own services from one image, so Docker restarts only the one that
 # stops. The entrypoint argument (`command:`) picks the role. Without one, a
 # single container runs all three (see docs/Docker.md).

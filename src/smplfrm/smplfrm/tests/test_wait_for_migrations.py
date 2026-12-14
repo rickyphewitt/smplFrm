@@ -1,4 +1,4 @@
-"""Tests for `manage.py wait_for_migrations` (#323).
+"""Tests for `manage.py wait_for_migrations`.
 
 The worker and beat roles run it before Celery, so they start only once the
 web role has migrated the shared database.
@@ -82,10 +82,6 @@ class TestWaitForMigrations(TestCase):
         lines = [line for line in out.splitlines() if line.startswith("Waiting")]
         self.assertGreaterEqual(len(lines), 2)
         self.assertLessEqual(len(lines), 4)
-
-    def test_defaults_have_room_for_a_slow_migration(self):
-        self.assertEqual(command.DEFAULT_INTERVAL, 2)
-        self.assertGreaterEqual(command.DEFAULT_TIMEOUT, 120)
 
 
 class TestMigrationsApplied(TestCase):

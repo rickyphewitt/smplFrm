@@ -4,7 +4,7 @@ smplFrm is distributed as a single Docker image that holds the Django web server
 
 ## Quick Start
 
-`smplfrm/smplfrm:latest` exists from v0.7.0 on. Until v0.7.0 is out, use `dke39vsh3gghs/smplfrm:v0.6.0` instead (see [Docker Hub](#docker-hub)).
+`smplfrm/smplfrm:latest` is the newest release (see [Docker Hub](#docker-hub)). The three-service setup below needs the release after v0.7.0. With v0.7.0 or older, drop the `command:` line and the `worker` and `beat` services: one container then runs all three. Docker Engine 25 or newer is needed for the image health check.
 
 ```yaml
 # Shared by the three smplFrm services below.
@@ -86,9 +86,9 @@ Each role runs one process as the container's main process. If it exits, the con
 | `GET /health` | the web server answers (no database or Redis call) | no answer |
 | `GET /ready` | database, migrations, Redis, worker and beat all pass | `503` |
 
-A `503` names only the failed checks, for example `{"status": "unavailable", "failed": ["redis", "worker", "beat"]}`. The check names are `database`, `migrations`, `redis`, `worker` and `beat`. When Redis is down, `worker` and `beat` fail too, because their heartbeats are kept in Redis. Both routes need no login and are not rate-limited, so Docker can call them.
+A `503` names only the failed checks, for example `{"status": "unavailable", "failed": ["redis", "worker", "beat"]}`. The check names are `database`, `migrations`, `redis`, `worker` and `beat`. When Redis is down, `worker` and `beat` fail too, because their heartbeats are kept in Redis. Both routes need no login and are not rate-limited, so Docker can call them. Point an external monitor at `/health`: it is cheap. `/ready` reads the database and Redis on each call; it reuses its result for 2 seconds.
 
-The worker writes a heartbeat to Redis about every 10 seconds, and beat writes one from its scheduler loop as often. `/ready` fails `worker` or `beat` when the last one is more than 60 seconds old, or missing. That is six missed writes, so a short Redis reconnect or a slow tick does not trip it. For the first 60 seconds after the web server starts, `worker` and `beat` are not checked, so they have time to start and write their first heartbeat.
+The worker writes a heartbeat to Redis about every 10 seconds, and beat writes one from its scheduler loop as often. The heartbeats are kept next to Celery's queue, so **Clear Cache** does not remove them. `/ready` fails `worker` or `beat` when the last one is more than 60 seconds old, or missing. That is six missed writes, so a short Redis reconnect or a slow tick does not trip it. For the first 60 seconds after the web server starts, `worker` and `beat` are not checked, so they have time to start and write their first heartbeat.
 
 The image `HEALTHCHECK` calls `http://localhost:8321/ready` every 30 seconds with Python (the image has no `curl`). After 3 failures in a row the container shows `unhealthy`, so a stopped beat shows about 2 to 3 minutes later. `localhost` is always an allowed host, whatever `SMPL_FRM_HOST` is. The `worker` and `beat` roles serve no HTTP, so the Quick Start turns the check off for them (`healthcheck: disable: true`). With `docker run`, add `--no-healthcheck` for them. A dead or stuck worker or beat shows on `smpl_frm` instead.
 
@@ -217,6 +217,8 @@ Redis 7.4 cannot read data saved by Redis 8 ("Can't handle RDB format version").
 | `worker` or `beat` logs `Waiting for the web service to apply migrations` | They wait until `smpl_frm` has migrated. Check `docker compose logs smpl_frm`: a failed migration stops it. |
 
 ## Building from Source
+
+Building needs Docker Engine 25 or newer: the image `HEALTHCHECK` uses `--start-interval`.
 
 ```bash
 docker build -f docker/images/Dockerfile -t smplfrm \

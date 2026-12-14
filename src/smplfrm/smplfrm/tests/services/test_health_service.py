@@ -1,4 +1,4 @@
-"""Tests for HealthService: the /ready checks and the heartbeats (#323)."""
+"""Tests for HealthService: the /ready checks and the heartbeats."""
 
 import os
 import runpy
@@ -160,14 +160,20 @@ class TestHeartbeatWriter(TestCase):
         writer.beat()
         self.assertEqual(float(fake.data[WORKER]), NOW + HEARTBEAT_WRITE_INTERVAL)
 
-    def test_redis_error_does_not_raise_and_retries_next_time(self):
+    def test_redis_error_does_not_raise_and_retries_after_one_interval(self):
+        # A failed write also waits one interval, so an outage does not
+        # block the worker or beat on every heartbeat.
         fake = FakeRedis()
         fake.down = True
-        writer = HeartbeatWriter(WORKER, client=fake, clock=lambda: NOW)
+        now = [NOW]
+        writer = HeartbeatWriter(WORKER, client=fake, clock=lambda: now[0])
         writer.beat()
         fake.down = False
         writer.beat()
-        self.assertEqual(float(fake.data[WORKER]), NOW)
+        self.assertNotIn(WORKER, fake.data)
+        now[0] = NOW + HEARTBEAT_WRITE_INTERVAL
+        writer.beat()
+        self.assertEqual(float(fake.data[WORKER]), now[0])
 
     def test_heartbeat_written_by_writer_passes_ready(self):
         fake = FakeRedis()
@@ -176,11 +182,39 @@ class TestHeartbeatWriter(TestCase):
         self.assertEqual(_service(fake).failed_checks(), [])
 
 
-class TestMaxAgeCoversWriteInterval(TestCase):
-    def test_max_age_allows_several_missed_writes(self):
-        # Worker heartbeats come every 2 s and beat ticks at most every 5 s
-        # (django-celery-beat), throttled to one write per interval.
-        self.assertGreaterEqual(HEARTBEAT_MAX_AGE, 5 * HEARTBEAT_WRITE_INTERVAL)
+class TestHeartbeatCadence(TestCase):
+    """Writer and reader together, on a simulated clock."""
+
+    def _ready_at(self, fake, now):
+        service = HealthService(client=fake, started_at=0, clock=lambda: now)
+        return service.failed_checks()
+
+    def test_steady_heartbeats_keep_ready_passing(self):
+        # The worker sends a heartbeat every 2 s and beat ticks at most every
+        # 5 s; /ready must never fail between writes.
+        fake = FakeRedis()
+        now = [NOW]
+        worker = HeartbeatWriter(WORKER, client=fake, clock=lambda: now[0])
+        beat = HeartbeatWriter(BEAT, client=fake, clock=lambda: now[0])
+        for step in range(0, 300, 1):
+            now[0] = NOW + step
+            if step % 2 == 0:
+                worker.beat()
+            if step % 5 == 0:
+                beat.beat()
+            self.assertEqual(self._ready_at(fake, now[0]), [], step)
+
+    def test_stopped_beat_fails_right_after_max_age(self):
+        fake = FakeRedis()
+        HeartbeatWriter(WORKER, client=fake, clock=lambda: NOW).beat()
+        HeartbeatWriter(BEAT, client=fake, clock=lambda: NOW).beat()
+        fake.data[WORKER] = str(NOW + 10**6).encode()  # keep the worker fresh
+        first_fail = next(
+            step
+            for step in range(0, 1000)
+            if "beat" in self._ready_at(fake, NOW + step)
+        )
+        self.assertEqual(first_fail, HEARTBEAT_MAX_AGE + 1)
 
 
 class TestWebStartTime(TestCase):
@@ -218,3 +252,33 @@ class TestRedisClient(TestCase):
         self.assertEqual(kwargs["socket_timeout"], health_service.REDIS_TIMEOUT)
         self.assertEqual(kwargs["socket_connect_timeout"], health_service.REDIS_TIMEOUT)
         self.assertEqual(client.get_retry().get_retries(), 0)
+
+    def test_client_uses_the_broker_database_from_settings(self):
+        from smplfrm.services import health_service
+
+        with mock.patch.object(health_service, "_client", None):
+            kwargs = health_service._redis_client().connection_pool.connection_kwargs
+        self.assertEqual(kwargs["host"], settings.REDIS_HOST)
+        self.assertEqual(kwargs["password"], settings.REDIS_PASSWORD)
+        self.assertEqual(kwargs.get("db", 0), 0)
+
+
+class TestClearCacheKeepsHeartbeats(TestCase):
+    """The Clear Cache task flushes the cache database, not the broker's."""
+
+    KEY = "smplfrm:heartbeat:test-clear-cache"
+
+    def test_cache_clear_does_not_remove_a_heartbeat(self):
+        from django.core.cache import cache
+
+        from smplfrm.services import health_service
+
+        with mock.patch.object(health_service, "_client", None):
+            client = health_service._redis_client()
+            try:
+                HeartbeatWriter(self.KEY, client=client).beat()
+                self.assertIsNotNone(client.get(self.KEY))
+                cache.clear()
+                self.assertIsNotNone(client.get(self.KEY))
+            finally:
+                client.delete(self.KEY)
