@@ -6,6 +6,8 @@
 #   supervise_start NAME CMD [ARGS...]  start CMD in the background
 #   supervise_wait                      block until a child exits or a stop
 #                                       signal arrives, then stop the rest
+#   supervise_run CMD [ARGS...]         run CMD to the end, but stop it and
+#                                       exit 143 on SIGTERM or SIGINT
 #
 # Stopping the rest: SIGTERM to each remaining child, then up to
 # SMPL_FRM_STOP_TIMEOUT seconds (default 8) for all of them together, then
@@ -22,9 +24,26 @@
 # A non-zero exit lets a compose `restart:` policy bring the container back.
 
 declare -A _supervise_names=()
+_supervise_run_pid=""
 
 _supervise_log() {
     echo "supervise: $*"
+}
+
+# PID 1 ignores signals it has no handler for, and bash runs a trap only
+# after its foreground child ends. So a step run in the foreground, such as
+# the worker's wait for migrations, would ignore `docker stop` until Docker
+# kills it. Running it in the background and waiting on it lets the trap run
+# at once. Returns the command's own status.
+supervise_run() {
+    "$@" &
+    _supervise_run_pid=$!
+    trap 'kill -TERM "$_supervise_run_pid" 2>/dev/null; exit 143' TERM INT
+    local rc=0
+    wait "$_supervise_run_pid" || rc=$?
+    trap - TERM INT
+    _supervise_run_pid=""
+    return "$rc"
 }
 
 supervise_start() {

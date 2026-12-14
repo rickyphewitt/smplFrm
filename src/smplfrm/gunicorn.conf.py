@@ -6,6 +6,13 @@ https://docs.gunicorn.org/en/stable/settings.html
 """
 
 import os
+import time
+
+# Start of the web server, read by GET /ready (smplfrm/services/
+# health_service.py) for its startup grace. Set here, in the master process,
+# so every worker it forks shares one start time; a worker's own import time
+# would reopen the grace each time a new worker serves its first request.
+os.environ.setdefault("SMPL_FRM_WEB_STARTED_AT", str(time.time()))
 
 bind = "0.0.0.0:8321"
 # Gunicorn's suggested (2 x cores) + 1, kept between 2 and 8 workers.

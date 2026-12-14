@@ -79,6 +79,7 @@ These routes retain their native protocol:
 - **Binary image delivery** (`/api/v1/images/{id}/display`): `image/jpeg`, existing resize parameters, dimension bounds, cache behavior
 - **OAuth callbacks** (`/api/v1/plugins/spotify/callback`): code/state exchange, redirects, HTML recovery
 - **Empty `204` responses**: delete confirmations and similar
+- **Infrastructure probes** (`/health`, `/ready`): outside `/api/v1`, plain JSON (`{"status": ...}`, plus `failed` on a `503`), `200` or `503`, no auth, no throttle
 
 Exempt routes are classified in the contract manifest and validated by route-complete CI.
 

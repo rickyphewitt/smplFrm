@@ -70,4 +70,16 @@ RUN mkdir -p /app/src/smplfrm/db /app/src/smplfrm/staticfiles && \
 
 EXPOSE 8321
 
+# Calls GET /ready with the standard library: the slim base has no
+# curl. An HTTP error or a refused connection raises, so python exits 1.
+# - interval 30s, retries 3: Docker's defaults.
+# - timeout 5s: /ready waits at most 2 s on Redis (health_service.py).
+# - start-period 60s: matches STARTUP_GRACE, the time worker and beat get to
+#   write their first heartbeat; start-interval 5s so `healthy` shows soon
+#   after the web service is up.
+# The worker and beat roles serve no HTTP: the split compose turns this
+# check off for them, and `docker run` needs `--no-healthcheck` for them.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=5s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8321/ready', timeout=4)"]
+
 ENTRYPOINT ["/app/entrypoint.sh"]

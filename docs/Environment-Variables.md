@@ -46,7 +46,7 @@ The Spotify redirect URI also uses `SMPL_FRM_HOST` (see [Spotify](#spotify)), so
 | `REDIS_HOST` | `localhost` | Hostname of the Redis service. In Docker, set to the compose service name (e.g. `cache`). |
 | `REDIS_PASSWORD` | `change-me` | Password for Redis authentication. **Change this in production.** |
 | `PYTHONUNBUFFERED` | — | Set to `1` for real-time log output. Recommended for Docker. |
-| `SMPL_FRM_STOP_TIMEOUT` | `8` | Docker only. Seconds the container waits for Gunicorn and Celery to stop after `SIGTERM` before it sends `SIGKILL`. A whole number of seconds, at least `1`; `0`, a negative or a non-integer value falls back to `8` and logs a warning. In the shipped compose setup it is set in `docker/compose/config.env`. Keep it below Docker's stop timeout (10 seconds by default). See [Docker](Docker#architecture). |
+| `SMPL_FRM_STOP_TIMEOUT` | `8` | Docker only. Seconds the container waits for Gunicorn and Celery to stop after `SIGTERM` before it sends `SIGKILL`. A whole number of seconds, at least `1`; `0`, a negative or a non-integer value falls back to `8` and logs a warning. In the shipped compose setup it is set in `docker/compose/config.env`. Keep it below Docker's stop timeout (10 seconds by default). Used only when one container runs all three (no role). See [Docker](Docker#one-container). |
 
 ### Generating a secret key
 
