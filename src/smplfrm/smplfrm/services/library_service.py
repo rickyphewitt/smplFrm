@@ -5,14 +5,35 @@ from typing import Any, Dict, List, Optional
 from PIL import Image as PIL_Image
 from PIL import TiffImagePlugin
 from PIL.ExifTags import IFD, TAGS, Base
+import redis
 from django.conf import settings
-from django.db import InterfaceError, OperationalError, transaction
+from django.db import IntegrityError, InterfaceError, OperationalError, transaction
+from redis.exceptions import LockError
+from redis.lock import Lock
 
 from smplfrm.settings import BASE_DIR
 from smplfrm.services.task_reporting_service import TaskReportingService
-from smplfrm.models.task import TaskType
+from smplfrm.models.task import Status, TaskType
 
 logger = logging.getLogger(__name__)
+
+# One scan at a time, across every worker process: a Redis lock, taken
+# before a scan writes anything and released when it ends. It lives in the
+# Celery broker database, next to the heartbeats, because Clear Cache flushes
+# the Django cache database and would delete it mid-scan.
+SCAN_LOCK_KEY = "smplfrm:library-scan"
+# The lock expires 10 minutes after it was last renewed. A running scan
+# renews it for each folder and each photo, and one photo takes well under a
+# second, so a live scan never loses it. A worker that crashes mid-scan cannot
+# release it; the TTL frees it within 10 minutes, so a manual Rescan soon
+# after a restart, or the next nightly run, is not blocked by a dead scan.
+SCAN_LOCK_TIMEOUT = 600
+
+
+def scan_lock() -> Lock:
+    """The library scan lock (not yet acquired)."""
+    client = redis.Redis.from_url(settings.CELERY_BROKER_URL)
+    return client.lock(SCAN_LOCK_KEY, timeout=SCAN_LOCK_TIMEOUT)
 
 
 class LibraryService(TaskReportingService):
@@ -38,10 +59,65 @@ class LibraryService(TaskReportingService):
         A photo that fails is logged and skipped, and the scan goes on. If
         every photo found is skipped, the task is marked failed.
 
+        Only one scan runs at a time. If another scan holds the scan lock, or
+        a manual Rescan is already queued, this scan is skipped and logged.
+
         Returns:
             Number of photos skipped because they failed
         """
 
+        lock = scan_lock()
+        if not lock.acquire(blocking=False):
+            logger.info("Library scan skipped: another scan is already running.")
+            self._skip_requested_task(task_id)
+            return 0
+        try:
+            return self._scan(task_id, lock)
+        finally:
+            try:
+                lock.release()
+            except LockError:
+                logger.warning(
+                    "Library scan lock expired before the scan ended; "
+                    "another scan may have started meanwhile."
+                )
+
+    def _skip_requested_task(self, task_id) -> None:
+        """Mark a requested scan's task failed when the scan is skipped.
+
+        A manual Rescan creates its task before the scan runs. Without this,
+        a skipped one would stay pending in the Tasks tab.
+        """
+        if task_id is None:
+            return
+        try:
+            task = self.task_service.read(task_id)
+        except Exception:
+            return
+        self.task_service.fail(
+            task, "Skipped: another library scan was already running."
+        )
+
+    def _fail_abandoned_tasks(self) -> None:
+        """Mark running rescan tasks left by a crashed worker as failed.
+
+        Called while holding the scan lock, so no live scan owns them. A
+        running row left behind would otherwise block every later scan,
+        manual or scheduled, since only one task of a type may run at once.
+        """
+        abandoned = self.task_service.list(
+            task_type=self.task_type, status=Status.RUNNING, deleted=False
+        )
+        for task in abandoned:
+            logger.warning(
+                "Marking rescan task %s failed: its scan stopped without finishing.",
+                task.external_id,
+            )
+            self.task_service.fail(
+                task, "The scan stopped before it finished, for example on a restart."
+            )
+
+    def _scan(self, task_id, lock) -> int:
         logger.info(f"BASE DIR: {BASE_DIR}")
         current_dir = os.path.abspath(os.path.join(os.path.dirname(__file__)))
         logger.info(f"{current_dir}")
@@ -51,12 +127,18 @@ class LibraryService(TaskReportingService):
         total_files = 0
         for asset_dir in settings.SMPL_FRM_LIBRARY_DIRS:
             for dirpath, subdirs, filenames in os.walk(asset_dir):
+                lock.reacquire()
                 for filename in filenames:
                     if self._is_image_file(filename):
                         total_files += 1
 
-        # start task
-        self.initiate_task(task_id, total_files)
+        self._fail_abandoned_tasks()
+        try:
+            self.initiate_task(task_id, total_files)
+        except IntegrityError:
+            # A manual Rescan is queued and will do the scan.
+            logger.info("Library scan skipped: a rescan task is already pending.")
+            return 0
 
         try:
             processed = 0
@@ -67,8 +149,10 @@ class LibraryService(TaskReportingService):
                 images_created = 0
 
                 for dirpath, subdirs, filenames in os.walk(asset_dir):
+                    lock.reacquire()
                     for filename in filenames:
                         if self._is_image_file(filename):
+                            lock.reacquire()
                             file_path = os.path.join(dirpath, filename)
                             logger.info(
                                 f"Found image with filename: {filename} and path: {file_path}"

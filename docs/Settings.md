@@ -80,7 +80,7 @@ These actions run asynchronously in the background. A progress toast appears in 
 |--------|-------------|
 | Reset Image Count | Resets the view count for all images back to zero. This causes the display rotation to start fresh. |
 | Clear Cache | Clears all cached processed images. Images will be re-processed on next display. |
-| Rescan Library | Re-scans the configured library directories for new, removed, or restored images. |
+| Rescan Library | Re-scans the configured library directories for new, removed, or restored images. The library is also rescanned every night, at 03:00 by default; see [Tasks](#tasks). |
 
 When the scan finds no photos and filtering is off, the frame shows **No photos found** with each folder it looks in and the file types it reads (`SMPL_FRM_IMAGE_FORMATS`, any case). The message goes away by itself once a rescan finds a photo.
 
@@ -242,6 +242,14 @@ Each row includes a delete button (×) that deletes the task. If the task is cur
 A Rescan Library task can be completed while some photos were skipped. See [Photos that are skipped](#photos-that-are-skipped).
 
 Only one task of each type can be pending or running at a time. Attempting to start a duplicate will show an error in the toast.
+
+### Nightly rescan
+
+The library is rescanned on a schedule, so photos copied into the folder show up without a restart. The default is 03:00 every night in `SMPL_FRM_TIMEZONE`. Change it, or turn it off, with [`SMPL_FRM_LIBRARY_RESCAN_SCHEDULE`](Environment-Variables#application). Each run appears here as a **Rescan Library** task, like a manual rescan. Celery beat starts the run, so beat must be running (the `beat` service, or one container with no role; see [Docker](Docker)). A changed schedule takes effect when beat restarts.
+
+Only one scan runs at a time. If a scan is already running, the nightly run is skipped and the server log says `Library scan skipped`. A **Rescan Library** clicked while a scan runs shows the duplicate error; if one still slips in, its task shows **failed** with "Skipped: another library scan was already running."
+
+A scan cut off by a crash or restart is marked **failed** when the next scan starts. The next scan can start once the old one's lock expires, at most 10 minutes after the crash.
 
 Image preload tasks are created automatically as photos are queued for display. Only the 10 most recent are kept, and older ones are removed automatically.
 
