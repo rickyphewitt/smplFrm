@@ -388,7 +388,7 @@ class TestJsonApiMediaTypeCompatibility(TestCase):
 # support and took two parameters with it that this project was forwarding —
 # JSONRenderer.build_json_resource_obj(..., force_type_resolution) and
 # get_resource_name(context, expand_polymorphic_types). Neither removal is
-# visible at import time, so the dependency bump in PR #289 surfaced as 140
+# visible at import time, so the dependency bump to 9.0.0 surfaced as 140
 # failures across four unrelated route families. The write-path ones were
 # especially opaque: a TypeError raised inside the parser is converted by
 # jsonapi_exception_handler into a sanitised 500, so the tests reported
@@ -399,7 +399,6 @@ class TestJsonApiMediaTypeCompatibility(TestCase):
 # name, instead of in every view test at once. The argument sets are read from
 # the production call sites rather than restated here, so the assertions cannot
 # drift away from the code they guard.
-# See .kiro/specs/python-deps-update-pr289-jsonapi-compat.md (AC-7).
 
 
 def _production_call_arguments(method, callee_name):
