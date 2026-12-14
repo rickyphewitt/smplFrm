@@ -22,6 +22,8 @@ src/smplfrm/smplfrm/
     contract.py    # Theme DOM contract: the hook list, published as docs/Themes.md
   presets/         # Config preset JSON files
   tasks/           # Core Celery tasks (non-plugin)
+  management/      # manage.py commands (wait_for_migrations)
+  scheduler.py     # Celery beat scheduler that writes the beat heartbeat
   templates/       # Django HTML templates
   static/          # JS, CSS, and static assets
     css/           # base.css (structural, theme-neutral) plus one file per theme
@@ -108,7 +110,7 @@ Delete its CSS file and its registry entry, and remove any faces only it uses fr
 | `gallery` | Gallery | Default |
 
 ## API Conventions
-- REST API under `/api/v1/`
+- REST API under `/api/v1/` (the Docker probes `/health` and `/ready` sit at the root)
 - PUT for all updates (no PATCH)
 - Plugin APIs under `/api/v1/plugins/{name}/`
 - Pagination: 5 per page for list endpoints

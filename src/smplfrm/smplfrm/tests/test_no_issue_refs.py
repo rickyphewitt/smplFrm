@@ -54,11 +54,7 @@ GITHUB_LINK = re.compile(r"github\.com/\S+/(?:issues|pull)/\d+")
 SPEC_PATH = re.compile(r"\.kiro/specs")
 
 # Files that still hold a reference on purpose. Each entry needs a reason.
-ALLOWED = {
-    # Rewritten by a separate open change that removes its reference; drop
-    # this entry once that change is on main.
-    "src/smplfrm/smplfrm/tests/docker/test_entrypoint_contract.py",
-}
+ALLOWED: set[str] = set()
 
 
 def _tracked_files():
