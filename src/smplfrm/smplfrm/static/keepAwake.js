@@ -37,7 +37,7 @@ const IDLE_STATUS = Object.freeze({
 
 // The running initKeepAwake(): { status, wakeFromGesture }, or null.
 // shortcut: one keep-awake instance at a time; the frame starts one. Make
-// this a map keyed by instance if per-client toggles (#326) need more.
+// this a map keyed by instance if each display gets its own toggle.
 let active = null;
 
 // The events that give user activation in the HTML spec. A finger tap
