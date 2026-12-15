@@ -151,11 +151,12 @@ img {
  * top bar and `--bar-bottom-clearance` the room over the bottom bar; the
  * card's max-height is the space between them, and a taller card scrolls
  * inside its slot. Measured bar sizes, in the app:
- * - top: Classic's Spotify bar ends 74px down (logo icon 70px); Gallery
- *   puts all its bars at the bottom.
+ * - top: Gallery puts all its bars at the bottom. The room kept here fits
+ *   a theme that runs a bar along the top under the 70px logo icon, with
+ *   the bar ending about 74px down.
  * - bottom: Gallery's bottom bar starts 108-116px up with no photo date,
  *   146px with a date line, and 153px at 1920px wide and up (larger
- *   type). Classic's starts 90px up.
+ *   type).
  * Each clearance covers the largest of these plus a few pixels.
  *
  * The slot is never higher than `50vh - 160px`: on a tall screen this

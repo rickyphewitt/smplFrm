@@ -189,6 +189,7 @@ If you mount a host folder, copy the file back into that folder instead, while s
 - New routes `GET /health` and `GET /ready`, and an image `HEALTHCHECK` (see [Health checks](#health-checks)). `docker ps` now shows `healthy` or `unhealthy`.
 - The entrypoint takes a role: `web`, `worker` or `beat`. The [Quick Start](#quick-start) now runs them as three services. A setup with no `command:` keeps working as one container.
 - The library is rescanned every night at 03:00 in `SMPL_FRM_TIMEZONE`, so new photos show up without a restart. It is on by default and needs beat running (the `beat` service, or one container with no role). Change or turn it off with `SMPL_FRM_LIBRARY_RESCAN_SCHEDULE` (see [Environment Variables](Environment-Variables#application)).
+- **The Classic theme is removed.** New migration `0017` moves every config still set to Classic to Gallery on first start, so your frame shows Gallery and the settings icon moves to the bottom-right. `GET /api/v1/themes` no longer lists `classic`, and a config saved with `theme: "classic"` is refused. `SMPL_FRM_THEME=classic` now falls back to Gallery with a warning in the log. Going back to 0.7.0 keeps those configs on Gallery; pick Classic again there if you want it.
 
 #### 0.7.0
 

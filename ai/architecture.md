@@ -18,7 +18,7 @@ src/smplfrm/smplfrm/
     weather/       # Weather data plugin
   themes/          # Theme registry (named stylesheets, selected per config)
     base.py        # Theme class
-    classic.py     # Classic theme declaration
+    gallery.py     # Gallery theme declaration (the default)
     contract.py    # Theme DOM contract: the hook list, published as docs/Themes.md
   presets/         # Config preset JSON files
   tasks/           # Core Celery tasks (non-plugin)
@@ -80,7 +80,7 @@ Every theme must satisfy, and review enforces (rules 1 and 3 are also checked by
 1. A visible focus indicator on every interactive element, including controls whose native input is visually replaced (the toggle switches need an explicit `input:focus-visible + .slider` rule)
 2. WCAG AA contrast for all text, including over a white photograph for anything drawn on the frame
 3. A `prefers-reduced-motion: reduce` block that stops decorative motion, while leaving user-configured slideshow transitions alone
-4. A layout that holds under 768px: either an explicit `@media` block, or a documented reliance on the fluid scaffolding in base.css (Classic relies on the percentage widths and centred fixed bars in base.css and ships no media query of its own)
+4. A layout that holds under 768px: either an explicit `@media` block, or a documented reliance on the fluid scaffolding in base.css (the percentage widths and centred fixed bars)
 5. Consumption of `--progress` (set by `main.js` as a 0 to 1 number on `#progress-bar`), or deliberate omission of a progress indicator
 6. One accent hue and one corner-radius scale
 7. No theme-dependent JavaScript
@@ -102,11 +102,10 @@ Each theme owns its typefaces (the icon font is shared). Faces are vendored from
 No migration, no template change, no JavaScript change, and no API change: the theme appears in `GET /api/v1/themes` and the Display tab dropdown because both are generated from the registry.
 
 ### Retiring a theme
-Delete its CSS file and its registry entry, and remove any faces only it uses from `FONT_FACES` and `static/fonts/`. Configs still storing that theme's id resolve to the default theme through `resolve()`'s fallback, with a logged warning, rather than rendering unstyled.
+Delete its CSS file and its registry entry, and remove any faces only it uses from `FONT_FACES` and `static/fonts/`. Configs still storing that theme's id resolve to the default theme through `resolve()`'s fallback, with a logged warning, rather than rendering unstyled. Add a data migration that rewrites the retired id to the default, with a no-op reverse, so `GET /api/v1/configs` never returns an id `GET /api/v1/themes` does not list and a client sending a config back unchanged is not refused (`0017_retire_classic_theme` is the example). Keep the `resolve()` fallback: it still covers a database restored from an older backup and ids no migration knew about.
 
 | Theme id | Label | Status |
 |----------|-------|--------|
-| `classic` | Classic | Deprecated |
 | `gallery` | Gallery | Default |
 
 ## API Conventions

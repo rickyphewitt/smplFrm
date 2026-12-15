@@ -5,17 +5,16 @@ alike. A theme is a named stylesheet, declared once in THEME_REGISTRY, and
 resolve() is the only way the rest of the code turns a stored string into a
 theme object. resolve() falls back to the default theme and logs a warning
 for anything unknown, empty, or null, which is what lets a theme be deleted
-later without a data migration.
+without breaking a config that still names it.
 """
 
 import logging
 
-from smplfrm.themes.classic import ClassicTheme
 from smplfrm.themes.gallery import GalleryTheme
 
 logger = logging.getLogger(__name__)
 
-THEME_REGISTRY = [ClassicTheme, GalleryTheme]
+THEME_REGISTRY = [GalleryTheme]
 
 # Single source of truth for both the model field default and the resolve()
 # fallback.

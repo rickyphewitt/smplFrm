@@ -25,7 +25,6 @@ beforeAll(async () => {
   document.body.innerHTML = `
     <div id="image-container"></div>
     <div id="progress-bar"></div>
-    <div id="photo-date"></div>
     <div id="current-date"></div>
     <div id="current-time"></div>
     <div id="weather-temp"></div>
@@ -33,7 +32,11 @@ beforeAll(async () => {
     <div id="spotify-now-playing"></div>
     <div id="spotify-bar"></div>
     <div id="bottom-bar">
-      <div class="info-group"></div>
+      <div class="info-group" id="photo-date-group">
+        <span id="photo-date"></span>
+      </div>
+      <div class="group-separator"></div>
+      <div class="info-group" id="current-date-group"></div>
     </div>
     <div id="settings-modal"></div>
     <div class="error-message" id="error-message"></div>
@@ -154,5 +157,77 @@ describe('refreshPhotoOverlay', () => {
     await mod.refreshPhotoOverlay('img-2');
 
     expect(document.body.classList.contains('photo-changed')).toBe(true);
+  });
+});
+
+describe('photo date group and alt text', () => {
+  let img;
+
+  beforeEach(() => {
+    const container = document.getElementById('image-container');
+    img = document.createElement('img');
+    img.setAttribute('image-id', 'img-3');
+    img.alt = '';
+    container.replaceChildren(img);
+    document.getElementById('photo-date-group').style.display = '';
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.getElementById('image-container').replaceChildren();
+  });
+
+  it('shows the date group and describes a dated photo by its date', async () => {
+    global.fetch = vi.fn(() =>
+      Promise.resolve(metadataResponse('2024-11-15T12:00:00Z')),
+    );
+
+    await mod.refreshPhotoOverlay('img-3');
+
+    const group = document.getElementById('photo-date-group');
+    expect(group.style.display).toBe('');
+    expect(img.alt).toBe('Photo taken November 2024');
+  });
+
+  it('hides the date group and leaves alt empty for an undated photo', async () => {
+    global.fetch = vi.fn(() => Promise.resolve(metadataResponse(null)));
+
+    await mod.refreshPhotoOverlay('img-3');
+
+    // Hiding the group, not only emptying it, keeps a theme's rule under
+    // the date from showing with no date above it.
+    const group = document.getElementById('photo-date-group');
+    expect(group.style.display).toBe('none');
+    expect(img.alt).toBe('');
+    // The separator after a hidden group is hidden too.
+    expect(group.nextElementSibling.style.display).toBe('none');
+  });
+
+  it('brings the date group back when the next photo has a date', async () => {
+    global.fetch = vi.fn(() => Promise.resolve(metadataResponse(null)));
+    await mod.refreshPhotoOverlay('img-3');
+
+    global.fetch = vi.fn(() =>
+      Promise.resolve(metadataResponse('2023-06-15T12:00:00Z')),
+    );
+    await mod.refreshPhotoOverlay('img-3');
+
+    expect(document.getElementById('photo-date-group').style.display).toBe('');
+    expect(img.alt).toBe('Photo taken June 2023');
+  });
+
+  it('hides the date group when the metadata request fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
+    global.fetch = vi.fn(() =>
+      Promise.reject(new TypeError('Failed to fetch')),
+    );
+
+    await mod.refreshPhotoOverlay('img-3');
+
+    expect(document.getElementById('photo-date-group').style.display).toBe(
+      'none',
+    );
+    expect(img.alt).toBe('');
   });
 });

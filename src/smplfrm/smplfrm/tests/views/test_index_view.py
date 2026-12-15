@@ -5,7 +5,6 @@ from django.test import TestCase, override_settings
 import smplfrm.themes as themes
 from smplfrm.models import Config
 from smplfrm.themes.base import Theme
-from smplfrm.themes.classic import ClassicTheme
 from smplfrm.themes.gallery import GalleryTheme
 
 
@@ -20,6 +19,16 @@ class _PreloadingTheme(Theme):
                 "fonts/geist/geist-latin-400-normal.woff2",
                 "fonts/geist/geist-latin-500-normal.woff2",
             ),
+        )
+
+
+class _NoPreloadTheme(Theme):
+    def __init__(self):
+        super().__init__(
+            id="no-preload",
+            label="No preload",
+            description="Declares no preload fonts",
+            stylesheet="css/base.css",
         )
 
 
@@ -213,10 +222,30 @@ class TestIndexViewThemeResolution(TestCase):
         Config.objects.create(
             name="smplFrm Default",
             is_active=True,
-            theme="classic",
+            theme="gallery",
         )
         response = self.client.get("/")
-        self.assertEqual(response.context["theme_stylesheet"], "css/theme-classic.css")
+        self.assertEqual(response.context["theme_stylesheet"], "css/theme-gallery.css")
+
+    def test_retired_classic_theme_renders_gallery_with_one_warning(self):
+        """A config still naming the retired Classic theme renders as Gallery.
+
+        resolve() logs one warning for the request, and the page links only
+        the Gallery stylesheet, so no leftover Classic file is requested.
+        """
+        Config.objects.create(
+            name="smplFrm Default",
+            is_active=True,
+            theme="classic",
+        )
+        with self.assertLogs("smplfrm.themes", level="WARNING") as logs:
+            response = self.client.get("/")
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("'classic'", logs.output[0])
+        self.assertEqual(response.context["theme_stylesheet"], "css/theme-gallery.css")
+        content = response.content.decode()
+        self.assertIn("css/theme-gallery.css", content)
+        self.assertNotIn("theme-classic", content)
 
     def test_invalid_theme_resolves_to_default_stylesheet(self):
         """A config with an unregistered theme id falls back to the default theme."""
@@ -251,13 +280,16 @@ class TestIndexViewThemePreloadFonts(TestCase):
             line.strip() for line in content.splitlines() if 'rel="preload"' in line
         ]
 
-    def test_classic_renders_no_preload_links(self):
-        Config.objects.create(name="smplFrm Default", is_active=True, theme="classic")
+    @patch.object(themes, "THEME_REGISTRY", [GalleryTheme, _NoPreloadTheme])
+    def test_theme_without_preload_fonts_renders_no_preload_links(self):
+        Config.objects.create(
+            name="smplFrm Default", is_active=True, theme="no-preload"
+        )
         response = self.client.get("/")
         self.assertEqual(response.context["theme_preload_fonts"], ())
         self.assertEqual(self._preload_links(response.content.decode()), [])
 
-    @patch.object(themes, "THEME_REGISTRY", [ClassicTheme, _PreloadingTheme])
+    @patch.object(themes, "THEME_REGISTRY", [GalleryTheme, _PreloadingTheme])
     def test_each_preload_font_renders_one_crossorigin_font_link(self):
         Config.objects.create(
             name="smplFrm Default", is_active=True, theme="preloading"
@@ -276,7 +308,7 @@ class TestIndexViewThemePreloadFonts(TestCase):
                 # crossorigin the browser discards the preload and fetches twice.
                 self.assertIn("crossorigin", link)
 
-    @patch.object(themes, "THEME_REGISTRY", [ClassicTheme, _PreloadingTheme])
+    @patch.object(themes, "THEME_REGISTRY", [GalleryTheme, _PreloadingTheme])
     def test_preloads_precede_the_stylesheets(self):
         Config.objects.create(
             name="smplFrm Default", is_active=True, theme="preloading"
@@ -286,9 +318,7 @@ class TestIndexViewThemePreloadFonts(TestCase):
             content.index('rel="preload"'), content.index('rel="stylesheet"')
         )
 
-    @patch.object(
-        themes, "THEME_REGISTRY", [ClassicTheme, GalleryTheme, _PreloadingTheme]
-    )
+    @patch.object(themes, "THEME_REGISTRY", [GalleryTheme, _PreloadingTheme])
     def test_unknown_theme_falls_back_to_default_preloads(self):
         Config.objects.create(name="smplFrm Default", is_active=True, theme="gone")
         response = self.client.get("/")

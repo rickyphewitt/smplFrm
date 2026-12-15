@@ -14,12 +14,15 @@ from smplfrm.themes import (
     resolve,
 )
 from smplfrm.themes.base import Theme
-from smplfrm.themes.classic import ClassicTheme
+from smplfrm.themes.gallery import GalleryTheme
 
 
 class TestThemeRegistry(TestCase):
-    def test_registry_contains_classic(self):
-        self.assertIn(ClassicTheme, THEME_REGISTRY)
+    def test_registry_contains_gallery(self):
+        self.assertIn(GalleryTheme, THEME_REGISTRY)
+
+    def test_registry_no_longer_lists_retired_classic(self):
+        self.assertNotIn("classic", [cls().id for cls in THEME_REGISTRY])
 
     def test_default_theme_id_is_gallery(self):
         self.assertEqual(DEFAULT_THEME_ID, "gallery")
@@ -57,24 +60,32 @@ class TestThemePreloadFontsAttribute(TestCase):
         )
         self.assertEqual(theme.preload_fonts, ("fonts/a/a.woff2",))
 
-    def test_classic_preloads_no_fonts(self):
-        self.assertEqual(ClassicTheme().preload_fonts, ())
+    def test_gallery_preloads_its_two_faces(self):
+        self.assertEqual(len(GalleryTheme().preload_fonts), 2)
 
 
 class TestGetThemeMap(TestCase):
     def test_returns_dict_keyed_by_id(self):
         theme_map = get_theme_map()
-        self.assertIn("classic", theme_map)
+        self.assertIn("gallery", theme_map)
 
     def test_values_are_theme_instances(self):
         theme_map = get_theme_map()
-        self.assertIsInstance(theme_map["classic"], ClassicTheme)
+        self.assertIsInstance(theme_map["gallery"], GalleryTheme)
 
 
 class TestResolve(TestCase):
     def test_resolve_known_id_returns_matching_theme(self):
-        theme = resolve("classic")
-        self.assertEqual(theme.id, "classic")
+        theme = resolve("gallery")
+        self.assertEqual(theme.id, "gallery")
+
+    def test_resolve_retired_classic_returns_gallery_and_logs_once(self):
+        """A config still pinned to the retired Classic theme gets Gallery."""
+        with self.assertLogs("smplfrm.themes", level="WARNING") as logs:
+            theme = resolve("classic")
+        self.assertEqual(theme.id, "gallery")
+        self.assertEqual(len(logs.records), 1)
+        self.assertIn("'classic'", logs.output[0])
 
     def test_resolve_unknown_id_returns_default_and_logs(self):
         with self.assertLogs("smplfrm.themes", level="WARNING"):
