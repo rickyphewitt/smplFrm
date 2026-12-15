@@ -52,3 +52,30 @@ def test_streams_are_split_separately():
     )
 
     assert counts["Traceback"] == 1
+
+
+def test_raw_traceback_after_an_allowed_record_is_counted():
+    # A crash with no timestamp of its own lands in the record above it.
+    raw = (
+        "Traceback (most recent call last):\n"
+        "django.db.utils.OperationalError: no such table: image_tag\n"
+    )
+    counts, allowed = count_bad_words([WEATHER_TIMEOUT + raw])
+
+    assert counts == {"OperationalError": 1, "Traceback": 1, "no such table": 1}
+    assert len(allowed) == 1
+
+
+def test_allow_list_matches_the_first_line_only():
+    # The weather text further down does not make a database error allowed.
+    record = (
+        "2026-12-15 03:15:54,247 [ERROR] smplfrm.tasks: scan failed\n"
+        "Traceback (most recent call last):\n"
+        "  Task refresh_weather[1] raised unexpected: OpenMeteoConnectionError('x')\n"
+        "open_meteo.exceptions.OpenMeteoConnectionError: x\n"
+        "django.db.utils.OperationalError: no such table: image_tag\n"
+    )
+    counts, allowed = count_bad_words([record])
+
+    assert allowed == []
+    assert counts["OperationalError"] == 1

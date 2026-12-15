@@ -284,9 +284,13 @@ jobs:
         from: [ v0.5.0, v0.6.0, v0.7.0 ]
         mode: [ all-in-one ]
         # The split web/worker/beat setup, once, from the newest release.
+        # And once with a built-in preset active (a user who never saved a
+        # config), from the last release whose presets used Classic.
         include:
           - from: v0.7.0
             mode: split
+          - from: v0.6.0
+            mode: preset
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -326,6 +330,7 @@ jobs:
           MODE: ${{ matrix.mode }}
           CANDIDATE: ${{ steps.candidate.outputs.image }}
         run: |
-          split=()
-          if [[ "$MODE" == split ]]; then split=(--split); fi
-          python3 scripts/upgrade_test.py --from "$FROM" --to "$CANDIDATE" "${split[@]}"
+          flags=()
+          if [[ "$MODE" == split ]]; then flags=(--split); fi
+          if [[ "$MODE" == preset ]]; then flags=(--active-preset); fi
+          python3 scripts/upgrade_test.py --from "$FROM" --to "$CANDIDATE" "${flags[@]}"

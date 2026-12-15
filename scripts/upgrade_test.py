@@ -12,15 +12,21 @@ Runs one upgrade on this machine with Docker, the same way CI does:
    values (and theme=classic when the release has themes), a weather plugin
    setting, and, when the release has library filters, an active filter
    with one tag rule and filtering turned on. Waits for a library scan.
+   With --active-preset the custom config is saved but the built-in
+   "smplFrm Default" preset is made active instead, like a user who never
+   saved a config.
 3. Stops the old release and starts the candidate image on the same volume
    and Redis, as one container or as web, worker and beat containers.
 4. Waits for GET /ready to answer 200, and for the startup scan to finish.
 5. Checks: no OperationalError, Traceback or "no such table" in the
-   candidate's logs; the same config is active with the same values; the
-   theme is kept while GET /api/v1/themes on the candidate still lists it,
-   and is gallery once it does not (a retired theme); the plugin setting and the active filter are kept; the same
-   photos are listed by GET /api/v1/images; the startup scan task is
-   completed; every candidate container is still running.
+   candidate's logs; the same config is active and keeps the seeded values;
+   the theme is kept while GET /api/v1/themes on the candidate still lists
+   it, and is gallery once it does not (a retired theme); an active
+   built-in preset ends on gallery; the seeded plugin settings and the
+   active filter are kept; GET /api/v1/images lists the same photos, with
+   the filter on and with it off; the startup scan task is completed;
+   GET /health and GET /ready answer 200, Docker reports the web container
+   healthy, and every candidate container is still running.
 
 On failure it prints the candidate's logs. It always removes what it
 created (containers, network and volume, by exact name) unless --keep is
@@ -29,6 +35,7 @@ given. It never removes images.
 Usage:
     python3 scripts/upgrade_test.py --from v0.6.0 --to smplfrm-local:latest
     python3 scripts/upgrade_test.py --from v0.7.0 --to smplfrm-local:latest --split
+    python3 scripts/upgrade_test.py --from v0.6.0 --to smplfrm-local:latest --active-preset
 
 Only the standard library is used, so it runs with any Python 3.10+.
 """
@@ -78,13 +85,21 @@ BAD_LOG_WORDS = ["OperationalError", "Traceback", "no such table"]
 RECORD_START = re.compile(r"^\[?\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}")
 
 # Records allowed to hold a traceback because the cause is outside smplFrm.
+# Each entry is (first line, last line of its own traceback). The first
+# pattern is matched against the record's first line only. Lines after the
+# last line that matches the second pattern are still checked, so a later
+# traceback with no timestamp of its own is not hidden.
 # The worker refreshes the weather from Open-Meteo on every start, and a
 # timeout there is logged with a traceback.
 # shortcut: matched on the log text; drop this once the weather task logs a
 # network failure without a traceback.
 ALLOWED_RECORDS = [
-    re.compile(
-        r"Task refresh_weather\[[^\]]*\] raised unexpected: OpenMeteoConnectionError\("
+    (
+        re.compile(
+            r"Task refresh_weather\[[^\]]*\] raised unexpected: "
+            r"OpenMeteoConnectionError\("
+        ),
+        re.compile(r"^open_meteo\.exceptions\.OpenMeteoConnectionError\b"),
     ),
 ]
 
@@ -107,6 +122,20 @@ WEATHER_SETTINGS = {
     "precip_unit": "mm",
     "windspeed_unit": "kmh",
 }
+
+# Seeded config values the candidate may change on purpose, as
+# (key, old value, new value). Add one when a migration retires a value,
+# with a comment saying why. The theme is not listed here: expected_theme
+# decides it from the themes the candidate lists.
+CONFIG_EXCEPTIONS: list[tuple] = []
+
+# The built-in preset made active by --active-preset.
+PRESET_NAME = "smplFrm Default"
+
+# Docker Hub pulls from shared CI runners fail now and then: try this many
+# times, waiting PULL_BACKOFF seconds times the try number in between.
+PULL_TRIES = 3
+PULL_BACKOFF = 5
 
 JSONAPI = "application/vnd.api+json"
 
@@ -146,11 +175,38 @@ def exists(kind, name):
     )
 
 
+def redact(args):
+    """The docker arguments as one string, with the Redis password hidden."""
+    out, hide_next = [], False
+    for arg in args:
+        if hide_next:
+            out.append("***")
+            hide_next = False
+        elif arg.startswith("REDIS_PASSWORD="):
+            out.append("REDIS_PASSWORD=***")
+        else:
+            out.append(arg)
+            hide_next = arg == "--requirepass"
+    return " ".join(out)
+
+
 def docker(*args, check=True):
     result = subprocess.run(["docker", *args], capture_output=True, text=True)
     if check and result.returncode != 0:
-        raise UpgradeFailed(f"docker {' '.join(args)} failed: {result.stderr.strip()}")
+        raise UpgradeFailed(f"docker {redact(args)} failed: {result.stderr.strip()}")
     return result.stdout.strip()
+
+
+def pull(image, tries=PULL_TRIES, backoff=PULL_BACKOFF, sleep=time.sleep):
+    """docker pull, tried again after a short wait when it fails."""
+    for attempt in range(1, tries + 1):
+        try:
+            return docker("pull", "-q", image)
+        except UpgradeFailed as e:
+            if attempt == tries:
+                raise
+            log(f"pull {image} failed (try {attempt} of {tries}): {e}")
+            sleep(backoff * attempt)
 
 
 class Api:
@@ -219,6 +275,56 @@ def expected_theme(seeded, listed):
     )
 
 
+def expected_preset_theme(listed):
+    """The theme an active built-in preset should have after the upgrade.
+
+    The candidate rewrites its built-in presets from its own preset files on
+    start, and those name gallery, so a preset ends on gallery whether or
+    not the old theme is still listed. Gallery must itself be listed.
+    """
+    if DEFAULT_THEME not in listed:
+        return None, f"{DEFAULT_THEME!r} is not listed by the new image"
+    return (
+        DEFAULT_THEME,
+        f"a built-in preset follows the new image's preset files, so it must be {DEFAULT_THEME!r}",
+    )
+
+
+def config_problems(seeded, got, listed_themes):
+    """Differences between the seeded config values and the upgraded ones.
+
+    Only the seeded keys are compared (CUSTOM_CONFIG, plus the theme when
+    one was seeded), so a field the candidate adds or fills in on its own
+    does not count. CONFIG_EXCEPTIONS lists values retired on purpose.
+    Returns (problems, notes) where notes say how the theme was judged.
+    """
+    problems, notes = [], []
+    for key, value in CUSTOM_CONFIG.items():
+        want = next(
+            (new for k, old, new in CONFIG_EXCEPTIONS if k == key and old == value),
+            value,
+        )
+        if got.get(key) != want:
+            problems.append(f"config {key} is {got.get(key)!r}, want {want!r}")
+    if "theme" in seeded:
+        want_theme, reason = expected_theme(seeded["theme"], listed_themes)
+        notes.append(f"theme check: {reason}")
+        if got.get("theme") != want_theme:
+            problems.append(
+                f"config theme is {got.get('theme')!r}, want {want_theme!r}"
+            )
+    return problems, notes
+
+
+def settings_problems(want, got):
+    """Seeded plugin settings that changed; keys the candidate adds are fine."""
+    return [
+        f"weather setting {key} is {got.get(key)!r}, want {value!r}"
+        for key, value in want.items()
+        if got.get(key) != value
+    ]
+
+
 def log_records(text):
     """Split log text into records, each with its traceback lines."""
     records, current = [], []
@@ -241,11 +347,17 @@ def count_bad_words(streams):
     allowed = []
     for stream in streams:
         for record in log_records(stream):
-            if any(p.search(record) for p in ALLOWED_RECORDS):
-                allowed.append(record.splitlines()[0])
-                continue
+            lines = record.splitlines()
+            checked = lines
+            for first, last in ALLOWED_RECORDS:
+                if first.search(lines[0]):
+                    ends = [i for i, line in enumerate(lines) if last.search(line)]
+                    if ends:
+                        allowed.append(lines[0])
+                        checked = lines[ends[-1] + 1 :]
+                    break
             for word in BAD_LOG_WORDS:
-                counts[word] += record.count(word)
+                counts[word] += sum(line.count(word) for line in checked)
     return counts, allowed
 
 
@@ -295,8 +407,9 @@ def wait_for(what, check, timeout, interval=2):
 
 
 class UpgradeTest:
-    def __init__(self, start, candidate, split, prefix, timeout):
+    def __init__(self, start, candidate, split, prefix, timeout, active_preset=False):
         self.start = start
+        self.active_preset = active_preset
         self.old_image = START_IMAGES[start]
         self.candidate = candidate
         self.split = split
@@ -388,8 +501,10 @@ class UpgradeTest:
     # -- phases ------------------------------------------------------------
 
     def pull_old(self):
-        # Pulled on its own so the time it takes is not counted as start-up.
-        docker("pull", "-q", self.old_image)
+        # Pulled here, with retries, so `docker run` never pulls and the
+        # pull time is not counted as start-up.
+        pull(self.old_image)
+        pull(REDIS_IMAGE)
 
     def start_old(self):
         docker("network", "create", self.net)
@@ -449,7 +564,7 @@ class UpgradeTest:
         )
 
     def seed(self, api):
-        attrs = dict(CUSTOM_CONFIG, is_active=True)
+        attrs = dict(CUSTOM_CONFIG, is_active=not self.active_preset)
         presets = api.all("/api/v1/configs")
         has_theme = "theme" in presets[0]["attributes"]
         if has_theme:
@@ -461,6 +576,8 @@ class UpgradeTest:
         )["data"]
         self.seeded["config"] = config
         log(f"seeded config {config['id']} {config['attributes']['name']}")
+        if self.active_preset:
+            self.activate_preset(api, presets)
 
         weather = next(
             p
@@ -480,15 +597,54 @@ class UpgradeTest:
         )
         self.seeded["weather_id"] = weather["id"]
 
+        self.seeded["all_images"] = self.image_names(api)
         if api.call("GET", "/api/v1/library_filters")[0] == 200:
             self.seed_filter(api)
 
-        self.seeded["images"] = sorted(
-            i["attributes"]["file_name"] for i in api.all("/api/v1/images")
-        )
+        self.seeded["images"] = self.image_names(api)
         self.seeded["task_ids"] = {t["id"] for t in api.all("/api/v1/tasks")}
         log(
             f"{self.start} lists {len(self.seeded['images'])} photos: {', '.join(self.seeded['images'])}"
+        )
+
+    def activate_preset(self, api, configs):
+        """Make the built-in Default preset the active config.
+
+        Old releases allow a PUT on a preset only when every value is the
+        same, so the preset's own values are sent back with is_active=true.
+        """
+        preset = next(c for c in configs if c["attributes"]["name"] == PRESET_NAME)
+        attrs = dict(preset["attributes"], is_active=True)
+        api.ok(
+            "PUT",
+            f"/api/v1/configs/{preset['id']}",
+            {"data": {"type": "configs", "id": preset["id"], "attributes": attrs}},
+        )
+        self.seeded["preset"] = preset["id"]
+        log(
+            f"made preset {PRESET_NAME} ({preset['id']}) active, "
+            f"theme {preset['attributes'].get('theme')!r}"
+        )
+
+    @staticmethod
+    def image_names(api):
+        return sorted(i["attributes"]["file_name"] for i in api.all("/api/v1/images"))
+
+    def filter_settings(self, api):
+        return api.all("/api/v1/library_filter_settings")[0]
+
+    def set_filtering(self, api, enabled):
+        settings = self.filter_settings(api)
+        api.ok(
+            "PUT",
+            f"/api/v1/library_filter_settings/{settings['id']}",
+            {
+                "data": {
+                    "type": "library_filter_settings",
+                    "id": settings["id"],
+                    "attributes": {"enabled": enabled},
+                }
+            },
         )
 
     def seed_filter(self, api):
@@ -542,18 +698,7 @@ class UpgradeTest:
                 }
             },
         )
-        settings = api.all("/api/v1/library_filter_settings")[0]
-        api.ok(
-            "PUT",
-            f"/api/v1/library_filter_settings/{settings['id']}",
-            {
-                "data": {
-                    "type": "library_filter_settings",
-                    "id": settings["id"],
-                    "attributes": {"enabled": True},
-                }
-            },
-        )
+        self.set_filtering(api, True)
         self.seeded["filter"] = {"id": flt["id"], "tag": tag["id"]}
         log(f"seeded active library filter {flt['id']} on tag {TAG}, filtering on")
 
@@ -573,9 +718,19 @@ class UpgradeTest:
         else:
             api = self.run_app(self.new[0], self.candidate)
 
+        last_failed = []
+
         def ready():
             status, doc = api.call("GET", "/ready", timeout=5)
-            return status == 200 and doc
+            if status == 200:
+                return doc
+            # Log each change in what /ready says is not ready yet, so a
+            # slow start shows which check held it up.
+            failed = doc.get("failed") if isinstance(doc, dict) else doc
+            if not last_failed or failed != last_failed[-1]:
+                last_failed.append(failed)
+                log(f"/ready answered {status}, not ready: {failed}")
+            return None
 
         doc = wait_for("GET /ready to answer 200", ready, self.timeout)
         log(f"/ready: {doc}")
@@ -601,36 +756,33 @@ class UpgradeTest:
     def check(self, api):
         problems = []
 
-        configs = api.all("/api/v1/configs")
-        active = [c for c in configs if c["attributes"]["is_active"]]
+        configs = {c["id"]: c for c in api.all("/api/v1/configs")}
+        active = [cid for cid, c in configs.items() if c["attributes"]["is_active"]]
         want = self.seeded["config"]
-        if [c["id"] for c in active] != [want["id"]]:
-            problems.append(
-                f"active config is {[c['id'] for c in active]}, want {want['id']}"
-            )
+        want_active = self.seeded.get("preset", want["id"])
+        listed = {t["id"] for t in api.all("/api/v1/themes")}
+        if active != [want_active]:
+            problems.append(f"active config is {active}, want {want_active}")
+        if want["id"] not in configs:
+            problems.append(f"seeded config {want['id']} is gone")
         else:
-            got = active[0]["attributes"]
-            for key, value in want["attributes"].items():
-                if key == "theme":
-                    continue
-                if got.get(key) != value:
-                    problems.append(f"config {key} is {got.get(key)!r}, want {value!r}")
-            if "theme" in want["attributes"]:
-                theme_ids = {t["id"] for t in api.all("/api/v1/themes")}
-                want_theme, reason = expected_theme(
-                    want["attributes"]["theme"], theme_ids
-                )
-                log(f"theme check: {reason}")
-                if got.get("theme") != want_theme:
-                    problems.append(
-                        f"config theme is {got.get('theme')!r}, want {want_theme!r}"
-                    )
+            found, notes = config_problems(
+                want["attributes"], configs[want["id"]]["attributes"], listed
+            )
+            problems += found
+            for note in notes:
+                log(note)
+        if "preset" in self.seeded and self.seeded["preset"] in configs:
+            want_theme, reason = expected_preset_theme(listed)
+            log(f"preset theme check: {reason}")
+            got_theme = configs[self.seeded["preset"]]["attributes"].get("theme")
+            if want_theme is None or got_theme != want_theme:
+                problems.append(f"active preset theme is {got_theme!r}: {reason}")
 
         weather = api.ok("GET", f"/api/v1/plugins/{self.seeded['weather_id']}")["data"]
-        if weather["attributes"]["settings"] != WEATHER_SETTINGS:
-            problems.append(
-                f"weather settings are {weather['attributes']['settings']}, want {WEATHER_SETTINGS}"
-            )
+        problems += settings_problems(
+            WEATHER_SETTINGS, weather["attributes"]["settings"]
+        )
 
         if "filter" in self.seeded:
             flt = self.seeded["filter"]
@@ -651,20 +803,44 @@ class UpgradeTest:
                 problems.append(
                     f"filter rules point at tags {rule_tags}, want {[flt['tag']]}"
                 )
-            if not api.all("/api/v1/library_filter_settings")[0]["attributes"][
-                "enabled"
-            ]:
+            if not self.filter_settings(api)["attributes"]["enabled"]:
                 problems.append("library filtering is off, want on")
 
-        images = sorted(i["attributes"]["file_name"] for i in api.all("/api/v1/images"))
+        images = self.image_names(api)
         if images != self.seeded["images"]:
             problems.append(
                 f"GET /api/v1/images lists {images}, want {self.seeded['images']}"
             )
+        if "filter" in self.seeded:
+            # The filtered list proves the filter still applies. With it off,
+            # every photo must still be there.
+            self.set_filtering(api, False)
+            all_images = self.image_names(api)
+            self.set_filtering(api, True)
+            if all_images != self.seeded["all_images"]:
+                problems.append(
+                    f"with filtering off GET /api/v1/images lists {all_images}, "
+                    f"want {self.seeded['all_images']}"
+                )
 
-        status, doc = api.call("GET", "/ready", timeout=5)
-        if status != 200:
-            problems.append(f"/ready answered {status}: {doc}")
+        for path in ("/health", "/ready"):
+            status, doc = api.call("GET", path, timeout=5)
+            if status != 200:
+                problems.append(f"{path} answered {status}: {doc}")
+
+        # The image HEALTHCHECK (on the web container only) calls /ready.
+        web = self.new[0]
+
+        def healthy():
+            status = docker("inspect", "--format", "{{.State.Health.Status}}", web)
+            return status if status in ("healthy", "unhealthy") else None
+
+        try:
+            health = wait_for(f"Docker health of {web}", healthy, self.timeout)
+        except UpgradeFailed as e:
+            health = str(e)
+        if health != "healthy":
+            problems.append(f"Docker health of {web} is {health}")
 
         for name in self.new:
             state = json.loads(docker("inspect", "--format", "{{json .State}}", name))
@@ -724,6 +900,8 @@ class UpgradeTest:
         if problems:
             return self.fail("; ".join(problems))
         mode = "split web/worker/beat" if self.split else "all-in-one"
+        if self.active_preset:
+            mode += ", preset active"
         log(f"PASS {self.start} -> candidate ({mode}) in {total}s ({timings})")
         return 0
 
@@ -749,6 +927,11 @@ def main():
         help="run the candidate as web, worker and beat containers",
     )
     parser.add_argument(
+        "--active-preset",
+        action="store_true",
+        help="save the custom config but make the built-in Default preset active",
+    )
+    parser.add_argument(
         "--name", help="prefix for the containers, network and volume this run creates"
     )
     parser.add_argument(
@@ -764,9 +947,18 @@ def main():
     )
     args = parser.parse_args()
 
-    mode = "split" if args.split else "aio"
+    mode = ("split" if args.split else "aio") + (
+        "-preset" if args.active_preset else ""
+    )
     prefix = args.name or f"smplfrm-upgrade-{args.start.replace('.', '-')}-{mode}"
-    test = UpgradeTest(args.start, args.candidate, args.split, prefix, args.timeout)
+    test = UpgradeTest(
+        args.start,
+        args.candidate,
+        args.split,
+        prefix,
+        args.timeout,
+        active_preset=args.active_preset,
+    )
     try:
         return test.run()
     except UpgradeFailed as e:
