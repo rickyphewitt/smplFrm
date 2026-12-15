@@ -195,7 +195,7 @@ If you mount a host folder, copy the file back into that folder instead, while s
 
 - New migrations `0014` to `0016` add photo tags and library filters. They run on first start.
 - **Gallery is now the default theme.** The built-in presets (`smplFrm Default`, Info, Media, Minimal) switch to Gallery on first start. If your active config is one of these presets, your frame changes. This is the case if you never saved your own config. A config you saved yourself keeps its theme. To go back, pick Classic under Settings → Display → Theme, save, then reload the page. Saving makes your own copy of the preset, so Classic stays. In Gallery the settings icon is bottom-right, faint until you hover over it.
-- Classic still works. It is deprecated, and its removal is planned for 1.0. Configs still set to Classic would then fall back to Gallery.
+- Classic still works. It is deprecated, and its removal is planned for 1.0. Configs still set to Classic would then fall back to Gallery. (Classic was removed in the next release instead; see [Next release](#next-release).)
 - New: library filters (Settings → Filters). They are off until you turn one on. Filter rules list only tags found by a library scan.
 - A library scan runs each time the container starts. After the update it adds photos that were skipped before, reads tags, and reads photo dates again. When it finishes, the tag list is filled. If the list is still empty, or you add photos or change **Date From File Path** later, run **Rescan Library** on the Library tab.
 - Photo file extensions now match in any case, so `.JPG` and `.jpeg` files are found. With your own `SMPL_FRM_IMAGE_FORMATS`, only the formats you listed are used.

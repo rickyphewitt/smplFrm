@@ -13,7 +13,7 @@ test_library = [
 @override_settings(SMPL_FRM_LIBRARY_DIRS=test_library)
 class TestCacheImagesTask(TestCase):
     def setUp(self):
-        super().setUpClass()
+        super().setUp()
         self.cache_service = CacheService()
         self.image_service = ImageService()
         self.library_service = LibraryService()

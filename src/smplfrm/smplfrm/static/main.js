@@ -511,6 +511,9 @@ async function requestPreload(imageIds, width, height) {
   }
 }
 
+/** External id of the photo the overlay was last refreshed for. */
+let _overlayImageId = null;
+
 /**
  * Shows a photo's date, or hides the date group when the photo has none.
  *
@@ -520,20 +523,26 @@ async function requestPreload(imageIds, width, height) {
  * <month year>" when there is one, otherwise it stays empty, which tells a
  * screen reader to skip a photo nothing is known about.
  *
- * @param {string} imageId - External id of the photo now on screen
+ * The date text and group are shared by every photo, so a late answer for
+ * a photo that is no longer on screen leaves them alone; only that photo's
+ * own alt text is updated.
+ *
+ * @param {string} imageId - External id of the photo the answer is for
  * @param {string} [prettyDate] - Formatted date, or nothing when unknown
  */
 function showPhotoDate(imageId, prettyDate) {
-  setIconText(
-    document.getElementById('photo-date'),
-    'iconoir-camera',
-    prettyDate,
-  );
+  if (imageId === _overlayImageId) {
+    setIconText(
+      document.getElementById('photo-date'),
+      'iconoir-camera',
+      prettyDate,
+    );
 
-  const group = document.getElementById('photo-date-group');
-  if (group) {
-    group.style.display = prettyDate ? '' : 'none';
-    updateSeparators();
+    const group = document.getElementById('photo-date-group');
+    if (group) {
+      group.style.display = prettyDate ? '' : 'none';
+      updateSeparators();
+    }
   }
 
   const img = Array.from(imageContainer.querySelectorAll('img')).find(
@@ -598,6 +607,7 @@ async function displayMetadata(imageId) {
  * @returns {Promise<void>}
  */
 export function refreshPhotoOverlay(imageId) {
+  _overlayImageId = imageId;
   return displayMetadata(imageId).finally(markPhotoChanged);
 }
 

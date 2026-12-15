@@ -230,4 +230,38 @@ describe('photo date group and alt text', () => {
     );
     expect(img.alt).toBe('');
   });
+
+  it('ignores a late answer for a photo that is no longer shown', async () => {
+    const older = document.createElement('img');
+    older.setAttribute('image-id', 'img-old');
+    document.getElementById('image-container').append(older);
+
+    let resolveOld;
+    global.fetch = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveOld = resolve;
+        }),
+    );
+    const oldPending = mod.refreshPhotoOverlay('img-old');
+    await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
+
+    // The next photo is shown and its dated answer arrives first.
+    global.fetch = vi.fn(() =>
+      Promise.resolve(metadataResponse('2022-03-15T12:00:00Z')),
+    );
+    await mod.refreshPhotoOverlay('img-3');
+
+    // Then the old photo's "no date" answer arrives late.
+    resolveOld(metadataResponse(null));
+    await oldPending;
+
+    const group = document.getElementById('photo-date-group');
+    expect(group.style.display).toBe('');
+    expect(document.getElementById('photo-date').textContent).toContain(
+      'March 2022',
+    );
+    expect(img.alt).toBe('Photo taken March 2022');
+    expect(older.alt).toBe('');
+  });
 });
