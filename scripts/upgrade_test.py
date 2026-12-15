@@ -35,6 +35,7 @@ Only the standard library is used, so it runs with any Python 3.10+.
 
 import argparse
 import json
+import re
 import secrets
 import shutil
 import struct
@@ -68,8 +69,24 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = REPO_ROOT / "src/smplfrm/smplfrm/tests/library"
 PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png"}
 
-# Lines that must not appear in the candidate's logs.
+# Words that must not appear in the candidate's logs.
 BAD_LOG_WORDS = ["OperationalError", "Traceback", "no such table"]
+
+# A log record starts with a timestamp: Celery "[2026-12-15 03:51:12,143: ...",
+# Django "2026-12-15 03:15:54,247 [INFO] ...", Gunicorn "[2026-12-15 ... +0000]".
+# Other lines (a traceback) belong to the record above them.
+RECORD_START = re.compile(r"^\[?\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}")
+
+# Records allowed to hold a traceback because the cause is outside smplFrm.
+# The worker refreshes the weather from Open-Meteo on every start, and a
+# timeout there is logged with a traceback.
+# shortcut: matched on the log text; drop this once the weather task logs a
+# network failure without a traceback.
+ALLOWED_RECORDS = [
+    re.compile(
+        r"Task refresh_weather\[[^\]]*\] raised unexpected: OpenMeteoConnectionError\("
+    ),
+]
 
 # Non-default values seeded into the custom config. Every release since
 # v0.5.0 has these fields.
@@ -177,6 +194,36 @@ class Api:
             if not (doc.get("links") or {}).get("next"):
                 return items
             page += 1
+
+
+def log_records(text):
+    """Split log text into records, each with its traceback lines."""
+    records, current = [], []
+    for line in text.splitlines():
+        if RECORD_START.match(line) and current:
+            records.append("\n".join(current))
+            current = []
+        current.append(line)
+    if current:
+        records.append("\n".join(current))
+    return records
+
+
+def count_bad_words(streams):
+    """Count BAD_LOG_WORDS in the log streams, skipping ALLOWED_RECORDS.
+
+    Returns the counts and the first line of each record that was skipped.
+    """
+    counts = dict.fromkeys(BAD_LOG_WORDS, 0)
+    allowed = []
+    for stream in streams:
+        for record in log_records(stream):
+            if any(p.search(record) for p in ALLOWED_RECORDS):
+                allowed.append(record.splitlines()[0])
+                continue
+            for word in BAD_LOG_WORDS:
+                counts[word] += record.count(word)
+    return counts, allowed
 
 
 def build_library():
@@ -595,9 +642,15 @@ class UpgradeTest:
                 problems.append(f"container {name} is not running: {state['Status']}")
 
         for name in self.new:
-            logs = self.logs(name)
-            for word in BAD_LOG_WORDS:
-                count = logs.count(word)
+            result = subprocess.run(
+                ["docker", "logs", name], capture_output=True, text=True
+            )
+            # Docker keeps stdout and stderr apart; joining them would break
+            # up records, so each is read on its own.
+            counts, allowed = count_bad_words([result.stdout, result.stderr])
+            for header in allowed:
+                log(f"allowed in {name} logs: {header}")
+            for word, count in counts.items():
                 if count:
                     problems.append(f"{count} x {word!r} in {name} logs")
 
