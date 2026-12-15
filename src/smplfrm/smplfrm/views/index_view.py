@@ -1,7 +1,13 @@
 from django.conf import settings
 from django.views.generic import TemplateView
 from smplfrm.services.config_service import ConfigService
+from smplfrm.services.frame_service import (
+    COOKIE_MAX_AGE_SECONDS,
+    COOKIE_NAME,
+    FrameService,
+)
 from smplfrm.services.version_service import VersionService
+from smplfrm.throttles import GlobalAnonThrottle
 from smplfrm.themes import resolve
 
 from smplfrm.settings import (
@@ -23,15 +29,49 @@ def format_image_formats(formats: list[str]) -> str:
 
 
 class IndexView(TemplateView):
+    """The frame page. A browser without a valid frame cookie is registered
+    here as a new pending frame and given its cookie.
+
+    Registering runs the same anonymous throttle as the API first: over the
+    rate, the page still renders, but no frame is created and no cookie is
+    set, so the browser tries again on its next load. A load with a valid
+    cookie is not counted.
+    """
+
     template_name = "index.html"
+
+    def get(self, request, *args, **kwargs):
+        credential = None
+        if request.frame is None and GlobalAnonThrottle().allow_request(request, self):
+            request.frame, credential = FrameService().register(
+                request.headers.get("User-Agent", ""),
+                request.META.get("REMOTE_ADDR", ""),
+            )
+        response = super().get(request, *args, **kwargs)
+        if credential is not None:
+            response.set_cookie(
+                COOKIE_NAME,
+                credential,
+                max_age=COOKIE_MAX_AGE_SECONDS,
+                path="/",
+                secure=request.is_secure(),
+                httponly=True,
+                samesite="Lax",
+            )
+        return response
 
     def get_context_data(self, **kwargs):
         from zoneinfo import available_timezones
 
         config = ConfigService().load_config()
         theme = resolve(config.theme)
+        frame = self.request.frame
 
         context = {
+            # The frame's id is not a secret; the credential stays in the
+            # HttpOnly cookie. Empty when registration was throttled.
+            "frame_id": frame.external_id if frame else "",
+            "keep_awake": str(frame.keep_awake if frame else True).lower(),
             "host": f"{SMPL_FRM_PROTOCOL}{SMPL_FRM_HOST}",
             "port": SMPL_FRM_EXTERNAL_PORT,
             "config_id": config.external_id,

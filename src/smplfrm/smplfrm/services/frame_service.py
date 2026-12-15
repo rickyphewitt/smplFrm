@@ -1,0 +1,286 @@
+"""Frames: register a display, find it again from its cookie, track its status.
+
+A frame proves who it is with a random credential in an HttpOnly cookie.
+The database keeps only the SHA-256 hash of that credential, so a copy of
+the database cannot be replayed as a frame. Nothing here logs the
+credential or its hash.
+
+Status from the ``X-Smplfrm-Display`` header is stored on the frame's own
+``FrameStatus`` row. Writes are kept rare: last-seen at most once a minute,
+and status fields only when one of them changed. The shared cache remembers
+what was last written so most requests write nothing.
+"""
+
+import hashlib
+import hmac
+import logging
+import secrets
+from datetime import timedelta
+from typing import Optional
+
+from django.core.cache import cache
+from django.db import IntegrityError, transaction
+from django.db.models import Case, IntegerField, QuerySet, Value, When
+from django.utils import timezone
+
+from smplfrm.middleware.display_status import parse_display_status
+from smplfrm.models import Frame, FrameStatus
+from smplfrm.services.frame_device_type import (
+    browser_name,
+    device_type_from_user_agent,
+)
+
+logger = logging.getLogger(__name__)
+
+COOKIE_NAME = "smplfrm_frame"
+# Ten years: a frame should stay registered until the owner removes it.
+COOKIE_MAX_AGE_SECONDS = 10 * 365 * 24 * 60 * 60
+
+# (keep_awake, touch_enabled) for a new frame of each device type. Desktops
+# are usually plugged in with a mouse; TVs have no touch screen.
+FLAG_DEFAULTS = {
+    Frame.DEVICE_PHONE: (True, True),
+    Frame.DEVICE_TABLET: (True, True),
+    Frame.DEVICE_DESKTOP: (False, False),
+    Frame.DEVICE_TV: (True, False),
+    Frame.DEVICE_UNKNOWN: (True, True),
+}
+
+# Header key -> FrameStatus column. Kept for every frame.
+GENERAL_FIELDS = {
+    "fullscreen": "fullscreen",
+    "standalone": "display_mode",
+    "visibility": "visibility",
+}
+# Kept only for frames with keep_awake on; dropped for the others.
+KEEP_AWAKE_FIELDS = {
+    key: key
+    for key in (
+        "wake_lock_api",
+        "lock",
+        "video",
+        "video_time",
+        "video_muted",
+        "video_loop",
+        "video_visible",
+        "video_pip",
+    )
+}
+STATUS_COLUMNS = (*GENERAL_FIELDS.values(), *KEEP_AWAKE_FIELDS.values())
+
+# Last-seen is written at most this often per frame, so a frame polling
+# every second costs one write a minute.
+LAST_SEEN_INTERVAL = timedelta(seconds=60)
+# A frame is stale once unseen for 3 photo refreshes, but never sooner than
+# this: last-seen itself can lag by up to a minute.
+STALE_FLOOR_SECONDS = 120
+STALE_REFRESHES = 3
+
+HEALTH_OK = "ok"
+HEALTH_STALE = "stale"
+HEALTH_ASLEEP = "asleep"
+
+MAX_USER_AGENT_LENGTH = 512
+
+_FRAME_CACHE_PREFIX = "frame:"
+# Short, so a frame changed by hand in the database is picked up soon.
+_FRAME_CACHE_SECONDS = 300
+_STATUS_CACHE_PREFIX = "frame_status:"
+_STATUS_CACHE_SECONDS = 24 * 60 * 60
+# Default names end in a short random suffix so two tablets differ.
+_NAME_SUFFIX_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_NAME_ATTEMPTS = 5
+
+
+def hash_credential(credential: str) -> str:
+    """Hex SHA-256 of a frame credential."""
+    return hashlib.sha256(credential.encode()).hexdigest()
+
+
+def _name_suffix() -> str:
+    return "".join(secrets.choice(_NAME_SUFFIX_ALPHABET) for _ in range(3))
+
+
+def _ordered(queryset: QuerySet, prefix: str = "") -> QuerySet:
+    """Pending frames first, then by name."""
+    return queryset.annotate(
+        _pending_last=Case(
+            When(**{f"{prefix}state": Frame.STATE_PENDING}, then=Value(0)),
+            default=Value(1),
+            output_field=IntegerField(),
+        )
+    ).order_by("_pending_last", f"{prefix}name", f"{prefix}external_id")
+
+
+class FrameService:
+    """Register frames, look them up by credential, and track their status."""
+
+    def register(self, user_agent: str, ip: str) -> tuple[Frame, str]:
+        """Creates a pending frame and its status row.
+
+        Returns the frame and the plain credential. The caller puts the
+        credential in the cookie; it is not stored anywhere else.
+        """
+        user_agent = (user_agent or "")[:MAX_USER_AGENT_LENGTH]
+        device_type = device_type_from_user_agent(user_agent)
+        keep_awake, touch_enabled = FLAG_DEFAULTS[device_type]
+        label = dict(Frame.DEVICE_TYPE_CHOICES)[device_type]
+        base_name = f"{label} ({browser_name(user_agent)})"
+        credential = secrets.token_urlsafe(32)
+        now = timezone.now()
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                with transaction.atomic():
+                    frame = Frame.objects.create(
+                        name=f"{base_name} {_name_suffix()}",
+                        device_type=device_type,
+                        keep_awake=keep_awake,
+                        touch_enabled=touch_enabled,
+                        credential_hash=hash_credential(credential),
+                    )
+                    FrameStatus.objects.create(
+                        frame=frame,
+                        last_seen=now,
+                        last_ip=ip or None,
+                        user_agent=user_agent or None,
+                    )
+                return frame, credential
+            except IntegrityError:
+                # The random name suffix was taken; try another one.
+                if attempt >= _NAME_ATTEMPTS:
+                    raise
+
+    def from_credential(self, credential: Optional[str]) -> Optional[Frame]:
+        """The live frame holding this credential, or None.
+
+        The frame is cached by credential hash, so a known frame costs no
+        database query on most requests.
+        """
+        if not credential or len(credential) > 128:
+            return None
+        digest = hash_credential(credential)
+        key = f"{_FRAME_CACHE_PREFIX}{digest}"
+        try:
+            frame = cache.get(key)
+        except Exception:
+            logger.debug("Frame cache unavailable", exc_info=True)
+            frame = None
+            key = None
+        if frame is None:
+            frame = Frame.objects.filter(credential_hash=digest, deleted=False).first()
+            if frame is None:
+                return None
+            if key:
+                try:
+                    cache.set(key, frame, timeout=_FRAME_CACHE_SECONDS)
+                except Exception:
+                    logger.debug("Frame cache unavailable", exc_info=True)
+        if not hmac.compare_digest(frame.credential_hash, digest):
+            return None
+        return frame
+
+    @staticmethod
+    def stored_status(frame: Frame, raw: Optional[str]) -> Optional[dict]:
+        """The status columns to store for this header, or None if none.
+
+        Every column is present: a field the header did not send is null,
+        so the row holds only the latest report. Keep-awake fields are
+        dropped for a frame with keep_awake off.
+        """
+        status = parse_display_status(raw)
+        if status is None:
+            return None
+        sent = dict(pair.split("=", 1) for pair in status.split(";"))
+        fields = {column: None for column in STATUS_COLUMNS}
+        kept = dict(GENERAL_FIELDS)
+        if frame.keep_awake:
+            kept.update(KEEP_AWAKE_FIELDS)
+        for key, column in kept.items():
+            if key in sent:
+                fields[column] = sent[key]
+        return fields
+
+    def record_request(
+        self, frame: Frame, ip: str, user_agent: str, raw_status: Optional[str]
+    ) -> None:
+        """Writes last-seen (at most once a minute) and any status change."""
+        now = timezone.now()
+        fields = self.stored_status(frame, raw_status)
+        key = f"{_STATUS_CACHE_PREFIX}{frame.pk}"
+        try:
+            snapshot = cache.get(key)
+        except Exception:
+            # Without the cache every request would write; skip this one.
+            logger.debug("Frame status cache unavailable", exc_info=True)
+            return
+        if snapshot is None:
+            snapshot = self._snapshot_from_db(frame)
+            if snapshot is None:
+                return
+
+        updates = {}
+        seen = snapshot["seen"]
+        if seen is None or now - seen >= LAST_SEEN_INTERVAL:
+            updates["last_seen"] = now
+            updates["last_ip"] = ip or None
+            updates["user_agent"] = (user_agent or "")[:MAX_USER_AGENT_LENGTH] or None
+            snapshot["seen"] = now
+        if fields is not None and fields != snapshot["fields"]:
+            updates.update(fields)
+            updates["reported_at"] = now
+            snapshot["fields"] = fields
+        if updates:
+            FrameStatus.objects.filter(frame_id=frame.pk).update(**updates)
+        try:
+            cache.set(key, snapshot, timeout=_STATUS_CACHE_SECONDS)
+        except Exception:
+            logger.debug("Frame status cache unavailable", exc_info=True)
+
+    @staticmethod
+    def _snapshot_from_db(frame: Frame) -> Optional[dict]:
+        row = (
+            FrameStatus.objects.filter(frame_id=frame.pk)
+            .values("last_seen", *STATUS_COLUMNS)
+            .first()
+        )
+        if row is None:
+            return None
+        fields = {column: row[column] for column in STATUS_COLUMNS}
+        if all(value is None for value in fields.values()):
+            fields = None
+        return {"seen": row["last_seen"], "fields": fields}
+
+    def list_for_api(self, state: Optional[str] = None) -> QuerySet[Frame]:
+        """Live frames, pending first, then by name."""
+        queryset = Frame.objects.filter(deleted=False).select_related("status")
+        if state is not None:
+            queryset = queryset.filter(state=state)
+        return _ordered(queryset)
+
+    def list_statuses_for_api(
+        self, frame_ext_id: Optional[str] = None
+    ) -> QuerySet[FrameStatus]:
+        """Statuses of live frames, in the same order as ``list_for_api``."""
+        queryset = FrameStatus.objects.filter(
+            frame__deleted=False, deleted=False
+        ).select_related("frame")
+        if frame_ext_id is not None:
+            queryset = queryset.filter(frame__external_id=frame_ext_id)
+        return _ordered(queryset, prefix="frame__")
+
+    @staticmethod
+    def health(status: FrameStatus, refresh_interval_ms: int, now=None) -> str:
+        """``stale``, ``asleep`` or ``ok``, worked out when read, never stored.
+
+        Stale: unseen for longer than 3 photo refreshes, with a 120 s floor.
+        Asleep: seen recently, but the page last said it was hidden.
+        """
+        now = now or timezone.now()
+        limit = max(STALE_REFRESHES * refresh_interval_ms / 1000, STALE_FLOOR_SECONDS)
+        if status.last_seen is None or (now - status.last_seen).total_seconds() > limit:
+            return HEALTH_STALE
+        if status.visibility == "hidden":
+            return HEALTH_ASLEEP
+        return HEALTH_OK

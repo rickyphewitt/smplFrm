@@ -1,0 +1,134 @@
+"""Frame API views: frames, their statuses, and a frame's own state.
+
+Frames are created only by the frame page, never through the API, so there
+is no POST. These routes are read-only for now; PATCH, PUT, POST and DELETE
+answer 405.
+"""
+
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
+from django.utils.cache import add_never_cache_headers
+from rest_framework import mixins, viewsets
+
+from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
+from smplfrm.jsonapi.exceptions import InvalidQueryParameterError
+from smplfrm.models import Frame
+from smplfrm.services.config_service import ConfigService
+from smplfrm.services.frame_service import FrameService
+from smplfrm.views.access import AdminAccess, FrameSelfAccess
+from smplfrm.views.serializers.v1.frame_serializer import (
+    FrameSerializer,
+    FrameStateSerializer,
+    FrameStatusSerializer,
+)
+
+_STATES = {choice for choice, _ in Frame.STATE_CHOICES}
+
+
+class _FrameViewSetBase(StrictQueryMixin, viewsets.GenericViewSet):
+    lookup_field = "external_id"
+    allowed_query_params = {"page[number]"}
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.service = FrameService()
+
+    def get_exception_handler(self):
+        return jsonapi_exception_handler
+
+    def get_object(self):
+        """Return 403 instead of 404 to prevent resource enumeration."""
+        try:
+            return super().get_object()
+        except Http404:
+            raise PermissionDenied("Access denied")
+
+
+class FrameViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewSetBase):
+    """JSON:API frames endpoint.
+
+    Supports:
+    - GET /frames - live frames, pending first, then by name (paginated)
+    - GET /frames?filter[state]=pending|active|blocked
+    - GET /frames/{external_id} - detail
+
+    Security:
+    - Returns 403 for unknown or removed ids to prevent enumeration
+    - The credential hash is never serialized
+    """
+
+    serializer_class = FrameSerializer
+    resource_name = "frames"
+    permission_classes = [AdminAccess]
+    allowed_filters = {"state"}
+
+    def get_queryset(self):
+        state = self.request.query_params.get("filter[state]")
+        if state is not None and state not in _STATES:
+            raise InvalidQueryParameterError("filter[state]")
+        return self.service.list_for_api(state=state)
+
+
+class FrameStatusViewSet(
+    mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewSetBase
+):
+    """JSON:API frame statuses endpoint.
+
+    Supports:
+    - GET /frame_statuses - one status per live frame, in the frames order
+    - GET /frame_statuses?filter[frame]={frame id}
+    - GET /frame_statuses/{external_id} - detail; the id is the status's
+      own id, not the frame's
+
+    ``health`` is worked out on read from last-seen, the photo refresh
+    interval and the page visibility.
+    """
+
+    serializer_class = FrameStatusSerializer
+    resource_name = "frame_statuses"
+    permission_classes = [AdminAccess]
+    allowed_filters = {"frame"}
+
+    def get_queryset(self):
+        return self.service.list_statuses_for_api(
+            frame_ext_id=self.request.query_params.get("filter[frame]")
+        )
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        # shortcut: every frame uses the active config until frame groups
+        # ship; then each frame's own config gives its refresh interval.
+        config = ConfigService().load_config()
+        context["refresh_interval_ms"] = config.image_refresh_interval
+        return context
+
+
+class FrameStateViewSet(mixins.RetrieveModelMixin, _FrameViewSetBase):
+    """JSON:API frame state endpoint: a frame reading its own state.
+
+    Supports:
+    - GET /frame_states/{frame id} - only for the frame named by the
+      cookie; another frame's id answers 403, no cookie answers 401
+      ``frame_not_registered``
+
+    The response is never cached: the frame polls it to see changes.
+    """
+
+    serializer_class = FrameStateSerializer
+    resource_name = "frame_states"
+    permission_classes = [FrameSelfAccess]
+    allowed_query_params = set()
+
+    def _validate_query_params(self, request):
+        """Reject every query parameter, filters included: there is one
+        record per frame and nothing to filter or page."""
+        for param in request.query_params:
+            raise InvalidQueryParameterError(param)
+
+    def get_queryset(self):
+        return self.service.list_for_api()
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        add_never_cache_headers(response)
+        return response

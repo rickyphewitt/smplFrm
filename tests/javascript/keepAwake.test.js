@@ -1186,6 +1186,36 @@ describe('keep-awake wiring in init()', () => {
     expect(initFullscreenButton).toHaveBeenCalledTimes(1);
   });
 
+  it('starts no wake lock or video when the frame has keep-awake off', async () => {
+    document.body.dataset.keepAwake = 'false';
+    const request = vi.fn(() => new Promise(() => {}));
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request },
+    });
+    const STATUS_PATH = '../../src/smplfrm/smplfrm/static/displayStatus.js';
+    const initDisplayStatus = vi.fn();
+    vi.doMock(STATUS_PATH, () => ({
+      initDisplayStatus,
+      displayStatusHeaders: vi.fn(() => ({})),
+    }));
+
+    try {
+      const main = await import(MAIN_PATH);
+      main.init();
+      await vi.advanceTimersByTimeAsync(5000);
+      document.dispatchEvent(new Event('pointerup'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(request).not.toHaveBeenCalled();
+      expect(document.querySelector('video')).toBeNull();
+      expect(initDisplayStatus).toHaveBeenCalledWith({ keepAwake: false });
+    } finally {
+      vi.doUnmock(STATUS_PATH);
+      delete navigator.wakeLock;
+    }
+  });
+
   it('sends the display status header on the images request', async () => {
     const STATUS_PATH = '../../src/smplfrm/smplfrm/static/displayStatus.js';
     const initDisplayStatus = vi.fn();

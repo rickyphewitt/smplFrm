@@ -208,6 +208,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "smplfrm.middleware.frame.FrameMiddleware",
     "smplfrm.middleware.display_status.DisplayStatusMiddleware",
 ]
 
@@ -329,6 +330,13 @@ REST_FRAMEWORK = {
     ],
     "DEFAULT_PAGINATION_CLASS": "smplfrm.jsonapi.pagination.JsonApiPagination",
     "DEFAULT_METADATA_CLASS": "rest_framework_json_api.metadata.JSONAPIMetadata",
+    # DRF's two defaults, then the frame found from its cookie. A frame stays
+    # an anonymous user, so the anonymous throttle still counts it.
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.SessionAuthentication",
+        "rest_framework.authentication.BasicAuthentication",
+        "smplfrm.views.frame_authentication.FrameAuthentication",
+    ],
     "DEFAULT_THROTTLE_CLASSES": [
         "smplfrm.throttles.GlobalAnonThrottle",
         "smplfrm.throttles.GlobalAuthenticatedThrottle",

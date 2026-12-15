@@ -7,6 +7,9 @@ kept, and a header longer than ``MAX_HEADER_LENGTH`` is ignored whole.
 
 One INFO line is logged per display (client IP plus User-Agent) when its
 status changes, so the last line before a screen went dark names its state.
+The latest status is also stored on the sending frame's own status row by
+``FrameMiddleware``; this log keeps its IP plus User-Agent key so it still
+works for a browser with no frame cookie.
 iPad Safari sends a Mac User-Agent, so the header is what tells an iPad apart.
 """
 

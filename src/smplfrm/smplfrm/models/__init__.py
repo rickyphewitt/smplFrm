@@ -8,6 +8,7 @@ from .image_tag import ImageTag
 from .library_filter import LibraryFilter
 from .library_filter_rule import LibraryFilterRule
 from .library_filter_settings import LibraryFilterSettings
+from .frame import Frame, FrameStatus
 
 __all__ = [
     "Image",
@@ -20,4 +21,6 @@ __all__ = [
     "LibraryFilter",
     "LibraryFilterRule",
     "LibraryFilterSettings",
+    "Frame",
+    "FrameStatus",
 ]

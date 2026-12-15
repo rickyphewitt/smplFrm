@@ -24,6 +24,7 @@ from smplfrm.services.library_filter.rule_handlers import (
 )
 from smplfrm.views.api.v1.library_filter_errors import to_api_error
 from smplfrm.views.serializers.v1.library_filter_rules import RULE_SERIALIZERS
+from smplfrm.views.access import AdminAccess
 
 
 class LibraryFilterRuleViewSet(
@@ -56,6 +57,7 @@ class LibraryFilterRuleViewSet(
 
     lookup_field = "external_id"
     resource_name = "library_filter_rules"
+    permission_classes = [AdminAccess]
     defer_type_validation = True
     allowed_query_params = {"page[number]"}
     allowed_filters = {"library_filter", "rule_type"}

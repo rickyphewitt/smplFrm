@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.renderers import JSONRenderer as BaseJSONRenderer
 
 from smplfrm.plugins import SpotifyPlugin
+from smplfrm.views.access import AdminAccess
 from smplfrm.views.api.plugins.v1.spotify.serializers import SpotifyStatusSerializer
 
 
@@ -28,6 +29,8 @@ SPOTIFY_OAUTH_STATE_SESSION_KEY = "spotify_oauth_state"
 
 
 class SpotifyView(viewsets.ViewSet):
+    permission_classes = [AdminAccess]
+
     def get_exception_handler(self):
         """Use consolidated JSON:API exception handler."""
         from smplfrm.jsonapi.exceptions import jsonapi_exception_handler
