@@ -18,6 +18,7 @@ Environment variables seed the initial configuration on first startup. After tha
 | `SMPL_FRM_DISPLAY_CLOCK` | `True` | Show current date and time. |
 | `SMPL_FRM_DISPLAY_WEATHER` | `True` | Display the weather. |
 | `SMPL_FRM_TIMEZONE` | `America/Los_Angeles` | IANA timezone identifier. |
+| `SMPL_FRM_LIBRARY_RESCAN_SCHEDULE` | `0 3 * * *` | When to rescan the library, so new photos show up with no restart. A five-field cron expression (minute, hour, day of month, month, day of week) read in `SMPL_FRM_TIMEZONE`; the default is 03:00 every night. The syntax is Celery's: day of week is `0`-`6`, Sunday is `0` (`7` is refused), names such as `mon` and steps such as `*/2` work, and shortcuts such as `@daily` are refused. Empty (`""`) turns the nightly rescan off. Read on every start and not stored in the settings, so a change takes effect when the services restart. The Timezone control in the Settings modal does not change it. An invalid expression, or an unknown `SMPL_FRM_TIMEZONE` while a schedule is set, stops startup with an error that names the variable. A run is skipped, and logged, while another scan is running. See [Tasks](Settings#tasks). |
 | `SMPL_FRM_IMAGE_CACHE_TIMEOUT` | `300` | Seconds until a cached image is evicted. |
 | `SMPL_FRM_IMAGE_FILL_MODE` | `blur` | Aspect ratio fill: `blur`, `border`, or `zoom_to_fill`. |
 | `SMPL_FRM_IMAGE_ZOOM_EFFECT` | `True` | Enable slow zoom animation on images. |

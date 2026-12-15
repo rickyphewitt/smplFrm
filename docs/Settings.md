@@ -29,7 +29,7 @@ The Display tab controls what information is shown on the photo frame overlay.
 | Show Photo Date | Display the date (Month, Year) of the photo. See [Photo dates](#photo-dates) for where it comes from. A photo with no date shows only the camera icon. |
 | Date From File Path | Use only the file path (YYYY/MM) for the photo date, and ignore EXIF data. See [Photo dates](#photo-dates). |
 | Show Date And Time | Display the current date and time. |
-| Timezone | Timezone for the clock display. Searchable input with all IANA timezones. |
+| Timezone | Timezone for the clock display. Searchable input with all IANA timezones. The [nightly rescan](#nightly-rescan) uses `SMPL_FRM_TIMEZONE` instead. |
 | Theme | Visual theme for the display and settings panel. Populated from the server's theme registry. Takes effect on reload after saving. |
 
 Available themes:
@@ -80,7 +80,7 @@ These actions run asynchronously in the background. A progress toast appears in 
 |--------|-------------|
 | Reset Image Count | Resets the view count for all images back to zero. This causes the display rotation to start fresh. |
 | Clear Cache | Clears all cached processed images. Images will be re-processed on next display. |
-| Rescan Library | Re-scans the configured library directories for new, removed, or restored images. |
+| Rescan Library | Re-scans the configured library directories for new, removed, or restored images. The library is also rescanned every night, at 03:00 by default; see [Tasks](#tasks). |
 
 When the scan finds no photos and filtering is off, the frame shows **No photos found** with each folder it looks in and the file types it reads (`SMPL_FRM_IMAGE_FORMATS`, any case). The message goes away by itself once a rescan finds a photo.
 
@@ -112,6 +112,12 @@ To see what was skipped, check the server log (in Docker: `docker compose logs s
 - `Library scan finished: N of M photo(s) skipped` at the end of each scan.
 
 The [Tasks](#tasks) tab shows the scan as **completed** when at least one photo was read. If every photo was skipped, it shows **failed** with the number skipped. A scan that can't run at all, such as when the database is unreachable, also shows **failed**.
+
+### When the scan finds no photos
+
+If a scan finds no photos at all while the frame already has photos, it hides nothing. The task shows **failed** with "No photos found; the library may not be mounted." and the server log has a WARNING with the number of library folders. This usually means a network share or disk was not mounted or not readable at that moment. Fix the mount, then run **Rescan Library**. This applies to every scan: at start, nightly and manual. A new, empty library still shows **completed**.
+
+The guard covers only a scan that finds nothing. If a folder is partly readable and some photos are found, photos that were not found are hidden as missing, as before. They come back on the next scan that finds them.
 
 ## Filters
 
@@ -246,6 +252,16 @@ Only one task of each type can be pending or running at a time. Attempting to st
 Image preload tasks are created automatically as photos are queued for display. Only the 10 most recent are kept, and older ones are removed automatically.
 
 Tasks that were created more than 7 days ago will be deleted.
+
+### Nightly rescan
+
+The library is rescanned on a schedule, so photos copied into the folder show up without a restart. The default is 03:00 every night in `SMPL_FRM_TIMEZONE`. Change it, or turn it off, with [`SMPL_FRM_LIBRARY_RESCAN_SCHEDULE`](Environment-Variables#application). Each run appears here as a **Rescan Library** task, like a manual rescan. The schedule follows the `SMPL_FRM_TIMEZONE` variable; the Timezone control on the Display tab does not change it. Celery beat starts the run, so beat must be running (the `beat` service, or one container with no role; see [Docker](Docker)). A changed schedule takes effect when beat restarts.
+
+A nightly run that finds no photos while the frame has some hides nothing and shows **failed**; see [When the scan finds no photos](#when-the-scan-finds-no-photos).
+
+Only one scan runs at a time. If a scan is already running, the nightly run is skipped and the server log says `Library scan skipped`. A **Rescan Library** clicked while a scan runs shows the duplicate error; if one still slips in, its task shows **failed** with "Skipped: another library scan was already running."
+
+A scan cut off by a crash or restart is marked **failed** when the next scan starts. The next scan can start once the old one's lock expires, at most 10 minutes after the crash. So after an unclean stop (a kill, an out-of-memory stop or a power cut during a scan), the scan at worker start can be skipped, and the old task can show **running** until the next scan. To scan sooner, delete the old task, wait 10 minutes, then click **Rescan Library**; or wait for the nightly run. A clean stop releases the lock, so the start scan runs as usual.
 
 ## About
 

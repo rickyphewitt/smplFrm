@@ -594,6 +594,28 @@ class TestLibraryScanSkipsBadPhotos(TestCase):
         task = Task.objects.filter(task_type=TaskType.RESCAN_LIBRARY).latest("created")
         self.assertEqual("completed", task.status)
 
+    def test_empty_folder_with_shown_photos_hides_nothing_and_fails(self):
+        # An unmounted or unreadable library looks like an empty folder.
+        self.scan(LibraryService())
+        shown = set(ImageService().list(deleted=False).values_list("id", flat=True))
+        self.assertTrue(shown)
+
+        empty = tempfile.TemporaryDirectory()
+        self.addCleanup(empty.cleanup)
+        with (
+            override_settings(SMPL_FRM_LIBRARY_DIRS=[empty.name]),
+            self.assertLogs("smplfrm.services.library_service", "WARNING") as logs,
+        ):
+            self.assertEqual(0, LibraryService().scan())
+
+        still_shown = ImageService().list(deleted=False).values_list("id", flat=True)
+        self.assertEqual(shown, set(still_shown))
+        task = Task.objects.filter(task_type=TaskType.RESCAN_LIBRARY).latest("created")
+        self.assertEqual("failed", task.status)
+        self.assertEqual("No photos found; the library may not be mounted.", task.error)
+        self.assertNotIn(empty.name, task.error)
+        self.assertIn("1 library folder(s)", "\n".join(logs.output))
+
     def test_scan_library_task_returns_skip_count(self):
         from smplfrm.tasks.tasks import scan_library
 
