@@ -2,6 +2,7 @@
 
 import importlib
 import os
+from datetime import datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
@@ -44,9 +45,14 @@ class TestParseCronSchedule:
         assert str(row.timezone) == "Europe/Berlin"
         assert (row.minute, row.hour) == ("0", "3")
 
-    @pytest.mark.parametrize("value", ["", "   "])
-    def test_empty_turns_it_off(self, value):
-        assert _parse_cron_schedule(VAR, value, "UTC") is None
+    @pytest.mark.parametrize(
+        "value,timezone",
+        [("", "UTC"), ("   ", "UTC"), ("", "Mars/Olympus_Mons")],
+    )
+    def test_empty_turns_it_off_whatever_the_timezone(self, value, timezone):
+        # A turned-off schedule does not read the timezone, so a bad
+        # SMPL_FRM_TIMEZONE cannot stop startup.
+        assert _parse_cron_schedule(VAR, value, timezone) is None
 
     @pytest.mark.parametrize(
         "value", ["0 3 * *", "0 3 * * * *", "nightly", "61 3 * * *", "0 25 * * *"]
@@ -54,6 +60,27 @@ class TestParseCronSchedule:
     def test_invalid_expression_names_the_variable(self, value):
         with pytest.raises(ImproperlyConfigured, match=VAR):
             _parse_cron_schedule(VAR, value, "UTC")
+
+    @pytest.mark.parametrize(
+        "now,due",
+        [
+            # Spring forward: clocks jump from 02:00 PST to 03:00 PDT.
+            ("2027-03-14T01:59:00-08:00", False),
+            ("2027-03-14T03:00:00-07:00", True),
+            # Fall back: 03:00 PST, after the repeated 01:00 hour.
+            ("2027-11-07T03:00:00-08:00", True),
+        ],
+    )
+    def test_default_runs_at_three_local_across_daylight_saving(self, now, due):
+        tz = ZoneInfo("America/Los_Angeles")
+        schedule = _parse_cron_schedule(VAR, "0 3 * * *", "America/Los_Angeles")
+        fixed_now = datetime.fromisoformat(now).astimezone(tz)
+        schedule.nowfun = lambda: fixed_now
+        last_run = (fixed_now - timedelta(days=1)).replace(hour=3, minute=0)
+        if not due:
+            assert not schedule.is_due(last_run).is_due
+        else:
+            assert schedule.is_due(last_run).is_due
 
     def test_unknown_timezone_names_both_variables(self):
         with pytest.raises(ImproperlyConfigured) as excinfo:

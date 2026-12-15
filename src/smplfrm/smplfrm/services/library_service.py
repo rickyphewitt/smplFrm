@@ -23,17 +23,30 @@ logger = logging.getLogger(__name__)
 # the Django cache database and would delete it mid-scan.
 SCAN_LOCK_KEY = "smplfrm:library-scan"
 # The lock expires 10 minutes after it was last renewed. A running scan
-# renews it for each folder and each photo, and one photo takes well under a
-# second, so a live scan never loses it. A worker that crashes mid-scan cannot
+# renews it for each folder, each photo, and every MISSING_RENEW_EVERY photos
+# it marks missing; each of those steps takes well under a second, so a live
+# scan never loses it. A worker that crashes mid-scan cannot
 # release it; the TTL frees it within 10 minutes, so a manual Rescan soon
 # after a restart, or the next nightly run, is not blocked by a dead scan.
 SCAN_LOCK_TIMEOUT = 600
+# Marking one photo missing is one small database write, so 100 of them take
+# well under a second; renewing the lock that often costs one Redis call per
+# 100 rows and keeps even a very large missing set inside the TTL.
+MISSING_RENEW_EVERY = 100
+
+_lock_client: Optional[redis.Redis] = None
 
 
 def scan_lock() -> Lock:
-    """The library scan lock (not yet acquired)."""
-    client = redis.Redis.from_url(settings.CELERY_BROKER_URL)
-    return client.lock(SCAN_LOCK_KEY, timeout=SCAN_LOCK_TIMEOUT)
+    """The library scan lock (not yet acquired).
+
+    The Redis client is built once per process and reused, so each scan does
+    not leave a connection pool behind.
+    """
+    global _lock_client
+    if _lock_client is None:
+        _lock_client = redis.Redis.from_url(settings.CELERY_BROKER_URL)
+    return _lock_client.lock(SCAN_LOCK_KEY, timeout=SCAN_LOCK_TIMEOUT)
 
 
 class LibraryService(TaskReportingService):
@@ -117,7 +130,7 @@ class LibraryService(TaskReportingService):
                 task, "The scan stopped before it finished, for example on a restart."
             )
 
-    def _scan(self, task_id, lock) -> int:
+    def _scan(self, task_id: Optional[str], lock: Lock) -> int:
         logger.info(f"BASE DIR: {BASE_DIR}")
         current_dir = os.path.abspath(os.path.join(os.path.dirname(__file__)))
         logger.info(f"{current_dir}")
@@ -196,7 +209,7 @@ class LibraryService(TaskReportingService):
                     f"found {image_count} image(s) and created {images_created} images(s)"
                 )
 
-            self._mark_missing_images_as_deleted(valid_image_ids)
+            self._mark_missing_images_as_deleted(valid_image_ids, lock)
 
             if skipped:
                 logger.warning(
@@ -273,14 +286,19 @@ class LibraryService(TaskReportingService):
             )
             return ""
 
-    def _mark_missing_images_as_deleted(self, valid_image_ids: List[str]) -> None:
+    def _mark_missing_images_as_deleted(
+        self, valid_image_ids: List[str], lock: Lock
+    ) -> None:
         """Mark images as deleted if they weren't found in the scan.
 
         Args:
             valid_image_ids: List of image IDs found during scan
+            lock: The held scan lock, renewed as rows are written
         """
         all_images = self.image_service.list().exclude(external_id__in=valid_image_ids)
-        for image in all_images.iterator():
+        for count, image in enumerate(all_images.iterator(), start=1):
+            if count % MISSING_RENEW_EVERY == 0:
+                lock.reacquire()
             image.deleted = True
             image.save()
 

@@ -5,6 +5,7 @@ from unittest import mock
 
 from django.test import TestCase
 from django.test.utils import override_settings
+from redis.exceptions import LockError
 
 from smplfrm.models.task import Status, Task, TaskType
 from smplfrm.services import CacheService, ImageService, LibraryService, TaskService
@@ -99,3 +100,54 @@ class TestLibraryScanLock(TestCase):
         self.assertEqual(abandoned.status, Status.FAILED)
         self.assertEqual(_rescan_tasks().filter(status=Status.COMPLETED).count(), 1)
         self.assertTrue(ImageService().list(deleted=False).exists())
+
+    def test_lost_lock_stops_the_scan_and_fails_its_task(self):
+        original = LibraryService._save_image
+
+        def expire_lock_then_save(service, *args):
+            # The key is gone, as if the TTL ran out mid-scan, so the next
+            # renewal finds the lock no longer owned.
+            self.other_scan.redis.delete(SCAN_LOCK_KEY)
+            return original(service, *args)
+
+        with mock.patch.object(LibraryService, "_save_image", expire_lock_then_save):
+            with self.assertLogs("smplfrm.services.library_service", "WARNING") as logs:
+                with self.assertRaises(LockError):
+                    LibraryService().scan()
+        self.assertEqual(_rescan_tasks().get().status, Status.FAILED)
+        self.assertIn("lock expired before the scan ended", "\n".join(logs.output))
+
+    def test_lock_expired_at_release_is_logged_not_raised(self):
+        lock = mock.Mock()
+        lock.acquire.return_value = True
+        lock.release.side_effect = LockError("not owned")
+        with (
+            mock.patch("smplfrm.services.library_service.scan_lock", return_value=lock),
+            mock.patch.object(LibraryService, "_scan", return_value=0),
+        ):
+            with self.assertLogs("smplfrm.services.library_service", "WARNING") as logs:
+                self.assertEqual(LibraryService().scan(), 0)
+        self.assertIn("lock expired before the scan ended", "\n".join(logs.output))
+
+    def test_skipped_scan_with_an_unknown_task_id_does_nothing(self):
+        self.assertTrue(self.other_scan.acquire(blocking=False))
+        self.assertEqual(LibraryService().scan(task_id="no-such-task"), 0)
+        self.assertFalse(_rescan_tasks().exists())
+
+    def test_marking_photos_missing_renews_the_lock(self):
+        for n in range(5):
+            ImageService().create(
+                {
+                    "name": f"gone{n}",
+                    "file_path": f"/gone/{n}.jpg",
+                    "file_name": f"{n}.jpg",
+                }
+            )
+        lock = mock.Mock()
+        with mock.patch("smplfrm.services.library_service.MISSING_RENEW_EVERY", 2):
+            LibraryService()._mark_missing_images_as_deleted([], lock)
+        self.assertEqual(lock.reacquire.call_count, 2)
+        self.assertFalse(ImageService().list(deleted=False).exists())
+
+    def test_scan_lock_reuses_one_redis_client(self):
+        self.assertIs(scan_lock().redis, scan_lock().redis)

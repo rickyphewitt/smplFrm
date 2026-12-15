@@ -29,7 +29,7 @@ The Display tab controls what information is shown on the photo frame overlay.
 | Show Photo Date | Display the date (Month, Year) of the photo. See [Photo dates](#photo-dates) for where it comes from. A photo with no date shows only the camera icon. |
 | Date From File Path | Use only the file path (YYYY/MM) for the photo date, and ignore EXIF data. See [Photo dates](#photo-dates). |
 | Show Date And Time | Display the current date and time. |
-| Timezone | Timezone for the clock display. Searchable input with all IANA timezones. |
+| Timezone | Timezone for the clock display. Searchable input with all IANA timezones. The [nightly rescan](#nightly-rescan) uses `SMPL_FRM_TIMEZONE` instead. |
 | Theme | Visual theme for the display and settings panel. Populated from the server's theme registry. Takes effect on reload after saving. |
 
 Available themes:
@@ -243,17 +243,17 @@ A Rescan Library task can be completed while some photos were skipped. See [Phot
 
 Only one task of each type can be pending or running at a time. Attempting to start a duplicate will show an error in the toast.
 
-### Nightly rescan
-
-The library is rescanned on a schedule, so photos copied into the folder show up without a restart. The default is 03:00 every night in `SMPL_FRM_TIMEZONE`. Change it, or turn it off, with [`SMPL_FRM_LIBRARY_RESCAN_SCHEDULE`](Environment-Variables#application). Each run appears here as a **Rescan Library** task, like a manual rescan. Celery beat starts the run, so beat must be running (the `beat` service, or one container with no role; see [Docker](Docker)). A changed schedule takes effect when beat restarts.
-
-Only one scan runs at a time. If a scan is already running, the nightly run is skipped and the server log says `Library scan skipped`. A **Rescan Library** clicked while a scan runs shows the duplicate error; if one still slips in, its task shows **failed** with "Skipped: another library scan was already running."
-
-A scan cut off by a crash or restart is marked **failed** when the next scan starts. The next scan can start once the old one's lock expires, at most 10 minutes after the crash.
-
 Image preload tasks are created automatically as photos are queued for display. Only the 10 most recent are kept, and older ones are removed automatically.
 
 Tasks that were created more than 7 days ago will be deleted.
+
+### Nightly rescan
+
+The library is rescanned on a schedule, so photos copied into the folder show up without a restart. The default is 03:00 every night in `SMPL_FRM_TIMEZONE`. Change it, or turn it off, with [`SMPL_FRM_LIBRARY_RESCAN_SCHEDULE`](Environment-Variables#application). Each run appears here as a **Rescan Library** task, like a manual rescan. The schedule follows the `SMPL_FRM_TIMEZONE` variable; the Timezone control on the Display tab does not change it. Celery beat starts the run, so beat must be running (the `beat` service, or one container with no role; see [Docker](Docker)). A changed schedule takes effect when beat restarts.
+
+Only one scan runs at a time. If a scan is already running, the nightly run is skipped and the server log says `Library scan skipped`. A **Rescan Library** clicked while a scan runs shows the duplicate error; if one still slips in, its task shows **failed** with "Skipped: another library scan was already running."
+
+A scan cut off by a crash or restart is marked **failed** when the next scan starts. The next scan can start once the old one's lock expires, at most 10 minutes after the crash. So after an unclean stop (a kill, an out-of-memory stop or a power cut during a scan), the scan at worker start can be skipped, and the old task can show **running** until the next scan. To scan sooner, delete the old task, wait 10 minutes, then click **Rescan Library**; or wait for the nightly run. A clean stop releases the lock, so the start scan runs as usual.
 
 ## About
 
