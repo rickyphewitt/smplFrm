@@ -73,7 +73,7 @@ services:
                 condition: service_started
 
     # Same as the quick start in the README: Redis holds only the image
-    # cache and queued tasks, so it gets no volume of its own.
+    # cache and queued tasks, so it gets no named volume.
     cache:
         image: redis:8.12.0-alpine
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"

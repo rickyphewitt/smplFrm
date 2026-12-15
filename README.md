@@ -32,7 +32,7 @@ ___
 The recommended way to run smplFrm is with Docker Compose. One image runs three services: the web server, the Celery worker and Celery beat. Redis is the fourth service.
 
 ### Docker Compose
-Create a `compose.yaml` with the following. Fill in the four values marked `Set me`: your photo folder, `SMPL_FRM_HOST` and the two secrets. Generate each secret with `openssl rand -hex 32` (or `python3 -c "import secrets; print(secrets.token_hex(32))"`).
+Create a `compose.yaml` with the following. Fill in the four values marked `Set me`: your photo folder, `SMPL_FRM_HOST` and the two secrets. Generate each secret with `openssl rand -hex 32` (or `python3 -c "import secrets; print(secrets.token_hex(32))"`). Docker Engine 25 or newer is needed for the image health check.
 ```yaml
 # Fill in the four values marked "Set me" below, then run: docker compose up -d
 #
@@ -97,7 +97,7 @@ services:
 volumes:
     smplfrm-db:
 ```
-Run `docker compose up -d` and browse to `http://<SMPL_FRM_HOST>:8321`. `docker compose ps` shows `smpl_frm` as `healthy` once the web server, worker and beat are all up, about a minute after the first start.
+Run `docker compose up -d` and browse to `http://<SMPL_FRM_HOST>:8321`. Check `docker compose ps` again after a few minutes: `smpl_frm` should be `healthy` and `smpl_frm`, `worker` and `beat` all `running`. The first `healthy` can come before the worker and beat are up.
 
 The `smplfrm-db` volume keeps your settings across upgrades. `docker compose down` keeps it; `docker compose down -v` deletes it. To upgrade, change the image tag and see [Upgrade](https://github.com/rickyphewitt/smplFrm/wiki/Docker#upgrade) and [Backup and restore](https://github.com/rickyphewitt/smplFrm/wiki/Docker#backup-and-restore). For detailed configuration see the [Docker wiki page](https://github.com/rickyphewitt/smplFrm/wiki/Docker).
 

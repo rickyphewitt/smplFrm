@@ -86,7 +86,7 @@ volumes:
 docker compose up -d
 ```
 
-Browse to `http://<SMPL_FRM_HOST>:8321`. The `smplfrm-db` volume keeps your settings when you update the image (see [Volume Mounts](#volume-mounts)). `docker compose ps` shows `smpl_frm` as `healthy` once it is ready.
+Browse to `http://<SMPL_FRM_HOST>:8321`. The `smplfrm-db` volume keeps your settings when you update the image (see [Volume Mounts](#volume-mounts)). Check `docker compose ps` again after a few minutes: `smpl_frm` should be `healthy` and `smpl_frm`, `worker` and `beat` all `running`. The first `healthy` can come before the worker and beat are up.
 
 ## Architecture
 
@@ -169,7 +169,7 @@ An upgrade runs database migrations. [Back up](#backup-and-restore) the database
    ```
 
    `docker compose down` keeps the `smplfrm-db` volume. Never add `-v`: that deletes the volume and your settings.
-4. Check the logs: `docker compose logs smpl_frm`. The web service migrates on start, before the web server starts. If a migration fails, it exits. `worker` and `beat` wait for the migrations, then start. `docker compose ps` shows `smpl_frm` as `healthy` when all three run.
+4. Check the logs: `docker compose logs smpl_frm`. The web service migrates on start, before the web server starts. If a migration fails, it exits. `worker` and `beat` wait for the migrations, then start. Check `docker compose ps` again after a few minutes: `smpl_frm` should be `healthy` and `smpl_frm`, `worker` and `beat` all `running`.
 
 Keep the backup until the new version works.
 
@@ -202,13 +202,16 @@ docker compose start
 To roll back to the old version, use the backup you took before the upgrade:
 
 1. In `compose.yaml`, set `image:` back to the old tag. For `v0.6.0` and older, also use the old name `dke39vsh3gghs/smplfrm`.
-2. Restore the backup and recreate the containers:
+2. For `v0.7.0` and older, also remove the `command:` lines and the `worker` and `beat` services. Those images ignore `command:`, so one container runs all three.
+3. Restore the backup and recreate the containers:
 
    ```bash
    docker compose stop
    docker compose cp ./db.sqlite3.bak smpl_frm:/app/src/smplfrm/db/db.sqlite3
-   docker compose up -d
+   docker compose up -d --remove-orphans
    ```
+
+   `--remove-orphans` removes the `worker` and `beat` containers once their services are gone from `compose.yaml`.
 
 Use `up -d` here, not `start`. `start` runs the new image again, which migrates the restored database before you can switch.
 
@@ -220,7 +223,9 @@ If you mount a host folder, copy the file back into that folder instead, while s
 
 - New routes `GET /health` and `GET /ready`, and an image `HEALTHCHECK` (see [Health checks](#health-checks)). `docker ps` now shows `healthy` or `unhealthy`.
 - The entrypoint takes a role: `web`, `worker` or `beat`. The [Quick Start](#quick-start) now runs them as three services. A setup with no `command:` keeps working as one container.
+- The library is rescanned every night at 03:00 in `SMPL_FRM_TIMEZONE`, so new photos show up without a restart. It is on by default and needs beat running (the `beat` service, or one container with no role). Change or turn it off with `SMPL_FRM_LIBRARY_RESCAN_SCHEDULE` (see [Environment Variables](Environment-Variables#application)).
 - The [Quick Start](#quick-start) now pins `smplfrm/smplfrm:v1.0.0` (was `latest`) and sets `SMPL_FRM_HOST`, `DJANGO_SECRET_KEY` and `REDIS_PASSWORD`. Set your own secrets.
+- To roll back to `v0.7.0` or older, also remove the `command:` lines and the `worker` and `beat` services: one container runs all three (see [Restore](#restore)).
 
 ### 0.7.0
 

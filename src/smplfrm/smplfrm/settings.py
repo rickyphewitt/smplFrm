@@ -13,8 +13,11 @@ https://docs.djangoproject.com/en/4.2/ref/settings/
 import logging
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from celery.schedules import crontab
+from django.core.exceptions import ImproperlyConfigured
+from django_celery_beat.tzcrontab import TzAwareCrontab
 
 from smplfrm.throttle_utils import parse_throttle_rate
 
@@ -71,6 +74,54 @@ def _parse_library_dirs(value: str, default: str) -> list[str]:
     return [default]
 
 
+def _parse_cron_schedule(
+    var_name: str, value: str, timezone_name: str
+) -> TzAwareCrontab | None:
+    """Parse a five-field cron expression into a beat schedule.
+
+    The fields are minute, hour, day of month, month and day of week, read in
+    *timezone_name*. An empty value returns None, which turns the job off.
+    An expression Celery cannot read, or an unknown timezone, raises
+    ImproperlyConfigured naming the variable, so the app fails at start
+    instead of never running the job.
+
+    TzAwareCrontab is django-celery-beat's crontab that keeps its timezone
+    when beat stores it in the database; a plain crontab would run in UTC
+    because CELERY_TIMEZONE is not set.
+    """
+    value = value.strip()
+    if not value:
+        return None
+    fields = value.split()
+    if len(fields) != 5:
+        raise ImproperlyConfigured(
+            f"{var_name}={value!r} must have 5 fields "
+            "(minute hour day-of-month month day-of-week), "
+            "for example '0 3 * * *', or be empty to turn it off."
+        )
+    try:
+        timezone = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, ValueError) as e:
+        raise ImproperlyConfigured(
+            f"SMPL_FRM_TIMEZONE={timezone_name!r} is not a known timezone, "
+            f"so {var_name} cannot be scheduled."
+        ) from e
+    minute, hour, day_of_month, month_of_year, day_of_week = fields
+    try:
+        return TzAwareCrontab(
+            minute=minute,
+            hour=hour,
+            day_of_month=day_of_month,
+            month_of_year=month_of_year,
+            day_of_week=day_of_week,
+            tz=timezone,
+        )
+    except ValueError as e:
+        raise ImproperlyConfigured(
+            f"{var_name}={value!r} is not a valid cron expression: {e}"
+        ) from e
+
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -106,6 +157,14 @@ SMPL_FRM_IMAGE_FILL_MODE = os.getenv("SMPL_FRM_IMAGE_FILL_MODE", "blur")
 SMPL_FRM_IMAGE_ZOOM_EFFECT = _parse_bool_env("SMPL_FRM_IMAGE_ZOOM_EFFECT", True)
 SMPL_FRM_IMAGE_TRANSITION_TYPE = os.getenv("SMPL_FRM_IMAGE_TRANSITION_TYPE", "random")
 SMPL_FRM_THEME = os.getenv("SMPL_FRM_THEME")
+# When to rescan the library, as cron in SMPL_FRM_TIMEZONE. The default is
+# 03:00 every night: a home frame is rarely watched then, and photos copied
+# in during the day show up by morning. Empty turns the nightly rescan off.
+SMPL_FRM_LIBRARY_RESCAN_SCHEDULE = _parse_cron_schedule(
+    "SMPL_FRM_LIBRARY_RESCAN_SCHEDULE",
+    os.getenv("SMPL_FRM_LIBRARY_RESCAN_SCHEDULE", "0 3 * * *"),
+    SMPL_FRM_TIMEZONE,
+)
 
 SMPL_FRM_DB_FOLDER = "db"
 
@@ -303,6 +362,13 @@ CELERY_BEAT_SCHEDULE = {
     },
     **get_beat_schedules(),
 }
+# Beat stores entries in its database and keeps them after they leave this
+# dict, so HeartbeatScheduler deletes this one when the schedule is empty.
+if SMPL_FRM_LIBRARY_RESCAN_SCHEDULE is not None:
+    CELERY_BEAT_SCHEDULE["rescan-library"] = {
+        "task": "scan_library",
+        "schedule": SMPL_FRM_LIBRARY_RESCAN_SCHEDULE,
+    }
 
 
 # Logging configuration
