@@ -153,6 +153,21 @@ class LibraryService(TaskReportingService):
             logger.info("Library scan skipped: a rescan task is already pending.")
             return 0
 
+        if total_files == 0 and self.image_service.list(deleted=False).exists():
+            # Finding nothing where photos were shown before usually means the
+            # folder is not mounted or not readable right now. Marking every
+            # photo missing would empty the frame until the next good scan, so
+            # nothing is hidden and the task fails instead. A new, empty
+            # library has no shown photos and still completes.
+            logger.warning(
+                "Library scan found no photos in %d library folder(s) while "
+                "photos are shown; no photo was hidden. Check that the "
+                "library is mounted.",
+                len(settings.SMPL_FRM_LIBRARY_DIRS),
+            )
+            self.fail_task("No photos found; the library may not be mounted.")
+            return 0
+
         try:
             processed = 0
             skipped = 0

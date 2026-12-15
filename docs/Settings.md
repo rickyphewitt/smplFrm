@@ -113,6 +113,12 @@ To see what was skipped, check the server log (in Docker: `docker compose logs s
 
 The [Tasks](#tasks) tab shows the scan as **completed** when at least one photo was read. If every photo was skipped, it shows **failed** with the number skipped. A scan that can't run at all, such as when the database is unreachable, also shows **failed**.
 
+### When the scan finds no photos
+
+If a scan finds no photos at all while the frame already has photos, it hides nothing. The task shows **failed** with "No photos found; the library may not be mounted." and the server log has a WARNING with the number of library folders. This usually means a network share or disk was not mounted or not readable at that moment. Fix the mount, then run **Rescan Library**. This applies to every scan: at start, nightly and manual. A new, empty library still shows **completed**.
+
+The guard covers only a scan that finds nothing. If a folder is partly readable and some photos are found, photos that were not found are hidden as missing, as before. They come back on the next scan that finds them.
+
 ## Filters
 
 The Filters tab chooses which photos the frame shows, using the keyword tags embedded in your photos. Tags are read from each photo's EXIF, IPTC, and XMP metadata (for example, keywords set in Lightroom, Apple Photos, digiKam, or Windows Explorer) every time the library is scanned.
@@ -250,6 +256,8 @@ Tasks that were created more than 7 days ago will be deleted.
 ### Nightly rescan
 
 The library is rescanned on a schedule, so photos copied into the folder show up without a restart. The default is 03:00 every night in `SMPL_FRM_TIMEZONE`. Change it, or turn it off, with [`SMPL_FRM_LIBRARY_RESCAN_SCHEDULE`](Environment-Variables#application). Each run appears here as a **Rescan Library** task, like a manual rescan. The schedule follows the `SMPL_FRM_TIMEZONE` variable; the Timezone control on the Display tab does not change it. Celery beat starts the run, so beat must be running (the `beat` service, or one container with no role; see [Docker](Docker)). A changed schedule takes effect when beat restarts.
+
+A nightly run that finds no photos while the frame has some hides nothing and shows **failed**; see [When the scan finds no photos](#when-the-scan-finds-no-photos).
 
 Only one scan runs at a time. If a scan is already running, the nightly run is skipped and the server log says `Library scan skipped`. A **Rescan Library** clicked while a scan runs shows the duplicate error; if one still slips in, its task shows **failed** with "Skipped: another library scan was already running."
 
