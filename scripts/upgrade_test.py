@@ -364,6 +364,10 @@ class UpgradeTest:
 
     # -- phases ------------------------------------------------------------
 
+    def pull_old(self):
+        # Pulled on its own so the time it takes is not counted as start-up.
+        docker("pull", "-q", self.old_image)
+
     def start_old(self):
         docker("network", "create", self.net)
         docker("volume", "create", self.volume)
@@ -681,6 +685,7 @@ class UpgradeTest:
     def run(self):
         began = time.monotonic()
         self.check_names_free()
+        self.timed("pull old", self.pull_old)
         old_api = self.timed("start old", self.start_old)
         self.timed("old scan", self.scan_old, old_api)
         self.timed("seed", self.seed, old_api)
@@ -723,8 +728,8 @@ def main():
     parser.add_argument(
         "--timeout",
         type=int,
-        default=240,
-        help="seconds to wait for each step (default 240)",
+        default=300,
+        help="seconds to wait for each step (default 300)",
     )
     parser.add_argument(
         "--keep",
