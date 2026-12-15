@@ -17,8 +17,8 @@ Runs one upgrade on this machine with Docker, the same way CI does:
 4. Waits for GET /ready to answer 200, and for the startup scan to finish.
 5. Checks: no OperationalError, Traceback or "no such table" in the
    candidate's logs; the same config is active with the same values; the
-   theme is kept (or moved to gallery when the candidate has no classic
-   theme); the plugin setting and the active filter are kept; the same
+   theme is kept while GET /api/v1/themes on the candidate still lists it,
+   and is gallery once it does not (a retired theme); the plugin setting and the active filter are kept; the same
    photos are listed by GET /api/v1/images; the startup scan task is
    completed; every candidate container is still running.
 
@@ -110,6 +110,11 @@ WEATHER_SETTINGS = {
 
 JSONAPI = "application/vnd.api+json"
 
+# Seeded on releases that have themes. A retired theme's configs move to
+# DEFAULT_THEME.
+SEEDED_THEME = "classic"
+DEFAULT_THEME = "gallery"
+
 # The keyword written into the tagged copy (XMP dc:subject), and that copy's
 # file name.
 TAG = "upgrade-test"
@@ -194,6 +199,24 @@ class Api:
             if not (doc.get("links") or {}).get("next"):
                 return items
             page += 1
+
+
+def expected_theme(seeded, listed):
+    """The theme the upgraded config should have, and why.
+
+    A theme the new image still lists must be kept. A theme it no longer
+    lists has been retired, and its migration moves configs to the default
+    theme, gallery.
+    """
+    if seeded in listed:
+        return (
+            seeded,
+            f"{seeded!r} is still listed by the new image, so it must be kept",
+        )
+    return (
+        DEFAULT_THEME,
+        f"{seeded!r} is not listed by the new image, so it must become {DEFAULT_THEME!r}",
+    )
 
 
 def log_records(text):
@@ -430,7 +453,7 @@ class UpgradeTest:
         presets = api.all("/api/v1/configs")
         has_theme = "theme" in presets[0]["attributes"]
         if has_theme:
-            attrs["theme"] = "classic"
+            attrs["theme"] = SEEDED_THEME
         config = api.ok(
             "POST",
             "/api/v1/configs",
@@ -594,7 +617,10 @@ class UpgradeTest:
                     problems.append(f"config {key} is {got.get(key)!r}, want {value!r}")
             if "theme" in want["attributes"]:
                 theme_ids = {t["id"] for t in api.all("/api/v1/themes")}
-                want_theme = "classic" if "classic" in theme_ids else "gallery"
+                want_theme, reason = expected_theme(
+                    want["attributes"]["theme"], theme_ids
+                )
+                log(f"theme check: {reason}")
                 if got.get("theme") != want_theme:
                     problems.append(
                         f"config theme is {got.get('theme')!r}, want {want_theme!r}"
