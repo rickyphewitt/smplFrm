@@ -7,6 +7,7 @@ the credential or the hash.
 """
 
 import logging
+from unittest import mock
 
 from django.conf import settings
 from django.test import Client, TestCase, override_settings
@@ -111,6 +112,58 @@ class TestRegistration(FramePageTestBase):
         status = FrameStatus.objects.get()
         self.assertEqual(status.fullscreen, "1")
         self.assertEqual(status.visibility, "visible")
+
+
+class TestCookieSecureFlag(FramePageTestBase):
+    @override_settings(SMPL_FRM_PROTOCOL="http://")
+    def test_plain_http_install_sets_no_secure_flag(self):
+        cookie = self.load().cookies[COOKIE_NAME]
+        self.assertFalse(cookie["secure"])
+
+    @override_settings(SMPL_FRM_PROTOCOL="https://")
+    def test_https_install_sets_secure_even_when_the_proxy_speaks_http(self):
+        # The test client talks plain http, as the app does behind a TLS proxy.
+        cookie = self.load().cookies[COOKIE_NAME]
+        self.assertTrue(cookie["secure"])
+
+
+class TestRegistrationFailure(FramePageTestBase):
+    def test_failed_registration_still_renders_the_page_with_no_frame(self):
+        with (
+            mock.patch(
+                "smplfrm.views.index_view.FrameService.register",
+                side_effect=RuntimeError("database is locked"),
+            ),
+            self.assertLogs("smplfrm.views.index_view", level="ERROR") as logs,
+        ):
+            response = self.load()
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(COOKIE_NAME, response.cookies)
+        self.assertIn('data-frame-id=""', response.content.decode())
+        self.assertEqual(Frame.objects.count(), 0)
+        self.assertEqual(len(logs.records), 1)
+        self.assertIsNotNone(logs.records[0].exc_info)
+
+    def test_failed_throttle_check_still_renders_the_page_with_no_frame(self):
+        with (
+            mock.patch(
+                "smplfrm.views.index_view.GlobalAnonThrottle.allow_request",
+                side_effect=RuntimeError("cache down"),
+            ),
+            self.assertLogs("smplfrm.views.index_view", level="ERROR"),
+        ):
+            response = self.load()
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(COOKIE_NAME, response.cookies)
+        self.assertEqual(Frame.objects.count(), 0)
+
+
+class TestHeadRegistersNothing(FramePageTestBase):
+    def test_head_request_creates_no_frame_and_sets_no_cookie(self):
+        response = Client().head("/", headers={"User-Agent": IPAD_UA})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(COOKIE_NAME, response.cookies)
+        self.assertEqual(Frame.objects.count(), 0)
 
 
 class TestRegistrationThrottle(FramePageTestBase):

@@ -12,7 +12,6 @@ what was last written so most requests write nothing.
 """
 
 import hashlib
-import hmac
 import logging
 import secrets
 from datetime import timedelta
@@ -23,8 +22,8 @@ from django.db import IntegrityError, transaction
 from django.db.models import Case, IntegerField, QuerySet, Value, When
 from django.utils import timezone
 
-from smplfrm.middleware.display_status import parse_display_status
 from smplfrm.models import Frame, FrameStatus
+from smplfrm.services.display_status_header import parse_display_status
 from smplfrm.services.frame_device_type import (
     browser_name,
     device_type_from_user_agent,
@@ -177,8 +176,6 @@ class FrameService:
                     cache.set(key, frame, timeout=_FRAME_CACHE_SECONDS)
                 except Exception:
                     logger.debug("Frame cache unavailable", exc_info=True)
-        if not hmac.compare_digest(frame.credential_hash, digest):
-            return None
         return frame
 
     @staticmethod
@@ -215,7 +212,8 @@ class FrameService:
             # Without the cache every request would write; skip this one.
             logger.debug("Frame status cache unavailable", exc_info=True)
             return
-        if snapshot is None:
+        from_db = snapshot is None
+        if from_db:
             snapshot = self._snapshot_from_db(frame)
             if snapshot is None:
                 return
@@ -233,6 +231,11 @@ class FrameService:
             snapshot["fields"] = fields
         if updates:
             FrameStatus.objects.filter(frame_id=frame.pk).update(**updates)
+        # Nothing changed and the cached copy is still right: skip the write.
+        # Last-seen changes at least once a minute while the frame polls, so
+        # the key's expiry is still pushed back.
+        if not updates and not from_db:
+            return
         try:
             cache.set(key, snapshot, timeout=_STATUS_CACHE_SECONDS)
         except Exception:

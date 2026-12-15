@@ -113,6 +113,18 @@ class TestRecordRequest(TestCase):
                 self.service.record_request(frame, "10.0.0.5", IPAD_UA, PLAYING)
         self.assertEqual(len(status_writes(queries.captured_queries, "lock")), 1)
 
+    def test_snapshot_is_cached_only_when_something_changed(self):
+        frame = self.register()
+        self.service.record_request(frame, "10.0.0.5", IPAD_UA, PLAYING)
+        with mock.patch("smplfrm.services.frame_service.cache.set") as cache_set:
+            for _ in range(5):
+                self.service.record_request(frame, "10.0.0.5", IPAD_UA, PLAYING)
+            cache_set.assert_not_called()
+            self.service.record_request(
+                frame, "10.0.0.5", IPAD_UA, "fullscreen=0;visibility=hidden"
+            )
+            cache_set.assert_called_once()
+
     def test_two_frames_behind_one_ip_and_user_agent_keep_their_own_status(self):
         kitchen = self.register()
         hall = self.register()

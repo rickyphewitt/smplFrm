@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from django.views.generic import TemplateView
 from smplfrm.services.config_service import ConfigService
@@ -28,6 +30,9 @@ def format_image_formats(formats: list[str]) -> str:
     return f"{', '.join(dotted[:-1])} or {dotted[-1]}"
 
 
+logger = logging.getLogger(__name__)
+
+
 class IndexView(TemplateView):
     """The frame page. A browser without a valid frame cookie is registered
     here as a new pending frame and given its cookie.
@@ -35,18 +40,17 @@ class IndexView(TemplateView):
     Registering runs the same anonymous throttle as the API first: over the
     rate, the page still renders, but no frame is created and no cookie is
     set, so the browser tries again on its next load. A load with a valid
-    cookie is not counted.
+    cookie is not counted. A failed registration renders the page the same
+    way. Only GET registers: HEAD requests come from monitors and link
+    previews, which throw the cookie away.
     """
 
     template_name = "index.html"
 
     def get(self, request, *args, **kwargs):
         credential = None
-        if request.frame is None and GlobalAnonThrottle().allow_request(request, self):
-            request.frame, credential = FrameService().register(
-                request.headers.get("User-Agent", ""),
-                request.META.get("REMOTE_ADDR", ""),
-            )
+        if request.frame is None and request.method == "GET":
+            credential = self._register(request)
         response = super().get(request, *args, **kwargs)
         if credential is not None:
             response.set_cookie(
@@ -54,11 +58,30 @@ class IndexView(TemplateView):
                 credential,
                 max_age=COOKIE_MAX_AGE_SECONDS,
                 path="/",
-                secure=request.is_secure(),
+                # From the configured address, not request.is_secure(): behind
+                # a TLS proxy the app itself is reached over plain http.
+                secure=settings.SMPL_FRM_PROTOCOL.startswith("https"),
                 httponly=True,
                 samesite="Lax",
             )
         return response
+
+    def _register(self, request):
+        """Registers a new frame and returns its credential, or None."""
+        try:
+            if not GlobalAnonThrottle().allow_request(request, self):
+                return None
+            request.frame, credential = FrameService().register(
+                request.headers.get("User-Agent", ""),
+                request.META.get("REMOTE_ADDR", ""),
+            )
+            return credential
+        except Exception:
+            # The page must still show photos; the browser tries again on its
+            # next load.
+            logger.error("Frame registration failed", exc_info=True)
+            request.frame = None
+            return None
 
     def get_context_data(self, **kwargs):
         from zoneinfo import available_timezones

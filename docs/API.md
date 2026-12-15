@@ -1292,6 +1292,7 @@ One status per frame, with its own id. It links back to its frame:
 - The status fields hold the latest value the frame sent in its `X-Smplfrm-Display` header (`display_mode` is the header's `standalone` key). No history is kept. A field is `null` until reported.
 - The keep-awake fields (`wake_lock_api` to `video_pip`) are kept only for frames with `keep_awake` on; such a frame does not send them, and the server drops them if sent.
 - `last_seen`, `last_ip` and `user_agent` are written at most once a minute per frame. `last_ip` is the direct peer address; proxy headers are not trusted.
+- Until login exists, every caller that can reach the server can read each frame's `last_ip` and `user_agent`.
 - `health` is worked out on read: `stale` when the frame has not been seen for longer than 3 photo refresh intervals or 120 seconds, whichever is longer; otherwise `asleep` when its page was last hidden; otherwise `ok`.
 - The list is in the same order as `frames`.
 

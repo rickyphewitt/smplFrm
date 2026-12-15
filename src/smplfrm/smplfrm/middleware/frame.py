@@ -19,7 +19,7 @@ from typing import Callable
 
 from django.http import HttpRequest, HttpResponse
 
-from smplfrm.middleware.display_status import HEADER
+from smplfrm.services.display_status_header import HEADER
 from smplfrm.services.frame_service import COOKIE_NAME, FrameService
 
 logger = logging.getLogger(__name__)

@@ -17,13 +17,15 @@ from django.test import RequestFactory, SimpleTestCase
 
 from smplfrm.middleware import display_status
 from smplfrm.middleware.display_status import (
+    DisplayStatusMiddleware,
+    display_key,
+    record_display_status,
+)
+from smplfrm.services.display_status_header import (
     ALLOWED_VALUES,
     HEADER,
     MAX_HEADER_LENGTH,
-    DisplayStatusMiddleware,
-    display_key,
     parse_display_status,
-    record_display_status,
 )
 
 FULL = (
