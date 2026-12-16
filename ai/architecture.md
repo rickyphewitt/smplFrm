@@ -62,6 +62,8 @@ Core code (`celery.py`, `tasks/`) never directly imports plugin internals. The r
 - Preset JSON files in `presets/` define system-managed configurations synced on startup
 - `ConfigService` manages CRUD, preset sync, and copy-on-write for system-managed configs
 - Environment variables seed the initial config on first creation only
+- `Config.library_filter` picks the photos a config shows (null = every photo); `Config.last_library_filter` is what turning filtering back on restores. The filtering switch and a filter's "active" flag are worked out from the active config, never stored
+- `FrameSettingsResolver.for_frame(frame)` is the single place that decides which config a frame shows; every display path (frame page, image list, image binary, image metadata, preload, plugin enabled check, frame health) asks it instead of calling `ConfigService.load_config()`. A caller with no frame gets the active config. `image_cache_timeout` and `force_date_from_path` stay install-wide and read the active config
 
 ## Theme System
 - A theme is a named stylesheet selected per config; themes have no database row and no migration

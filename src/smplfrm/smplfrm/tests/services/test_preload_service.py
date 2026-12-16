@@ -7,8 +7,9 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.utils import timezone
 
-from smplfrm.models import Image, Task
+from smplfrm.models import Config, Image, Task
 from smplfrm.models.task import TaskType, Status
+from smplfrm.services.config_service import ConfigService
 from smplfrm.services.preload_service import PreloadService, PreloadConflict
 
 
@@ -52,7 +53,10 @@ class TestPreloadService(TestCase):
             "height": 1080,
             "image_ids": [self.image1.external_id, self.image2.external_id],
             "fingerprint": self.service._compute_fingerprint(
-                [self.image1.external_id, self.image2.external_id], 1920, 1080
+                [self.image1.external_id, self.image2.external_id],
+                1920,
+                1080,
+                ConfigService().load_config().external_id,
             ),
         }
         Task.objects.create(
@@ -390,7 +394,10 @@ class TestPreloadRetention(TestCase):
     def test_duplicate_rejection_runs_no_trim(self):
         """A duplicate fingerprint adds no row, so nothing is trimmed."""
         fingerprint = self.service._compute_fingerprint(
-            [self.image.external_id], 1920, 1080
+            [self.image.external_id],
+            1920,
+            1080,
+            ConfigService().load_config().external_id,
         )
         Task.objects.create(
             task_type=TaskType.PRELOAD_IMAGE_CACHE,
@@ -446,3 +453,20 @@ class TestPreloadRetention(TestCase):
         self.assertEqual(len(captured.records), 1)
         self.assertEqual(captured.records[0].levelname, "ERROR")
         self.assertIsNotNone(captured.records[0].exc_info)
+
+
+class TestPreloadRecordsTheConfig(TestCase):
+    def test_payload_names_the_config_the_frame_shows(self):
+        image = Image.objects.create(name="img", file_path="/t/", file_name="i.jpg")
+        config = Config.objects.create(name="custom-1")
+        service = PreloadService()
+
+        with (
+            patch.object(service.cache_service, "read", return_value=None),
+            patch("smplfrm.services.preload_service.app.send_task"),
+        ):
+            task = service.create_preload_task(
+                [image.external_id], 1920, 1080, config=config
+            )
+
+        self.assertEqual(task.payload["config"], config.external_id)

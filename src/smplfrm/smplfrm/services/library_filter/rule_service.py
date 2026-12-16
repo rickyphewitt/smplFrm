@@ -3,7 +3,6 @@ from typing import Any, Dict, Optional
 
 from django.db import IntegrityError, transaction
 from django.db.models import QuerySet
-from django.utils import timezone
 
 from smplfrm.models import LibraryFilter, LibraryFilterRule, Tag
 from smplfrm.services.base_service import BaseService
@@ -28,7 +27,9 @@ class LibraryFilterRuleService(BaseService):
     Invariants kept here:
     - A rule belongs to one live filter for its whole life.
     - A filter has at most one live tag rule per tag.
-    - Removing the last live rule of the active filter deactivates it.
+    - Removing a filter's last live rule leaves configs linking it: they then
+      show no photos rather than every photo, so removing a rule never
+      shows more than before.
     """
 
     def create(self, data: Dict[str, Any]) -> LibraryFilterRule:
@@ -157,7 +158,7 @@ class LibraryFilterRuleService(BaseService):
         return rule
 
     def delete(self, ext_id: str) -> None:
-        """Soft delete a rule; deactivate its filter if no live rules remain.
+        """Soft delete a rule.
 
         Args:
             ext_id: External identifier
@@ -166,37 +167,16 @@ class LibraryFilterRuleService(BaseService):
             rule = LibraryFilterRule.objects.get(external_id=ext_id, deleted=False)
         except LibraryFilterRule.DoesNotExist:
             return
-        with transaction.atomic():
-            rule.deleted = True
-            rule.save()
-            self._deactivate_if_empty(rule.library_filter_id)
+        rule.deleted = True
+        rule.save()
 
     def destroy(self, ext_id: str) -> None:
-        """Permanently delete a rule; deactivate its filter if no live rules remain.
+        """Permanently delete a rule.
 
         Args:
             ext_id: External identifier
         """
-        rule = LibraryFilterRule.objects.filter(external_id=ext_id).first()
-        if rule is None:
-            return
-        with transaction.atomic():
-            library_filter_id = rule.library_filter_id
-            rule.delete()
-            self._deactivate_if_empty(library_filter_id)
-
-    @staticmethod
-    def _deactivate_if_empty(library_filter_pk: int) -> None:
-        has_rules = LibraryFilterRule.objects.filter(
-            library_filter_id=library_filter_pk, deleted=False
-        ).exists()
-        if has_rules:
-            return
-        deactivated = LibraryFilter.objects.filter(
-            pk=library_filter_pk, is_active=True
-        ).update(is_active=False, updated=timezone.now())
-        if deactivated:
-            logger.info("Deactivated library filter after its last rule was removed")
+        LibraryFilterRule.objects.filter(external_id=ext_id).delete()
 
     @staticmethod
     def _live_filter(ext_id: Optional[str]) -> LibraryFilter:

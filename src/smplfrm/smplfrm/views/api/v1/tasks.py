@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from smplfrm.jsonapi import jsonapi_exception_handler
 from smplfrm.models import Task
 from smplfrm.services.task_service import TaskService
+from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 from smplfrm.services.preload_service import PreloadService, PreloadConflict
 from smplfrm.throttles import (
     GlobalAnonThrottle,
@@ -211,6 +212,9 @@ class TaskViewSet(viewsets.ModelViewSet):
                 image_ids=validated_data["image_ids"],
                 width=validated_data["width"],
                 height=validated_data["height"],
+                config=FrameSettingsResolver().for_frame(
+                    getattr(request, "frame", None)
+                ),
             )
 
             if task is None:

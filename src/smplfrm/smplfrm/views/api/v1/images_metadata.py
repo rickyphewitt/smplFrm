@@ -13,6 +13,7 @@ from rest_framework.response import Response
 
 from smplfrm.jsonapi import jsonapi_exception_handler
 from smplfrm.services.image_metadata_service import ImageMetadataService
+from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 from smplfrm.views.serializers.v1.image_metadata_serializer import (
     ImageMetadataSerializer,
 )
@@ -53,11 +54,14 @@ class ImagesMetadata(viewsets.ModelViewSet):
     def get_queryset(self):
         """Return visible metadata, filtered by image if filter[image] is given.
 
-        Only metadata for images the library filter allows is returned.
-        Selects the related image to avoid one query per row.
+        Only metadata for images the calling frame's library filter allows
+        is returned. Selects the related image to avoid one query per row.
         """
+        config = FrameSettingsResolver().for_frame(getattr(self.request, "frame", None))
         queryset = (
-            self.service.visible_queryset().select_related("image").order_by("-created")
+            self.service.visible_queryset(config)
+            .select_related("image")
+            .order_by("-created")
         )
 
         image_external_id = self.request.query_params.get("filter[image]")

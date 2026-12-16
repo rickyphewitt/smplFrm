@@ -2,7 +2,7 @@ import logging
 
 from django.conf import settings
 from django.views.generic import TemplateView
-from smplfrm.services.config_service import ConfigService
+from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 from smplfrm.services.frame_service import (
     COOKIE_MAX_AGE_SECONDS,
     COOKIE_NAME,
@@ -85,9 +85,9 @@ class IndexView(TemplateView):
     def get_context_data(self, **kwargs):
         from zoneinfo import available_timezones
 
-        config = ConfigService().load_config()
-        theme = resolve(config.theme)
         frame = self.request.frame
+        config = FrameSettingsResolver().for_frame(frame)
+        theme = resolve(config.theme)
 
         context = {
             # The frame's id is not a secret; the credential stays in the

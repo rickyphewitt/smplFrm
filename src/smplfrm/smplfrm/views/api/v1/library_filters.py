@@ -1,8 +1,9 @@
 """Library filter API views.
 
-A library filter is a named set of rules. At most one filter is active.
-Rules are managed through /library_filter_rules; a filter lists its live rule
-ids as a read-only relationship.
+A library filter is a named set of rules. A config shows a filter by linking
+it; "active" here means the active config links it. Rules are managed
+through /library_filter_rules; a filter lists its live rule ids as a
+read-only relationship.
 """
 
 from django.core.exceptions import PermissionDenied
@@ -36,8 +37,10 @@ class LibraryFilterViewSet(
     - GET /library_filters/{external_id} - detail
     - POST /library_filters - create
     - PUT /library_filters/{external_id} - full replacement; omitted
-      description becomes "" and omitted is_active becomes false
-    - DELETE /library_filters/{external_id} - soft delete with its rules
+      description becomes "" and omitted is_active becomes false;
+      is_active true links the filter to the active config
+    - DELETE /library_filters/{external_id} - soft delete with its rules;
+      409 library_filter_in_use while a config links it
 
     PATCH is not routed and answers 405.
 
@@ -59,7 +62,21 @@ class LibraryFilterViewSet(
         return jsonapi_exception_handler
 
     def get_queryset(self):
-        return self.service.list_for_api(is_active=self._is_active_filter())
+        return self.service.list_for_api(
+            is_active=self._is_active_filter(),
+            active_filter_id=self._active_filter_id(),
+        )
+
+    def _active_filter_id(self):
+        """The filter the active config links, read once per request."""
+        if not hasattr(self, "_active_id"):
+            self._active_id = self.service.active_filter_id()
+        return self._active_id
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        context["active_filter_id"] = self._active_filter_id()
+        return context
 
     def _is_active_filter(self):
         param = "filter[is_active]"
@@ -96,9 +113,14 @@ class LibraryFilterViewSet(
             updated = self.service.replace(library_filter, serializer.validated_data)
         except LibraryFilterError as e:
             raise to_api_error(e) from e
+        # The replace may have linked or unlinked the filter: read it again.
+        self._active_id = self.service.active_filter_id()
         return Response(self.get_serializer(updated).data)
 
     def destroy(self, request, *args, **kwargs):
         library_filter = self.get_object()
-        self.service.delete(library_filter.external_id)
+        try:
+            self.service.delete(library_filter.external_id)
+        except LibraryFilterError as e:
+            raise to_api_error(e) from e
         return Response(status=status.HTTP_204_NO_CONTENT)

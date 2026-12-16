@@ -57,6 +57,26 @@ class Config(ModelBase):
     # migration. See ai/architecture.md Theme System.
     theme = models.CharField(max_length=50, default=DEFAULT_THEME_ID)
 
+    # Library filter
+    # The filter whose photos this config's frames show; null shows every
+    # photo. A filter that a config links cannot be deleted.
+    library_filter = models.ForeignKey(
+        "smplfrm.LibraryFilter",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="configs",
+    )
+    # The filter that turning filtering back on restores, so turning it off
+    # forgets nothing. Set whenever a filter is linked; not in the API.
+    last_library_filter = models.ForeignKey(
+        "smplfrm.LibraryFilter",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+
     class Meta:
         db_table = "config"
         constraints = [

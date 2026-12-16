@@ -729,6 +729,43 @@ describe('Settings load failure and save guard', () => {
     expect(JSON.parse(putCall[1].body).data.attributes.theme).toBe('harbor');
   });
 
+  it('sends the loaded library filter back on PUT and on a preset copy', async () => {
+    const link = { type: 'library_filters', id: 'flt1' };
+    for (const name of ['custom-test', 'smplFrm Default']) {
+      global.fetch.mockReset();
+      const loaded = configResponse({ name });
+      loaded.data.relationships = { library_filter: { data: link } };
+      global.fetch.mockResolvedValueOnce(okResponse(loaded));
+
+      const mod = await import(MAIN);
+      await mod.loadConfig();
+      global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
+      await mod.saveConfig();
+
+      const [, init] = global.fetch.mock.calls[1];
+      expect(init.method).toBe(name === 'custom-test' ? 'PUT' : 'POST');
+      expect(JSON.parse(init.body).data.relationships).toEqual({
+        library_filter: { data: link },
+      });
+    }
+  });
+
+  it('sends a null library filter when the config shows every photo', async () => {
+    global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
+
+    const mod = await import(MAIN);
+    await mod.loadConfig();
+    global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
+    await mod.saveConfig();
+
+    const putCall = global.fetch.mock.calls.find(
+      (call) => call[1]?.method === 'PUT',
+    );
+    expect(JSON.parse(putCall[1].body).data.relationships).toEqual({
+      library_filter: { data: null },
+    });
+  });
+
   it('shows the server reason when a save is rejected', async () => {
     global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
 

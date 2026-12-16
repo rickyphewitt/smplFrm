@@ -36,6 +36,19 @@ class UniqueName(LibraryFilterError):
     default_detail = "A library filter with this name already exists"
 
 
+class LibraryFilterInUse(LibraryFilterError):
+    code = "library_filter_in_use"
+    default_detail = (
+        "A configuration uses this library filter. Turn the filter off in "
+        "that configuration first."
+    )
+
+
+class FilterNotChosen(LibraryFilterError):
+    code = "library_filter_not_chosen"
+    default_detail = "Activate a library filter to turn filtering on"
+
+
 class RuleRequired(LibraryFilterError):
     code = "rule_required"
     default_detail = "A library filter needs at least one rule before it can be active"

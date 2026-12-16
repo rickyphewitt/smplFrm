@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -39,7 +39,11 @@ class ImageManipulationService:
         return (int(width_str), int(height_str))
 
     def display(
-        self, image: Image, window_height: int = 100, window_width: int = 100
+        self,
+        image: Image,
+        window_height: int = 100,
+        window_width: int = 100,
+        fill_mode: Optional[str] = None,
     ) -> np.ndarray:
         """Display an image scaled to fit within specified dimensions.
 
@@ -47,14 +51,20 @@ class ImageManipulationService:
             image: Image instance to display
             window_height: Target window height in pixels
             window_width: Target window width in pixels
+            fill_mode: The shown config's ``image_fill_mode``; None means
+                the active config's
 
         Returns:
             Encoded image as numpy array
         """
-        return self._display_image(image, window_height, window_width)
+        return self._display_image(image, window_height, window_width, fill_mode)
 
     def _display_image(
-        self, image: Image, window_height: int, window_width: int
+        self,
+        image: Image,
+        window_height: int,
+        window_width: int,
+        fill_mode: Optional[str] = None,
     ) -> np.ndarray:
         """Internal method to display and scale an image.
 
@@ -68,7 +78,11 @@ class ImageManipulationService:
         """
         image_metadata = self._extract_metadata(image.file_path)
         return self._scale(
-            image, window_height, window_width, image_meta=image_metadata
+            image,
+            window_height,
+            window_width,
+            image_meta=image_metadata,
+            fill_mode=fill_mode,
         )
 
     def _scale(
@@ -77,6 +91,7 @@ class ImageManipulationService:
         window_height: int,
         window_width: int,
         image_meta: Dict[str, Any] = None,
+        fill_mode: Optional[str] = None,
     ) -> np.ndarray:
         """Scale an image to fit within target dimensions.
 
@@ -85,6 +100,8 @@ class ImageManipulationService:
             window_height: Target window height
             window_width: Target window width
             image_meta: Optional image metadata dictionary
+            fill_mode: How to fill the window; None means the active
+                config's ``image_fill_mode``
 
         Returns:
             Scaled image as encoded numpy array
@@ -95,9 +112,10 @@ class ImageManipulationService:
         image_ext = image.file_path.rsplit(".", 1)[1]
         img = cv2.imread(image.file_path)
 
-        from smplfrm.services.config_service import ConfigService
+        if fill_mode is None:
+            from smplfrm.services.config_service import ConfigService
 
-        fill_mode = ConfigService().load_config().image_fill_mode
+            fill_mode = ConfigService().load_config().image_fill_mode
 
         if fill_mode == "blur":
             resized_img = self._scale_with_blur_background(

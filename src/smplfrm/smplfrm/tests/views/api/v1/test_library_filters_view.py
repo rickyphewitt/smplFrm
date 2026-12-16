@@ -7,6 +7,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from smplfrm.models import LibraryFilter, LibraryFilterRule, Tag, Task
+from smplfrm.services.config_service import ConfigService
 
 URI = "/api/v1/library_filters"
 JSONAPI = "application/vnd.api+json"
@@ -18,12 +19,26 @@ class LibraryFiltersViewTestBase(TestCase):
 
     def make_filter(self, name, is_active=False, rules=0, description=""):
         library_filter = LibraryFilter.objects.create(
-            name=name, is_active=is_active, description=description
+            name=name, description=description
         )
         for i in range(rules):
             tag = Tag.objects.create(value=f"{name}-{i}")
             LibraryFilterRule.objects.create(library_filter=library_filter, tag=tag)
+        if is_active:
+            self.link(library_filter)
         return library_filter
+
+    @staticmethod
+    def link(library_filter):
+        """Link the filter to the active config: "active" in the API."""
+        config = ConfigService().load_config()
+        config.library_filter = library_filter
+        config.last_library_filter = library_filter
+        config.save()
+
+    @staticmethod
+    def is_linked(library_filter):
+        return ConfigService().load_config().library_filter_id == library_filter.pk
 
     def body(self, attributes, resource_id=None, relationships=None):
         data = {"type": "library_filters", "attributes": attributes}
@@ -128,7 +143,7 @@ class TestUpdate(LibraryFiltersViewTestBase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.json()["data"]["attributes"]["is_active"])
-        self.assertFalse(self.stored(previous).is_active)
+        self.assertFalse(self.is_linked(previous))
 
     def test_activation_without_rules_is_rejected(self):
         library_filter = self.make_filter("frame")
@@ -138,7 +153,7 @@ class TestUpdate(LibraryFiltersViewTestBase):
             status.HTTP_400_BAD_REQUEST,
             "rule_required",
         )
-        self.assertFalse(self.stored(library_filter).is_active)
+        self.assertFalse(self.is_linked(library_filter))
 
     def test_omitted_fields_are_reset(self):
         library_filter = self.make_filter(
@@ -285,6 +300,7 @@ class TestRead(LibraryFiltersViewTestBase):
                 )
 
     def test_list_rule_relationships_do_not_add_queries_per_filter(self):
+        ConfigService().load_config()  # created once, outside the counts
         self.make_filter("a", rules=2)
         with CaptureQueriesContext(connection) as few:
             self.client.get(URI)
@@ -298,14 +314,28 @@ class TestRead(LibraryFiltersViewTestBase):
 
 
 class TestDelete(LibraryFiltersViewTestBase):
-    def test_delete_active_filter(self):
-        library_filter = self.make_filter("frame", is_active=True, rules=2)
+    def test_delete_of_a_filter_a_config_uses_returns_409(self):
+        library_filter = self.make_filter("frame", is_active=True, rules=1)
+
+        self.assert_error(
+            self.client.delete(f"{URI}/{library_filter.external_id}"),
+            status.HTTP_409_CONFLICT,
+            "library_filter_in_use",
+        )
+        self.assertFalse(LibraryFilter.objects.get(pk=library_filter.pk).deleted)
+
+        config = ConfigService().load_config()
+        config.library_filter = None
+        config.save()
+        response = self.client.delete(f"{URI}/{library_filter.external_id}")
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+    def test_delete_filter(self):
+        library_filter = self.make_filter("frame", rules=2)
 
         response = self.client.delete(f"{URI}/{library_filter.external_id}")
 
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
-        active = self.client.get(URI, {"filter[is_active]": "true"}).json()["data"]
-        self.assertEqual(active, [])
         self.assertFalse(
             LibraryFilterRule.objects.filter(
                 library_filter=library_filter, deleted=False

@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
 from smplfrm.models import Image
 from smplfrm.services import CacheService, ImageService, ImageManipulationService
+from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 from smplfrm.views.serializers.v1.image_serializer import ImageSerializer
 
 logger = logging.getLogger(__name__)
@@ -64,17 +65,26 @@ class Images(StrictQueryMixin, viewsets.ModelViewSet):
     def get_exception_handler(self):
         return jsonapi_exception_handler
 
+    def _config(self):
+        """The config the calling frame shows, read once per request."""
+        if not hasattr(self, "_resolved_config"):
+            self._resolved_config = FrameSettingsResolver().for_frame(
+                getattr(self.request, "frame", None)
+            )
+        return self._resolved_config
+
     def get_queryset(self):
         """Return queryset with optional sort profile applied."""
         sort_profile = self.request.query_params.get("sort")
+        config = self._config()
 
         try:
-            return self.service.get_ordered_images(sort_profile)
+            return self.service.get_ordered_images(sort_profile, config)
         except ValueError as e:
             # This should be caught by StrictQueryMixin validation,
             # but handle defensively
             logger.error(f"Invalid sort profile: {e}")
-            return self.service.get_ordered_images(None)
+            return self.service.get_ordered_images(None, config)
 
     def get_object(self):
         """Return 403 instead of 404 to prevent resource enumeration."""
@@ -199,8 +209,9 @@ class Images(StrictQueryMixin, viewsets.ModelViewSet):
             )
         validated_width, validated_height = result
 
+        config = self._config()
         try:
-            image = self.service.read(ext_id=external_id)
+            image = self.service.read(ext_id=external_id, config=config)
         except Image.DoesNotExist:
             image = None
         if not image:
@@ -208,14 +219,14 @@ class Images(StrictQueryMixin, viewsets.ModelViewSet):
             return HttpResponse(status=403)
 
         cache_key = self.cache_service.get_image_cache_key(
-            image.external_id, height, width
+            image.external_id, height, width, config.image_fill_mode
         )
         cached_image = self.cache_service.read(cache_key=cache_key)
 
         if cached_image is None:
             try:
                 cached_image = self.image_manipulation.display(
-                    image, validated_height, validated_width
+                    image, validated_height, validated_width, config.image_fill_mode
                 )
             except FileNotFoundError:
                 logger.warning(

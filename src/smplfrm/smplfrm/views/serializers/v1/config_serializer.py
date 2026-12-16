@@ -5,8 +5,11 @@ Uses rest_framework_json_api for proper JSON:API document structure.
 
 from rest_framework_json_api import serializers
 
-from smplfrm.models import Config
+from smplfrm.models import Config, LibraryFilter
 from smplfrm.themes import get_theme_map
+from smplfrm.views.serializers.v1.image_metadata_serializer import (
+    ExternalIdResourceRelatedField,
+)
 
 
 class ConfigSerializer(serializers.ModelSerializer):
@@ -15,11 +18,15 @@ class ConfigSerializer(serializers.ModelSerializer):
     Uses external_id as the JSON:API id field.
     is_active is writable; the service layer controls activation logic
     and handles the unique constraint (only one active config).
+
+    ``library_filter`` is written by the view, which checks it is present
+    and live, so here it is output only.
     """
 
     id = serializers.CharField(source="external_id", read_only=True)
     # Override is_active to remove the unique validator - service handles this
     is_active = serializers.BooleanField(required=False)
+    library_filter = ExternalIdResourceRelatedField(read_only=True, model=LibraryFilter)
 
     class Meta:
         model = Config
@@ -41,6 +48,7 @@ class ConfigSerializer(serializers.ModelSerializer):
             "timezone",
             "plugins",
             "theme",
+            "library_filter",
         ]
         read_only_fields = ["id"]
 

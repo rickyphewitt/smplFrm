@@ -7,6 +7,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from smplfrm.models import LibraryFilter, LibraryFilterRule, Tag, Task
+from smplfrm.services.config_service import ConfigService
 from smplfrm.services.library_filter.rule_handlers import RULE_TYPE_HANDLERS
 from smplfrm.views.serializers.v1.library_filter_rules import RULE_SERIALIZERS
 
@@ -294,24 +295,32 @@ class TestDelete(LibraryFilterRulesViewTestBase):
             status.HTTP_403_FORBIDDEN,
         )
 
-    def test_deleting_the_last_rule_deactivates_the_active_filter(self):
+    def link_filter(self):
+        config = ConfigService().load_config()
+        config.library_filter = self.library_filter
+        config.save()
+
+    def test_deleting_the_last_rule_keeps_the_filter_linked(self):
+        # The config then shows no photos, never every photo.
         rule = self.make_rule()
-        self.library_filter.is_active = True
-        self.library_filter.save()
+        self.link_filter()
 
         self.client.delete(f"{URI}/{rule.external_id}")
 
-        self.assertFalse(LibraryFilter.objects.get(pk=self.library_filter.pk).is_active)
+        self.assertEqual(
+            ConfigService().load_config().library_filter, self.library_filter
+        )
 
-    def test_deleting_one_of_several_rules_keeps_the_filter_active(self):
+    def test_deleting_one_of_several_rules_keeps_the_filter_linked(self):
         rule = self.make_rule()
         self.make_rule(tag=self.beach)
-        self.library_filter.is_active = True
-        self.library_filter.save()
+        self.link_filter()
 
         self.client.delete(f"{URI}/{rule.external_id}")
 
-        self.assertTrue(LibraryFilter.objects.get(pk=self.library_filter.pk).is_active)
+        self.assertEqual(
+            ConfigService().load_config().library_filter, self.library_filter
+        )
 
     def test_delete_unknown_id_returns_403(self):
         response = self.client.delete(f"{URI}/unknownRuleId001")

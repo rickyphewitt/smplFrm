@@ -64,6 +64,7 @@ class TestConfigAPI(TestCase):
         return {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "id": config.external_id,
                 "attributes": attrs,
             }
@@ -217,6 +218,7 @@ class TestConfigAPI(TestCase):
         update_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "id": custom.external_id,
                 "attributes": {
                     "name": "custom-20260101",
@@ -257,6 +259,7 @@ class TestConfigAPI(TestCase):
         update_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "id": self.config.external_id,
                 "attributes": {
                     "name": "smplFrm Default",
@@ -322,6 +325,7 @@ class TestConfigAPI(TestCase):
         update_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "id": custom.external_id,
                 "attributes": {
                     "name": "custom-20260101",
@@ -344,6 +348,7 @@ class TestConfigAPI(TestCase):
         update_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "id": custom.external_id,
                 "attributes": {
                     "name": "custom-20260101",
@@ -405,6 +410,7 @@ class TestConfigAPI(TestCase):
         patch_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "id": self.config.external_id,
                 "attributes": {"display_date": False},
             }
@@ -444,6 +450,7 @@ class TestConfigAPI(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {
                     "display_date": False,
                     "display_clock": True,
@@ -468,6 +475,7 @@ class TestConfigAPI(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {
                     "display_date": True,
                 },
@@ -491,6 +499,7 @@ class TestConfigAPI(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {
                     "display_date": False,
                     "is_active": True,
@@ -516,6 +525,7 @@ class TestConfigAPI(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {
                     "name": "my-custom-name",
                     "display_date": True,
@@ -543,6 +553,7 @@ class TestConfigAPI(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {"display_date": True},
             }
         }
@@ -579,6 +590,7 @@ class TestConfigAPI(TestCase):
         update_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "id": "nonexistent12345",
                 "attributes": {
                     "name": "test",

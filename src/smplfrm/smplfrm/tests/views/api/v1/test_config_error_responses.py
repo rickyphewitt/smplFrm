@@ -26,6 +26,7 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {"display_date": True},
             }
         }
@@ -59,6 +60,7 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {"display_date": True},
             }
         }
@@ -76,6 +78,7 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {"display_date": True},
             }
         }
@@ -104,6 +107,7 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {"display_date": True},
             }
         }
@@ -128,6 +132,7 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {"display_date": True},
             }
         }
@@ -156,6 +161,7 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
+                "relationships": {"library_filter": {"data": None}},
                 "attributes": {"display_date": True, "is_active": True},
             }
         }

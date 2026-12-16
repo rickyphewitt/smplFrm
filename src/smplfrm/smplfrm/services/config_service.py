@@ -31,6 +31,10 @@ PRESET_PREFIX = "smplFrm "
 CONFIG_LIMIT = 10
 
 
+# Marks "leave the library filter as it is", since None means "no filter".
+_KEEP = object()
+
+
 class ConfigLimitExceeded(Exception):
     """Raised when creating a config would exceed CONFIG_LIMIT."""
 
@@ -55,6 +59,7 @@ _PRESET_FIELDS = [
     "timezone",
     "plugins",
     "theme",
+    "library_filter",
 ]
 
 
@@ -68,7 +73,8 @@ class ConfigService(BaseService):
         If is_active=True, deactivates the current active config.
 
         Args:
-            data: Config attributes (name is ignored/overwritten)
+            data: Config attributes (name is ignored/overwritten), and
+                ``library_filter``: a LibraryFilter or None
 
         Returns:
             The new Config instance
@@ -92,6 +98,8 @@ class ConfigService(BaseService):
                 active.save()
 
         config = Config(name=name, is_active=request_is_active, **data)
+        if config.library_filter is not None:
+            config.last_library_filter = config.library_filter
         config.save()
         logger.info(f"Created custom config: {name}")
         return config
@@ -106,12 +114,15 @@ class ConfigService(BaseService):
         Returns:
             Config instance
         """
-        return Config.objects.get(external_id=ext_id, deleted=deleted)
+        return Config.objects.select_related("library_filter").get(
+            external_id=ext_id, deleted=deleted
+        )
 
     def list(self, **kwargs) -> QuerySet:
         """Return all non-deleted configs: active first, then managed, then custom."""
         return (
             Config.objects.filter(deleted=False)
+            .select_related("library_filter")
             .annotate(
                 sort_order=Case(
                     When(name__startswith=PRESET_PREFIX, then=Value(0)),
@@ -122,15 +133,24 @@ class ConfigService(BaseService):
             .order_by("-is_active", "sort_order", "name")
         )
 
-    def update(self, config: Config, validated_data: Dict[str, Any] = None) -> Config:
+    def update(
+        self,
+        config: Config,
+        validated_data: Dict[str, Any] = None,
+        library_filter: Any = _KEEP,
+    ) -> Config:
         """Update an existing Config record.
 
-        For system-managed configs (smplFrm prefix), only activation is allowed.
-        For custom configs, all fields can be updated.
+        For system-managed configs (smplFrm prefix), only activation and the
+        library filter can change; the filter is a choice of photos, not a
+        display setting, so changing it makes no copy. For custom configs,
+        all fields can be updated.
 
         Args:
             config: Config instance to update
             validated_data: Validated data from serializer. If None, saves config as-is.
+            library_filter: The LibraryFilter to link, or None for every
+                photo; left as it is when not given
 
         Returns:
             Updated Config instance
@@ -147,7 +167,12 @@ class ConfigService(BaseService):
 
         request_is_active = validated_data.get("is_active")
 
-        # System-managed configs: only allow activation changes
+        if library_filter is not _KEEP:
+            config.library_filter = library_filter
+            if library_filter is not None:
+                config.last_library_filter = library_filter
+
+        # System-managed configs: only allow activation and filter changes
         if config.name.startswith(PRESET_PREFIX):
             # Check if any fields other than is_active differ
             for field, value in validated_data.items():
@@ -156,6 +181,8 @@ class ConfigService(BaseService):
                 if getattr(config, field) != value:
                     raise PermissionDenied("System-managed configs cannot be modified")
 
+            if library_filter is not _KEEP:
+                config.save()
             # Handle activation only
             if request_is_active is True and not config.is_active:
                 return self.activate(config.external_id)

@@ -29,10 +29,10 @@ class TestImageMetadataVisibleQueryset(TestCase):
 
         self.assertEqual(self.images(), {self.framed})
 
-    def test_filtering_on_without_active_filter_returns_nothing(self):
+    def test_config_without_a_filter_returns_every_image(self):
         set_filtering(True)
 
-        self.assertEqual(self.images(), set())
+        self.assertEqual(self.images(), {self.framed, self.plain})
 
     def test_soft_deleted_metadata_is_hidden(self):
         meta = self.framed.meta

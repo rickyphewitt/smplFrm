@@ -2,8 +2,9 @@ from unittest import mock
 
 from django.test import TestCase
 
-from smplfrm.models import Image, LibraryFilterRule
+from smplfrm.models import Config, Image, LibraryFilter, LibraryFilterRule
 from smplfrm.services import ImageService
+from smplfrm.services.config_service import ConfigService
 from smplfrm.tests.library_filter_fixtures import (
     activate_filter,
     make_image,
@@ -27,8 +28,9 @@ class TestVisibleQueryset(ImageVisibilityTestBase):
     def test_filtering_off_shows_every_live_image(self):
         self.assertEqual(self.visible(), {self.framed, self.beach, self.plain})
 
-    def test_filtering_off_ignores_an_active_filter(self):
+    def test_filtering_off_ignores_the_remembered_filter(self):
         activate_filter("frame")
+        set_filtering(False)
 
         self.assertEqual(self.visible(), {self.framed, self.beach, self.plain})
 
@@ -38,18 +40,21 @@ class TestVisibleQueryset(ImageVisibilityTestBase):
             {self.framed, self.beach, self.plain, self.deleted_framed},
         )
 
-    def test_filtering_on_without_active_filter_shows_nothing(self):
+    def test_config_without_a_filter_shows_every_live_image(self):
+        # Turning filtering on with no filter to bring back links nothing.
         set_filtering(True)
 
-        self.assertEqual(self.visible(), set())
+        self.assertEqual(self.visible(), {self.framed, self.beach, self.plain})
 
-    def test_filtering_on_with_inactive_filter_shows_nothing(self):
-        set_filtering(True)
-        library_filter = activate_filter("frame")
-        library_filter.is_active = False
-        library_filter.save()
+    def test_the_given_config_decides_not_the_active_one(self):
+        activate_filter("frame")
+        other = Config.objects.create(name="other")
 
-        self.assertEqual(self.visible(), set())
+        self.assertEqual(
+            self.visible(config=other), {self.framed, self.beach, self.plain}
+        )
+        other.library_filter = LibraryFilter.objects.get(name="frame")
+        self.assertEqual(self.visible(config=other), {self.framed})
 
     def test_filtering_on_shows_images_matching_the_active_filter(self):
         set_filtering(True)
@@ -121,14 +126,23 @@ class TestVisibleQueryset(ImageVisibilityTestBase):
         set_filtering(True)
         activate_filter("frame", "beach")
 
-        # One query for the settings row, one for the active filter's rules,
-        # one for the images themselves.
+        # One query for the active config, one for its filter's rules, one
+        # for the images themselves.
         with self.assertNumQueries(3):
             list(self.service.visible_queryset())
 
     def test_query_count_when_filtering_is_off(self):
+        ConfigService().load_config()
+
+        # One query for the active config, one for the images.
         with self.assertNumQueries(2):
             list(self.service.visible_queryset())
+
+    def test_query_count_with_a_resolved_config(self):
+        config = ConfigService().load_config()
+
+        with self.assertNumQueries(1):
+            list(self.service.visible_queryset(config))
 
 
 class TestReadMethodsAreGated(ImageVisibilityTestBase):

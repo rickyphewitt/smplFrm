@@ -9,6 +9,7 @@ from smplfrm.services.library_filter.exceptions import (
     LibraryFilterNotFound,
     TagNotFound,
 )
+from smplfrm.services.config_service import ConfigService
 from smplfrm.services.library_filter.rule_service import LibraryFilterRuleService
 
 
@@ -158,11 +159,12 @@ class TestReplace(LibraryFilterRuleServiceTestBase):
 
 class TestDelete(LibraryFilterRuleServiceTestBase):
     def activate(self):
-        self.library_filter.is_active = True
-        self.library_filter.save()
+        config = ConfigService().load_config()
+        config.library_filter = self.library_filter
+        config.save()
 
     def filter_is_active(self):
-        return LibraryFilter.objects.get(pk=self.library_filter.pk).is_active
+        return ConfigService().load_config().library_filter == self.library_filter
 
     def test_delete_is_soft(self):
         rule = self.create_tag_rule()
@@ -171,13 +173,14 @@ class TestDelete(LibraryFilterRuleServiceTestBase):
 
         self.assertTrue(LibraryFilterRule.objects.get(pk=rule.pk).deleted)
 
-    def test_deleting_the_last_rule_deactivates_the_active_filter(self):
+    def test_deleting_the_last_rule_keeps_the_filter_linked(self):
+        # The config then shows no photos, never every photo.
         rule = self.create_tag_rule()
         self.activate()
 
         self.service.delete(rule.external_id)
 
-        self.assertFalse(self.filter_is_active())
+        self.assertTrue(self.filter_is_active())
 
     def test_deleting_one_of_several_rules_keeps_the_filter_active(self):
         rule = self.create_tag_rule()
@@ -188,14 +191,14 @@ class TestDelete(LibraryFilterRuleServiceTestBase):
 
         self.assertTrue(self.filter_is_active())
 
-    def test_destroying_the_last_rule_deactivates_the_active_filter(self):
+    def test_destroying_the_last_rule_keeps_the_filter_linked(self):
         rule = self.create_tag_rule()
         self.activate()
 
         self.service.destroy(rule.external_id)
 
         self.assertFalse(LibraryFilterRule.objects.exists())
-        self.assertFalse(self.filter_is_active())
+        self.assertTrue(self.filter_is_active())
 
     def test_delete_unknown_id_is_a_no_op(self):
         self.service.delete("does-not-exist")

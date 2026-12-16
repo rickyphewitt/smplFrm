@@ -92,10 +92,15 @@ Content-Type: application/vnd.api+json
       "display_date": true,
       "display_clock": true,
       ...
+    },
+    "relationships": {
+      "library_filter": { "data": null }
     }
   }
 }
 ```
+
+Writable relationships are part of the complete representation too: a config `PUT` or `POST` without `library_filter` is refused (see [Config library filter](#config-library-filter)).
 
 ## Media Negotiation
 
@@ -946,6 +951,21 @@ Returns a single resource with the same shape as a list item.
 - A tag stays listed after the last image using it loses the keyword; its `usage_count` drops to `0`
 
 
+### Config library filter
+
+A config shows the photos of the library filter it links. `null` shows every photo. Each `configs` resource carries the link as a to-one relationship:
+
+```json
+"relationships": {
+  "library_filter": { "data": { "type": "library_filters", "id": "Fq2W8eRt5yUi7oP1" } }
+}
+```
+
+- `PUT` and `POST /api/v1/configs` must send `library_filter`, with `"data": null` for every photo. Leaving it out answers `400 library_filter_required`; an unknown or deleted filter, or another type, answers `400 library_filter_invalid`.
+- A built-in preset (`smplFrm ` names) may change its `library_filter` without being copied, like `is_active`. Any other change to a preset is still refused.
+- Every frame shows the active config, so the active config's filter decides what `/api/v1/images`, `/api/v1/images_metadata`, image display and preloading serve.
+- `library_filters` `is_active` and `library_filter_settings` `enabled` are worked out from the active config's link (below).
+
 ### Library Filters
 
 A library filter is a named set of rules. At most one filter is active at a time. Filters are managed here; their rules are managed through [Library Filter Rules](#library-filter-rules). The active filter only takes effect while [Library Filter Settings](#library-filter-settings) has `enabled: true`.
@@ -1021,7 +1041,7 @@ Content-Type: application/vnd.api+json
 
 #### Delete Library Filter (DELETE)
 
-`DELETE /api/v1/library_filters/{id}` returns `204 No Content`. The filter and its rules are soft-deleted; an active filter is deactivated first.
+`DELETE /api/v1/library_filters/{id}` returns `204 No Content`. The filter and its rules are soft-deleted. A filter that any config links answers `409 library_filter_in_use` and is kept: turn it off in that config first.
 
 #### Library Filter Attributes
 
@@ -1029,7 +1049,7 @@ Content-Type: application/vnd.api+json
 |-----------|------|--------------|
 | `name` | string | Required, max 100 characters, unique among filters that are not deleted |
 | `description` | string | Optional, max 200 characters |
-| `is_active` | boolean | Whether this is the active filter |
+| `is_active` | boolean | Whether the active config links this filter. `true` on `PUT` links it there, which turns filtering on; `false` unlinks it when it is linked, which shows every photo |
 | `created` | datetime | Creation time |
 | `updated` | datetime | Last change |
 
@@ -1046,6 +1066,7 @@ Content-Type: application/vnd.api+json
 | `400` | `rule_required` | `is_active: true` on a filter with no live rules |
 | `403` | `forbidden` | Unknown or deleted filter id |
 | `405` | `method_not_allowed` | `PATCH` |
+| `409` | `library_filter_in_use` | `DELETE` of a filter that a config links |
 
 #### Notes
 
@@ -1137,13 +1158,18 @@ Returns live rules in creation order. Approved query parameters: `page[number]`,
 
 ### Library Filter Settings
 
-A single settings row turns library filtering on or off. It is created on install with `enabled: false` and addressed by its own id.
+A single settings row turns library filtering on or off for the active config. It is created on install and addressed by its own id. `enabled` is not stored: it is `true` when the active config links a filter.
 
-| `enabled` | Active filter | Images served |
-|-----------|---------------|---------------|
-| `false` | any | All images |
-| `true` | none | None |
-| `true` | set | Images matching any of its rules |
+| `PUT enabled` | Effect |
+|---------------|--------|
+| `false` | Unlinks the filter, so every image is served. The config remembers the filter. |
+| `true` | Links the remembered filter again. With none, `400 library_filter_not_chosen`; when it has no live rules, `400 rule_required`. |
+
+| Active config links | Images served |
+|---------------------|---------------|
+| no filter | All images |
+| a filter with no live rules | None |
+| a filter | Images matching any of its rules |
 
 "Served" covers `/api/v1/images` (list, detail, display), `/api/v1/images_metadata`, image caching, and preloading. The library scan always ingests every image and its tags, whatever the setting. A change takes effect on the next request; no rescan is needed.
 

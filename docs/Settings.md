@@ -128,12 +128,12 @@ The Filters tab chooses which photos the frame shows, using the keyword tags emb
 
 | Control | Description |
 |---------|-------------|
-| Filtering | Turns filtering on or off. Off (the default) shows every photo. On shows only photos matching the active filter; with no active filter, no photos are shown. Takes effect immediately. |
+| Filtering | Turns filtering on or off. Off (the default) shows every photo. On shows only photos matching the active filter, and brings back the filter that was active before it was turned off. With no filter to bring back, activate one instead. Takes effect immediately. |
 | Name | The filter name. |
 | Description | An optional description. |
 | Rules | How many rules the filter has. |
 | Status | "Active" badge for the active filter, or an "Activate" button. Activate is disabled until the filter has at least one rule. |
-| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. |
+| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. A filter that a config still uses can't be deleted. |
 
 Use **+ New Filter** to create one. Paginated with 5 per page.
 
@@ -145,9 +145,9 @@ Use **+ New Filter** to create one. Paginated with 5 per page.
 |---------|-------------|
 | Name | Required. Must be different from every other filter's name. |
 | Description | Optional. |
-| Active | Makes this the active filter, replacing the previous one. Disabled until the filter has a rule. |
+| Active | Makes this the active filter, replacing the previous one, and turns filtering on. Turning it off shows every photo. Disabled until the filter has a rule. |
 
-The Rules table lists the tags in the filter. A photo matches when it has **any** of them. Use Edit to change a rule's tag, × to remove it, and **+ Add Rule** to add one. Deleting the last rule of the active filter turns the filter off.
+The Rules table lists the tags in the filter. A photo matches when it has **any** of them. Use Edit to change a rule's tag, × to remove it, and **+ Add Rule** to add one. Deleting the last rule of the active filter keeps it active, so the frame shows no photos until you add a rule or turn filtering off.
 
 Click **Save** to save the name, description, and Active setting, and **Back** to return to the list. A new filter must be saved before rules can be added.
 
