@@ -19,7 +19,6 @@ from smplfrm.views.serializers.v1.plugin_serializer import PluginSerializer
 from smplfrm.models import Plugin
 from smplfrm.plugins import PLUGIN_REGISTRY
 from smplfrm.services.plugin_service import PluginService
-from smplfrm.views.access import AdminAccess
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +44,6 @@ class PluginViewSet(viewsets.ModelViewSet):
     serializer_class = PluginSerializer
     lookup_field = "external_id"
     resource_name = "plugins"
-    permission_classes = [AdminAccess]
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

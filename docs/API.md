@@ -1291,7 +1291,7 @@ One status per frame, with its own id. It links back to its frame:
 - The status fields hold the latest value the frame sent in its `X-Smplfrm-Display` header (`display_mode` is the header's `standalone` key). No history is kept. A field is `null` until reported.
 - The keep-awake fields (`wake_lock_api` to `video_pip`) are kept only for frames with `keep_awake` on; such a frame does not send them, and the server drops them if sent.
 - `last_seen`, `last_ip` and `user_agent` are written at most once a minute per frame. `last_ip` is the direct peer address; proxy headers are not trusted.
-- Until login exists, every caller that can reach the server can read each frame's `last_ip` and `user_agent`.
+- Until API authentication exists, every caller that can reach the server can read each frame's `last_ip` and `user_agent`.
 - `health` is worked out on read: `stale` when the frame has not been seen for longer than 3 photo refresh intervals or 120 seconds, whichever is longer; otherwise `asleep` when its page was last hidden; otherwise `ok`.
 - The list is in the same order as `frames`.
 
@@ -1302,7 +1302,7 @@ GET /api/v1/frame_states?filter[frame]=aB3dE5fG7hJ9kL1m
 GET /api/v1/frame_states/Zt4Yu6Io8Pa0Sd2F
 ```
 
-A frame reading its own state. A state has its own id, separate from the frame's. A state change adds a new state, so past states are kept; the newest is the frame's current state, and the list is newest first. Registration creates the first state, `pending`; for now nothing changes it. The frame learns its own frame id from `<body data-frame-id="...">`; the state id is not in the page.
+The states of one frame. A state has its own id, separate from the frame's. A state change adds a new state, so past states are kept; the newest is the frame's current state, and the list is newest first. Registration creates the first state, `pending`; for now nothing changes it. The frame learns its own frame id from `<body data-frame-id="...">`; the state id is not in the page.
 
 ```json
 {
@@ -1325,15 +1325,14 @@ A frame reading its own state. A state has its own id, separate from the frame's
 }
 ```
 
-- `filter[frame]` is required on the collection, and it must be the frame named by the cookie. A missing filter answers `400` with code `filter_required`. Another frame's id, or an unknown id, answers `403`.
-- `GET /api/v1/frame_states/{id}` returns one state of the cookie's frame. Any other id answers `403`.
-- No cookie, or a cookie for a frame that no longer exists: `401` with code `frame_not_registered`.
+- `filter[frame]` is required on the collection. A missing filter answers `400` with code `filter_required`. An unknown frame id gives an empty list.
+- `GET /api/v1/frame_states/{id}` returns one state. An unknown id answers `403`.
 - `filter[frame]` is the only query parameter, and it is accepted on the collection only; on `GET /api/v1/frame_states/{id}` any query parameter answers `400` with code `invalid_query_parameter`. The list is not paged. The response is sent with `Cache-Control: no-store`. `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
 - `state` is `pending`, `active` or `blocked`; `approved_at` is when that state approved the frame, or `null`. Name and flags are on the frame and in the page, not here. `pairing_code`, `pairing_expires_at` and `settings_version` are always `null` for now.
 
-#### Access Scopes
+#### Access
 
-Every `/api/v1` route declares one access scope: `display` (images, image file, image metadata), the frame's own scope (`frame_states`), or `admin` (everything else). For now every scope except the frame's own allows every caller.
+These routes have no access control yet: any caller that can reach the server can read them. Access control comes with API authentication for every `/api/v1` route.
 
 
 

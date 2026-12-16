@@ -203,7 +203,7 @@ class TestFrameStatuses(FrameApiTestBase):
 class TestFrameStates(FrameApiTestBase):
     URI = "/api/v1/frame_states"
 
-    def own_states(self, frame, credential):
+    def states_of(self, frame, credential):
         return self.client_for(credential).get(
             f"{self.URI}?filter[frame]={frame.external_id}"
         )
@@ -212,9 +212,9 @@ class TestFrameStates(FrameApiTestBase):
         frame, _ = self.make_frame("Kitchen")
         self.assertEqual(FrameState.objects.filter(frame=frame).count(), 1)
 
-    def test_frame_reads_its_own_state_by_filter(self):
+    def test_filter_returns_the_frames_state(self):
         frame, credential = self.make_frame("Kitchen")
-        response = self.own_states(frame, credential)
+        response = self.states_of(frame, credential)
         self.assertEqual(response.status_code, 200, response.content)
         self.assertIn("no-store", response["Cache-Control"])
         data = response.json()["data"]
@@ -242,67 +242,63 @@ class TestFrameStates(FrameApiTestBase):
         frame, credential = self.make_frame("Kitchen")
         first = FrameState.objects.get(frame=frame)
         newer = FrameState.objects.create(frame=frame, state=FrameState.STATE_ACTIVE)
-        data = self.own_states(frame, credential).json()["data"]
+        data = self.states_of(frame, credential).json()["data"]
         self.assertEqual(
             [(item["id"], item["attributes"]["state"]) for item in data],
             [(newer.external_id, "active"), (first.external_id, "pending")],
         )
 
-    def test_filter_returns_only_the_frames_own_states(self):
+    def test_filter_returns_only_that_frames_states(self):
         frame, credential = self.make_frame("Kitchen")
         self.make_frame("Hall")
-        ids = [item["id"] for item in self.own_states(frame, credential).json()["data"]]
+        ids = [item["id"] for item in self.states_of(frame, credential).json()["data"]]
         self.assertEqual(ids, [FrameState.objects.get(frame=frame).external_id])
 
-    def test_another_frames_filter_answers_403(self):
+    def test_another_frames_filter_returns_that_frames_states(self):
         _, credential = self.make_frame("Kitchen")
         other, _ = self.make_frame("Hall")
-        client = self.client_for(credential)
-        self.assert_error(
-            client.get(f"{self.URI}?filter[frame]={other.external_id}"), 403
+        data = (
+            self.client_for(credential)
+            .get(f"{self.URI}?filter[frame]={other.external_id}")
+            .json()["data"]
         )
-        self.assert_error(client.get(f"{self.URI}?filter[frame]=AAAAAAAAAAAAAAAA"), 403)
+        self.assertEqual(
+            [item["id"] for item in data],
+            [FrameState.objects.get(frame=other).external_id],
+        )
+
+    def test_unknown_frame_filter_gives_an_empty_list(self):
+        response = Client().get(f"{self.URI}?filter[frame]=AAAAAAAAAAAAAAAA")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["data"], [])
 
     def test_missing_filter_answers_400(self):
-        _, credential = self.make_frame("Kitchen")
-        self.assert_error(
-            self.client_for(credential).get(self.URI), 400, "filter_required"
-        )
+        self.make_frame("Kitchen")
+        self.assert_error(Client().get(self.URI), 400, "filter_required")
 
-    def test_without_a_cookie_answers_401_not_registered(self):
+    def test_no_cookie_is_needed(self):
         frame, _ = self.make_frame("Kitchen")
         state = FrameState.objects.get(frame=frame)
         for path in (
             f"{self.URI}?filter[frame]={frame.external_id}",
-            self.URI,
             f"{self.URI}/{state.external_id}",
         ):
             with self.subTest(path):
-                self.assert_error(Client().get(path), 401, "frame_not_registered")
-                self.assert_error(
-                    self.client_for("made-up").get(path), 401, "frame_not_registered"
-                )
+                self.assertEqual(Client().get(path).status_code, 200)
 
-    def test_detail_of_its_own_state(self):
-        frame, credential = self.make_frame("Kitchen")
+    def test_detail_returns_the_state(self):
+        frame, _ = self.make_frame("Kitchen")
         state = FrameState.objects.get(frame=frame)
-        response = self.client_for(credential).get(f"{self.URI}/{state.external_id}")
+        response = Client().get(f"{self.URI}/{state.external_id}")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertIn("no-store", response["Cache-Control"])
         self.assertEqual(response.json()["data"]["id"], state.external_id)
 
-    def test_detail_of_another_frames_state_or_a_frame_id_answers_403(self):
-        frame, credential = self.make_frame("Kitchen")
-        other, _ = self.make_frame("Hall")
-        other_state = FrameState.objects.get(frame=other)
-        client = self.client_for(credential)
-        for state_id in (
-            other_state.external_id,
-            frame.external_id,
-            "AAAAAAAAAAAAAAAA",
-        ):
+    def test_unknown_state_id_or_a_frame_id_answers_403(self):
+        frame, _ = self.make_frame("Kitchen")
+        for state_id in (frame.external_id, "AAAAAAAAAAAAAAAA"):
             with self.subTest(state_id):
-                self.assert_error(client.get(f"{self.URI}/{state_id}"), 403)
+                self.assert_error(Client().get(f"{self.URI}/{state_id}"), 403)
 
     def test_write_methods_are_not_allowed(self):
         frame, credential = self.make_frame("Kitchen")

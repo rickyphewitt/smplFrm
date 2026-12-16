@@ -33,7 +33,6 @@ from smplfrm.views.serializers.v1.task_serializer import (
 from smplfrm.views.serializers.v1.preload_serializer import (
     PreloadImageCacheTaskSerializer,
 )
-from smplfrm.views.access import AdminAccess
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +62,6 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     queryset = Task.objects.filter(deleted=False).order_by("-created")
     serializer_class = TaskSerializer
-    permission_classes = [AdminAccess]
     lookup_field = "external_id"
     # Default throttles cover every action with the applicable principal bucket.
     # The task-creation bucket is added only for the create action.

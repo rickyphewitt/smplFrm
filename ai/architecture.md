@@ -11,8 +11,6 @@ src/smplfrm/smplfrm/
   services/        # Core business logic (ImageService, CacheService, etc.)
   middleware/      # Request middleware (frame from its cookie, display status log)
   views/           # Django views and DRF viewsets
-    access.py      # Access scope of every /api/v1 route (display, frame, admin)
-    frame_authentication.py  # Hands the frame from its cookie to DRF
     api/v1/        # REST API endpoints
     serializers/   # DRF serializers
   plugins/         # Plugin system (self-contained feature modules)

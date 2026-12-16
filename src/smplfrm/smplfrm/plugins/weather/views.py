@@ -19,7 +19,6 @@ from smplfrm.jsonapi import (
 )
 from smplfrm.plugins.weather.serializers import WeatherSerializer
 from smplfrm.plugins.weather.weather import WeatherPlugin
-from smplfrm.views.access import AdminAccess
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +34,6 @@ class WeatherView(StrictQueryMixin, viewsets.ViewSet):
     parser_classes = [JsonApiParser]
     serializer_class = WeatherSerializer
     resource_name = "weather"
-    permission_classes = [AdminAccess]
 
     def get_exception_handler(self):
         return jsonapi_exception_handler

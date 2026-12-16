@@ -296,13 +296,15 @@ class FrameService:
             queryset = queryset.filter(_current_state_value=state)
         return _ordered(queryset)
 
-    def list_states_for_frame(self, frame: Frame) -> QuerySet[FrameState]:
-        """This frame's own states, newest first."""
-        return (
-            FrameState.objects.filter(frame=frame, frame__deleted=False)
-            .newest_first()
-            .select_related("frame")
-        )
+    def list_states_for_api(
+        self, frame_ext_id: Optional[str] = None
+    ) -> QuerySet[FrameState]:
+        """States of live frames, newest first; ``frame_ext_id`` keeps one
+        frame's states."""
+        queryset = FrameState.objects.filter(frame__deleted=False)
+        if frame_ext_id is not None:
+            queryset = queryset.filter(frame__external_id=frame_ext_id)
+        return queryset.newest_first().select_related("frame")
 
     def list_statuses_for_api(
         self, frame_ext_id: Optional[str] = None

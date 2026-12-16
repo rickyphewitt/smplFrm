@@ -16,7 +16,6 @@ from smplfrm.services.image_metadata_service import ImageMetadataService
 from smplfrm.views.serializers.v1.image_metadata_serializer import (
     ImageMetadataSerializer,
 )
-from smplfrm.views.access import DisplayAccess
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +42,6 @@ class ImagesMetadata(viewsets.ModelViewSet):
     serializer_class = ImageMetadataSerializer
     lookup_field = "external_id"
     resource_name = "image_metadata"
-    permission_classes = [DisplayAccess]
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

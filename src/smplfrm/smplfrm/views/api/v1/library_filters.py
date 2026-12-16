@@ -18,7 +18,6 @@ from smplfrm.views.api.v1.library_filter_errors import to_api_error
 from smplfrm.views.serializers.v1.library_filter_serializer import (
     LibraryFilterSerializer,
 )
-from smplfrm.views.access import AdminAccess
 
 _BOOLEAN_FILTER_VALUES = {"true": True, "false": False}
 
@@ -49,7 +48,6 @@ class LibraryFilterViewSet(
     serializer_class = LibraryFilterSerializer
     lookup_field = "external_id"
     resource_name = "library_filters"
-    permission_classes = [AdminAccess]
     allowed_query_params = {"page[number]"}
     allowed_filters = {"is_active"}
 

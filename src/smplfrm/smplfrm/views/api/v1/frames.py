@@ -11,11 +11,10 @@ from django.utils.cache import add_never_cache_headers
 from rest_framework import mixins, viewsets
 
 from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
-from smplfrm.jsonapi.exceptions import InvalidQueryParameterError
+from smplfrm.jsonapi.exceptions import BadRequestError, InvalidQueryParameterError
 from smplfrm.models import FrameState
 from smplfrm.services.config_service import ConfigService
 from smplfrm.services.frame_service import FrameService
-from smplfrm.views.access import AdminAccess, FrameSelfAccess
 from smplfrm.views.serializers.v1.frame_serializer import (
     FrameSerializer,
     FrameStateSerializer,
@@ -59,7 +58,6 @@ class FrameViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewS
 
     serializer_class = FrameSerializer
     resource_name = "frames"
-    permission_classes = [AdminAccess]
     allowed_filters = {"state"}
 
     def get_queryset(self):
@@ -86,7 +84,6 @@ class FrameStatusViewSet(
 
     serializer_class = FrameStatusSerializer
     resource_name = "frame_statuses"
-    permission_classes = [AdminAccess]
     allowed_filters = {"frame"}
 
     def get_queryset(self):
@@ -106,27 +103,24 @@ class FrameStatusViewSet(
 class FrameStateViewSet(
     mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewSetBase
 ):
-    """JSON:API frame state endpoint: a frame reading its own state.
+    """JSON:API frame state endpoint: the states of one frame.
 
-    A state has its own id, separate from the frame's, so more than one
-    state per frame can be kept later.
+    A state has its own id, separate from the frame's. A state change adds a
+    new state, so the newest is the frame's current state.
 
     Supports:
-    - GET /frame_states?filter[frame]={frame id} - the frame's own states;
-      the frame id comes from the page's ``data-frame-id``. The filter is
-      required and must name the frame in the cookie: missing answers 400
-      ``filter_required``, another frame answers 403
-    - GET /frame_states/{state id} - one of the cookie frame's own states;
-      any other id answers 403
+    - GET /frame_states?filter[frame]={frame id} - that frame's states,
+      newest first; the frame page knows its id from ``data-frame-id``.
+      The filter is required (400 ``filter_required``); an unknown frame
+      gives an empty list
+    - GET /frame_states/{state id} - one state; an unknown id answers 403
 
-    No cookie answers 401 ``frame_not_registered``. ``filter[frame]`` is
-    the only query parameter, on the collection only. The response is never cached: the
-    frame polls it to see changes.
+    ``filter[frame]`` is the only query parameter, on the collection only.
+    The response is never cached: a frame polls it to see changes.
     """
 
     serializer_class = FrameStateSerializer
     resource_name = "frame_states"
-    permission_classes = [FrameSelfAccess]
     allowed_query_params = set()
     allowed_filters = {"frame"}
 
@@ -139,9 +133,14 @@ class FrameStateViewSet(
         super()._validate_query_params(request)
 
     def get_queryset(self):
-        # Only the cookie frame's own states, so a detail id from another
-        # frame is not found and answers 403.
-        return self.service.list_states_for_frame(self.request._request.frame)
+        if self.action != "list":
+            return self.service.list_states_for_api()
+        frame_ext_id = self.request.query_params.get("filter[frame]")
+        if frame_ext_id is None:
+            raise BadRequestError(
+                detail="filter[frame] is required", code="filter_required"
+            )
+        return self.service.list_states_for_api(frame_ext_id=frame_ext_id)
 
     def paginate_queryset(self, queryset):
         # One state per frame for now; no paging.

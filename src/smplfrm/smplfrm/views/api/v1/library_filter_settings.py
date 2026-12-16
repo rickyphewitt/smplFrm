@@ -17,7 +17,6 @@ from smplfrm.services import LibraryFilterSettingsService
 from smplfrm.views.serializers.v1.library_filter_settings_serializer import (
     LibraryFilterSettingsSerializer,
 )
-from smplfrm.views.access import AdminAccess
 
 
 class LibraryFilterSettingsViewSet(
@@ -42,7 +41,6 @@ class LibraryFilterSettingsViewSet(
     serializer_class = LibraryFilterSettingsSerializer
     lookup_field = "external_id"
     resource_name = "library_filter_settings"
-    permission_classes = [AdminAccess]
     allowed_query_params = {"page[number]"}
 
     def __init__(self, **kwargs):

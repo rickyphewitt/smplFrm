@@ -13,7 +13,6 @@ from rest_framework import viewsets
 from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
 from smplfrm.services import TagService
 from smplfrm.views.serializers.v1.tag_serializer import TagSerializer
-from smplfrm.views.access import AdminAccess
 
 
 class TagViewSet(StrictQueryMixin, viewsets.ReadOnlyModelViewSet):
@@ -31,7 +30,6 @@ class TagViewSet(StrictQueryMixin, viewsets.ReadOnlyModelViewSet):
     serializer_class = TagSerializer
     lookup_field = "external_id"
     resource_name = "tags"
-    permission_classes = [AdminAccess]
 
     allowed_query_params = {"page[number]"}
     allowed_filters = {"value"}

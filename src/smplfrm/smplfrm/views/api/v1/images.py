@@ -18,7 +18,6 @@ from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
 from smplfrm.models import Image
 from smplfrm.services import CacheService, ImageService, ImageManipulationService
 from smplfrm.views.serializers.v1.image_serializer import ImageSerializer
-from smplfrm.views.access import DisplayAccess
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +47,6 @@ class Images(StrictQueryMixin, viewsets.ModelViewSet):
     serializer_class = ImageSerializer
     lookup_field = "external_id"
     resource_name = "images"
-    permission_classes = [DisplayAccess]
 
     # Allow page[number], sort, and filter[] query parameters per JSON:API spec
     allowed_query_params = {"page[number]", "sort"}

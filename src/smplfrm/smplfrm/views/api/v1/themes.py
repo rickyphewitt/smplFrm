@@ -12,7 +12,6 @@ from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
 from smplfrm.jsonapi.exceptions import InvalidQueryParameterError
 from smplfrm.themes import get_all_themes
 from smplfrm.views.serializers.v1.theme_serializer import ThemeSerializer
-from smplfrm.views.access import AdminAccess
 
 
 class ThemeViewSet(StrictQueryMixin, viewsets.GenericViewSet):
@@ -29,7 +28,6 @@ class ThemeViewSet(StrictQueryMixin, viewsets.GenericViewSet):
     """
 
     resource_name = "themes"
-    permission_classes = [AdminAccess]
     allowed_query_params = {"page[number]"}
 
     def get_exception_handler(self):

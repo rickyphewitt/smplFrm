@@ -25,7 +25,6 @@ from smplfrm.services.config_service import (
 from smplfrm.views.serializers.v1.config_serializer import (
     ConfigSerializer,
 )
-from smplfrm.views.access import AdminAccess
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +51,6 @@ class ConfigViewSet(viewsets.ModelViewSet):
     serializer_class = ConfigSerializer
     lookup_field = "external_id"
     resource_name = "configs"
-    permission_classes = [AdminAccess]
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
