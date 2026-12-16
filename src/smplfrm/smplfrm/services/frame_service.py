@@ -35,16 +35,6 @@ COOKIE_NAME = "smplfrm_frame"
 # Ten years: a frame should stay registered until the owner removes it.
 COOKIE_MAX_AGE_SECONDS = 10 * 365 * 24 * 60 * 60
 
-# (keep_awake, touch_enabled) for a new frame of each device type. Desktops
-# are usually plugged in with a mouse; TVs have no touch screen.
-FLAG_DEFAULTS = {
-    Frame.DEVICE_PHONE: (True, True),
-    Frame.DEVICE_TABLET: (True, True),
-    Frame.DEVICE_DESKTOP: (False, False),
-    Frame.DEVICE_TV: (True, False),
-    Frame.DEVICE_UNKNOWN: (True, True),
-}
-
 # Header key -> FrameStatus column. Kept for every frame.
 GENERAL_FIELDS = {
     "fullscreen": "fullscreen",
@@ -86,8 +76,11 @@ _FRAME_CACHE_PREFIX = "frame:"
 _FRAME_CACHE_SECONDS = 300
 _STATUS_CACHE_PREFIX = "frame_status:"
 _STATUS_CACHE_SECONDS = 24 * 60 * 60
-# Default names end in a short random suffix so two tablets differ.
+# Default names end in a random suffix so two tablets differ. Six letters
+# from 32 give about a billion names per device type and browser, so the
+# retries below almost never run, even with many frames from one browser.
 _NAME_SUFFIX_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_NAME_SUFFIX_LENGTH = 6
 _NAME_ATTEMPTS = 5
 
 
@@ -97,7 +90,9 @@ def hash_credential(credential: str) -> str:
 
 
 def _name_suffix() -> str:
-    return "".join(secrets.choice(_NAME_SUFFIX_ALPHABET) for _ in range(3))
+    return "".join(
+        secrets.choice(_NAME_SUFFIX_ALPHABET) for _ in range(_NAME_SUFFIX_LENGTH)
+    )
 
 
 def _ordered(queryset: QuerySet, prefix: str = "") -> QuerySet:
@@ -122,7 +117,6 @@ class FrameService:
         """
         user_agent = (user_agent or "")[:MAX_USER_AGENT_LENGTH]
         device_type = device_type_from_user_agent(user_agent)
-        keep_awake, touch_enabled = FLAG_DEFAULTS[device_type]
         label = dict(Frame.DEVICE_TYPE_CHOICES)[device_type]
         base_name = f"{label} ({browser_name(user_agent)})"
         credential = secrets.token_urlsafe(32)
@@ -135,8 +129,12 @@ class FrameService:
                     frame = Frame.objects.create(
                         name=f"{base_name} {_name_suffix()}",
                         device_type=device_type,
-                        keep_awake=keep_awake,
-                        touch_enabled=touch_enabled,
+                        # Every new frame keeps the screen awake and takes
+                        # touch, as the frame page did before frames existed.
+                        # shortcut: one default for all device types, until
+                        # the owner can change the flags per frame.
+                        keep_awake=True,
+                        touch_enabled=True,
                         credential_hash=hash_credential(credential),
                     )
                     FrameStatus.objects.create(

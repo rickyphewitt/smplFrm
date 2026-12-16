@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from smplfrm.models import Frame, FrameStatus
 from smplfrm.services.frame_service import FrameService, hash_credential
+from smplfrm.tests.services.test_frame_device_type import ANDROID_TABLET, FIRE_TV
 
 IPAD_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15"
 PHONE_UA = (
@@ -52,16 +53,37 @@ class TestRegister(TestCase):
         self.assertEqual(frame.credential_hash, hash_credential(credential))
         self.assertNotIn(credential, frame.credential_hash)
 
-    def test_flags_default_from_the_device_type(self):
-        desktop, _ = FrameService().register(IPAD_UA, "10.0.0.5")
-        phone, _ = FrameService().register(PHONE_UA, "10.0.0.5")
-        self.assertEqual((desktop.keep_awake, desktop.touch_enabled), (False, False))
-        self.assertEqual((phone.keep_awake, phone.touch_enabled), (True, True))
+    def test_every_device_type_registers_with_keep_awake_and_touch_on(self):
+        # Keep-awake used to run on every browser; a new frame must not turn
+        # it off, whatever its device type.
+        cases = {
+            "phone": PHONE_UA,
+            "tablet": ANDROID_TABLET,
+            "desktop": IPAD_UA,
+            "tv": FIRE_TV,
+            "unknown": "",
+        }
+        for device_type, user_agent in cases.items():
+            with self.subTest(device_type):
+                frame, _ = FrameService().register(user_agent, "10.0.0.5")
+                frame.refresh_from_db()
+                self.assertEqual(frame.device_type, device_type)
+                self.assertTrue(frame.keep_awake)
+                self.assertTrue(frame.touch_enabled)
 
     def test_two_frames_from_one_browser_get_different_names(self):
         first, _ = FrameService().register(PHONE_UA, "10.0.0.5")
         second, _ = FrameService().register(PHONE_UA, "10.0.0.5")
         self.assertNotEqual(first.name, second.name)
+
+    def test_many_frames_from_one_user_agent_get_unique_names(self):
+        names = {
+            FrameService().register(PHONE_UA, "10.0.0.5")[0].name for _ in range(300)
+        }
+        self.assertEqual(len(names), 300)
+        self.assertEqual(Frame.objects.count(), 300)
+        suffix = next(iter(names)).rsplit(" ", 1)[1]
+        self.assertEqual(len(suffix), 6)
 
 
 class TestFromCredential(TestCase):

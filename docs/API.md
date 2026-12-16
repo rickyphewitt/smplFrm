@@ -1227,7 +1227,7 @@ Accept: application/vnd.api+json
       "type": "frames",
       "id": "aB3dE5fG7hJ9kL1m",
       "attributes": {
-        "name": "Tablet (Safari) 4KQ",
+        "name": "Tablet (Safari) 4KQ7MZ",
         "description": "",
         "device_type": "tablet",
         "state": "pending",
@@ -1247,7 +1247,7 @@ Accept: application/vnd.api+json
 
 Pending frames come first, then frames by name. `filter[state]` takes `pending`, `active` or `blocked`. `GET /api/v1/frames/{id}` returns one frame.
 
-`device_type` is read from the User-Agent at registration: `phone`, `tablet`, `desktop`, `tv` or `unknown`. iPad Safari sends a Mac User-Agent by default, so an iPad reads as `desktop`. `keep_awake` and `touch_enabled` default from the device type: off for `desktop`, touch off for `tv`, on otherwise.
+`device_type` is read from the User-Agent at registration: `phone`, `tablet`, `desktop`, `tv` or `unknown`. iPad Safari sends a Mac User-Agent by default, so an iPad reads as `desktop`. Every new frame gets `keep_awake` and `touch_enabled` on, whatever its device type, so the frame page keeps the screen awake as before.
 
 #### Frame Statuses (GET)
 
@@ -1311,7 +1311,7 @@ A frame reading its own state. The id is the frame's own id, and only the frame 
     "id": "aB3dE5fG7hJ9kL1m",
     "attributes": {
       "state": "pending",
-      "name": "Tablet (Safari) 4KQ",
+      "name": "Tablet (Safari) 4KQ7MZ",
       "pairing_code": null,
       "pairing_expires_at": null,
       "keep_awake": true,

@@ -75,7 +75,9 @@ class TestRegistration(FramePageTestBase):
         frame = Frame.objects.get()
         html = response.content.decode()
         self.assertIn(f'data-frame-id="{frame.external_id}"', html)
-        self.assertIn('data-keep-awake="false"', html)
+        # The iPad reads as a desktop, and still keeps its screen awake.
+        self.assertEqual(frame.device_type, Frame.DEVICE_DESKTOP)
+        self.assertIn('data-keep-awake="true"', html)
 
     def test_load_with_the_cookie_registers_nothing_new(self):
         client = Client()
