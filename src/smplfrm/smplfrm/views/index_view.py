@@ -15,7 +15,6 @@ from smplfrm.themes import resolve
 from smplfrm.settings import (
     SMPL_FRM_EXTERNAL_PORT,
     SMPL_FRM_HOST,
-    SMPL_FRM_PROTOCOL,
 )
 
 
@@ -95,7 +94,7 @@ class IndexView(TemplateView):
             # HttpOnly cookie. Empty when registration was throttled.
             "frame_id": frame.external_id if frame else "",
             "keep_awake": str(frame.keep_awake if frame else True).lower(),
-            "host": f"{SMPL_FRM_PROTOCOL}{SMPL_FRM_HOST}",
+            "host": f"{settings.SMPL_FRM_PROTOCOL}{SMPL_FRM_HOST}",
             "port": SMPL_FRM_EXTERNAL_PORT,
             "config_id": config.external_id,
             "config_name": config.name,

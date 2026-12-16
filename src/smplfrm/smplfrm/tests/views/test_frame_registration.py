@@ -142,6 +142,8 @@ class TestRegistrationFailure(FramePageTestBase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(COOKIE_NAME, response.cookies)
         self.assertIn('data-frame-id=""', response.content.decode())
+        # A page with no frame still keeps the screen awake.
+        self.assertIn('data-keep-awake="true"', response.content.decode())
         self.assertEqual(Frame.objects.count(), 0)
         self.assertEqual(len(logs.records), 1)
         self.assertIsNotNone(logs.records[0].exc_info)
@@ -157,6 +159,7 @@ class TestRegistrationFailure(FramePageTestBase):
             response = self.load()
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(COOKIE_NAME, response.cookies)
+        self.assertIn('data-keep-awake="true"', response.content.decode())
         self.assertEqual(Frame.objects.count(), 0)
 
 
@@ -181,6 +184,8 @@ class TestRegistrationThrottle(FramePageTestBase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(COOKIE_NAME, response.cookies)
         self.assertIn('data-frame-id=""', response.content.decode())
+        # A page with no frame still keeps the screen awake.
+        self.assertIn('data-keep-awake="true"', response.content.decode())
         self.assertEqual(Frame.objects.count(), 3)
 
         response = self.load(known)

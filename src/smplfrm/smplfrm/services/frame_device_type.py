@@ -13,8 +13,8 @@ order and the first match wins:
 
 Fire TV sends an Android User-Agent without ``Mobile``, so rule 2 must run
 before rule 3 or it would read as a tablet. iPad Safari in its default
-desktop mode sends a Mac User-Agent, so it reads as desktop; the owner can
-change the type by hand.
+desktop mode sends a Mac User-Agent, so it reads as desktop. The type does
+not change any frame setting yet.
 """
 
 import re

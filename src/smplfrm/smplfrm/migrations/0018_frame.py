@@ -7,7 +7,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("smplfrm", "0016_library_filter"),
+        ("smplfrm", "0017_retire_classic_theme"),
     ]
 
     operations = [

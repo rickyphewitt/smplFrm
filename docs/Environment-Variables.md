@@ -12,7 +12,7 @@ Environment variables seed the initial configuration on first startup. After tha
 | `SMPL_FRM_IMAGE_TRANSITION_INTERVAL` | `10000` | Transition duration between images (milliseconds). |
 | `SMPL_FRM_EXTERNAL_PORT` | `8321` | Set when the external port differs from the server port. |
 | `SMPL_FRM_HOST` | `localhost` | The name or IP of the machine running Docker. Every screen must open that same name. See [Choosing SMPL_FRM_HOST](#choosing-smpl_frm_host). |
-| `SMPL_FRM_PROTOCOL` | `http://` | Set to `https://` for SSL. |
+| `SMPL_FRM_PROTOCOL` | `http://` | Set to `https://` for SSL. The frame cookie is `Secure` when this is `https://`, so use https for every way frames reach smplFrm. |
 | `SMPL_FRM_DISPLAY_DATE` | `True` | Show photo date overlay. |
 | `SMPL_FRM_FORCE_DATE_FROM_PATH` | `True` | Use file path (`YYYY/MM`) for photo date instead of EXIF. |
 | `SMPL_FRM_DISPLAY_CLOCK` | `True` | Show current date and time. |
