@@ -182,7 +182,7 @@ describe('rateLimitToast', () => {
       showRateLimitToast();
 
       // The muted informational palette is declared in the theme stylesheet
-      // (`.rate-limit-toast` in theme-classic.css), so any theme can restyle it.
+      // (`.rate-limit-toast` in theme-gallery.css), so any theme can restyle it.
       const toast = document.getElementById('rate-limit-toast');
       expect(toast.className).toBe('rate-limit-toast show');
       expect(toast.style.background).toBe('');
