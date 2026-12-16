@@ -5,7 +5,7 @@ from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 
-from smplfrm.models import Config, Frame, FrameStatus
+from smplfrm.models import Config, Frame, FrameState, FrameStatus
 from smplfrm.services.frame_service import COOKIE_NAME, FrameService
 
 JSONAPI = "application/vnd.api+json"
@@ -182,68 +182,123 @@ class TestFrameStatuses(FrameApiTestBase):
 
 
 class TestFrameStates(FrameApiTestBase):
-    def test_frame_reads_its_own_state(self):
-        frame, credential = self.make_frame("Kitchen")
-        response = self.client_for(credential).get(
-            f"/api/v1/frame_states/{frame.external_id}"
+    URI = "/api/v1/frame_states"
+
+    def own_states(self, frame, credential):
+        return self.client_for(credential).get(
+            f"{self.URI}?filter[frame]={frame.external_id}"
         )
+
+    def test_registration_creates_exactly_one_state(self):
+        frame, _ = self.make_frame("Kitchen")
+        self.assertEqual(FrameState.objects.filter(frame=frame).count(), 1)
+
+    def test_frame_reads_its_own_state_by_filter(self):
+        frame, credential = self.make_frame("Kitchen")
+        response = self.own_states(frame, credential)
         self.assertEqual(response.status_code, 200, response.content)
         self.assertIn("no-store", response["Cache-Control"])
         data = response.json()["data"]
-        self.assertEqual(data["type"], "frame_states")
-        self.assertEqual(data["id"], frame.external_id)
+        self.assertEqual(len(data), 1)
+        state = FrameState.objects.get(frame=frame)
+        self.assertEqual(data[0]["type"], "frame_states")
+        self.assertEqual(data[0]["id"], state.external_id)
+        self.assertNotEqual(data[0]["id"], frame.external_id)
         self.assertEqual(
-            data["attributes"],
+            data[0]["attributes"],
             {
                 "state": "pending",
                 "name": "Kitchen",
                 "pairing_code": None,
                 "pairing_expires_at": None,
-                "keep_awake": frame.keep_awake,
-                "touch_enabled": frame.touch_enabled,
+                "keep_awake": True,
+                "touch_enabled": True,
                 "settings_version": None,
             },
         )
         self.assertEqual(
-            data["relationships"]["frame"]["data"],
+            data[0]["relationships"]["frame"]["data"],
             {"type": "frames", "id": frame.external_id},
+        )
+
+    def test_filter_returns_only_the_frames_own_states(self):
+        frame, credential = self.make_frame("Kitchen")
+        self.make_frame("Hall")
+        ids = [item["id"] for item in self.own_states(frame, credential).json()["data"]]
+        self.assertEqual(ids, [FrameState.objects.get(frame=frame).external_id])
+
+    def test_another_frames_filter_answers_403(self):
+        _, credential = self.make_frame("Kitchen")
+        other, _ = self.make_frame("Hall")
+        client = self.client_for(credential)
+        self.assert_error(
+            client.get(f"{self.URI}?filter[frame]={other.external_id}"), 403
+        )
+        self.assert_error(client.get(f"{self.URI}?filter[frame]=AAAAAAAAAAAAAAAA"), 403)
+
+    def test_missing_filter_answers_400(self):
+        _, credential = self.make_frame("Kitchen")
+        self.assert_error(
+            self.client_for(credential).get(self.URI), 400, "filter_required"
         )
 
     def test_without_a_cookie_answers_401_not_registered(self):
         frame, _ = self.make_frame("Kitchen")
-        self.assert_error(
-            Client().get(f"/api/v1/frame_states/{frame.external_id}"),
-            401,
-            "frame_not_registered",
-        )
-        client = self.client_for("made-up")
-        self.assert_error(
-            client.get(f"/api/v1/frame_states/{frame.external_id}"),
-            401,
-            "frame_not_registered",
-        )
+        state = FrameState.objects.get(frame=frame)
+        for path in (
+            f"{self.URI}?filter[frame]={frame.external_id}",
+            self.URI,
+            f"{self.URI}/{state.external_id}",
+        ):
+            with self.subTest(path):
+                self.assert_error(Client().get(path), 401, "frame_not_registered")
+                self.assert_error(
+                    self.client_for("made-up").get(path), 401, "frame_not_registered"
+                )
 
-    def test_another_frames_id_answers_403_like_an_unknown_id(self):
-        _, credential = self.make_frame("Kitchen")
+    def test_detail_of_its_own_state(self):
+        frame, credential = self.make_frame("Kitchen")
+        state = FrameState.objects.get(frame=frame)
+        response = self.client_for(credential).get(f"{self.URI}/{state.external_id}")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(response.json()["data"]["id"], state.external_id)
+
+    def test_detail_of_another_frames_state_or_a_frame_id_answers_403(self):
+        frame, credential = self.make_frame("Kitchen")
         other, _ = self.make_frame("Hall")
+        other_state = FrameState.objects.get(frame=other)
         client = self.client_for(credential)
-        self.assert_error(client.get(f"/api/v1/frame_states/{other.external_id}"), 403)
-        self.assert_error(client.get("/api/v1/frame_states/AAAAAAAAAAAAAAAA"), 403)
+        for state_id in (
+            other_state.external_id,
+            frame.external_id,
+            "AAAAAAAAAAAAAAAA",
+        ):
+            with self.subTest(state_id):
+                self.assert_error(client.get(f"{self.URI}/{state_id}"), 403)
 
-    def test_no_collection_route_and_no_writes(self):
+    def test_write_methods_are_not_allowed(self):
         frame, credential = self.make_frame("Kitchen")
         client = self.client_for(credential)
-        detail = f"/api/v1/frame_states/{frame.external_id}"
-        self.assertEqual(client.get("/api/v1/frame_states").status_code, 404)
+        detail = f"{self.URI}/{FrameState.objects.get(frame=frame).external_id}"
+        self.assert_error(client.post(self.URI, {}, content_type=JSONAPI), 405)
         self.assert_error(client.put(detail, {}, content_type=JSONAPI), 405)
+        self.assert_error(client.patch(detail, {}, content_type=JSONAPI), 405)
         self.assert_error(client.delete(detail), 405)
 
-    def test_query_parameters_are_rejected(self):
+    def test_only_the_frame_filter_is_accepted(self):
         frame, credential = self.make_frame("Kitchen")
-        response = self.client_for(credential).get(
-            f"/api/v1/frame_states/{frame.external_id}?filter[state]=active"
-        )
-        self.assert_error(response, 400, "invalid_query_parameter")
+        client = self.client_for(credential)
+        own = f"filter[frame]={frame.external_id}"
+        for query in (
+            f"{own}&filter[state]=active",
+            f"{own}&page[number]=1",
+            f"{own}&sort=name",
+        ):
+            with self.subTest(query):
+                self.assert_error(
+                    client.get(f"{self.URI}?{query}"), 400, "invalid_query_parameter"
+                )
 
 
 class TestDisplayRouteQueryCost(FrameApiTestBase):

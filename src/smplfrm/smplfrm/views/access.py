@@ -17,7 +17,7 @@ DRF by ``FrameAuthentication`` (``frame_authentication.py``).
 
 from rest_framework.permissions import BasePermission
 
-from smplfrm.jsonapi.exceptions import JsonApiError
+from smplfrm.jsonapi.exceptions import BadRequestError, JsonApiError
 
 
 class FrameNotRegisteredError(JsonApiError):
@@ -44,10 +44,13 @@ class DisplayAccess(AccessScope):
 
 
 class FrameSelfAccess(AccessScope):
-    """A frame reading its own record: the id in the URL must be its own.
+    """A frame reading its own records, and nothing else.
 
-    Another frame's id answers 403, the same as an unknown id, so a frame
-    cannot learn which ids exist.
+    No cookie answers 401. A list must name the cookie's frame in
+    ``filter[frame]``: a missing filter answers 400, another frame's id
+    answers 403, the same as an unknown id, so a frame cannot learn which
+    ids exist. Detail routes only see the cookie's own records (the view's
+    queryset), so another frame's record answers 403 too.
     """
 
     message = "Access denied"
@@ -56,7 +59,14 @@ class FrameSelfAccess(AccessScope):
         frame = getattr(request._request, "frame", None)
         if frame is None:
             raise FrameNotRegisteredError()
-        return view.kwargs.get(view.lookup_field) == frame.external_id
+        if view.action != "list":
+            return True
+        named = request.query_params.get("filter[frame]")
+        if named is None:
+            raise BadRequestError(
+                detail="filter[frame] is required", code="filter_required"
+            )
+        return named == frame.external_id
 
 
 class AdminAccess(AccessScope):

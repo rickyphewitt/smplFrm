@@ -103,30 +103,41 @@ class FrameStatusViewSet(
         return context
 
 
-class FrameStateViewSet(mixins.RetrieveModelMixin, _FrameViewSetBase):
+class FrameStateViewSet(
+    mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewSetBase
+):
     """JSON:API frame state endpoint: a frame reading its own state.
 
-    Supports:
-    - GET /frame_states/{frame id} - only for the frame named by the
-      cookie; another frame's id answers 403, no cookie answers 401
-      ``frame_not_registered``
+    A state has its own id, separate from the frame's, so more than one
+    state per frame can be kept later.
 
-    The response is never cached: the frame polls it to see changes.
+    Supports:
+    - GET /frame_states?filter[frame]={frame id} - the frame's own states;
+      the frame id comes from the page's ``data-frame-id``. The filter is
+      required and must name the frame in the cookie: missing answers 400
+      ``filter_required``, another frame answers 403
+    - GET /frame_states/{state id} - one of the cookie frame's own states;
+      any other id answers 403
+
+    No cookie answers 401 ``frame_not_registered``. Only ``filter[frame]``
+    is accepted as a query parameter. The response is never cached: the
+    frame polls it to see changes.
     """
 
     serializer_class = FrameStateSerializer
     resource_name = "frame_states"
     permission_classes = [FrameSelfAccess]
     allowed_query_params = set()
-
-    def _validate_query_params(self, request):
-        """Reject every query parameter, filters included: there is one
-        record per frame and nothing to filter or page."""
-        for param in request.query_params:
-            raise InvalidQueryParameterError(param)
+    allowed_filters = {"frame"}
 
     def get_queryset(self):
-        return self.service.list_for_api()
+        # Only the cookie frame's own states, so a detail id from another
+        # frame is not found and answers 403.
+        return self.service.list_states_for_frame(self.request._request.frame)
+
+    def paginate_queryset(self, queryset):
+        # One state per frame for now; no paging.
+        return None
 
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)

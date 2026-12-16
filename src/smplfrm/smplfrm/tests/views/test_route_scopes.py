@@ -50,6 +50,8 @@ class TestRouteScopes(SimpleTestCase):
         routes = {route for route, _ in api_routes()}
         self.assertTrue(any("frames" in route for route in routes))
         self.assertTrue(any("plugins/" in route for route in routes))
+        # The frame reads its state from the collection, with a filter.
+        self.assertIn("api/v1/^frame_states$", routes)
 
     def test_every_api_route_declares_exactly_one_scope(self):
         for route, view_class in api_routes():

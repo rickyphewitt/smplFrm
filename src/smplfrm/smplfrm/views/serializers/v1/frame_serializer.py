@@ -5,7 +5,7 @@ The credential hash is never serialized.
 
 from rest_framework_json_api import serializers
 
-from smplfrm.models import Frame, FrameStatus
+from smplfrm.models import Frame, FrameState, FrameStatus
 from smplfrm.services.frame_service import FrameService
 from smplfrm.views.serializers.v1.image_metadata_serializer import (
     ExternalIdResourceRelatedField,
@@ -94,21 +94,27 @@ class FrameStatusSerializer(serializers.ModelSerializer):
 class FrameStateSerializer(serializers.ModelSerializer):
     """What a frame reads about itself.
 
-    Its id is the frame's own id: it is a view of the frame, not a stored
-    record.
+    The state has its own id. The state, name and flags are read from the
+    frame it belongs to.
 
     shortcut: the pairing code and settings version are always null until
     pairing and live settings changes ship.
     """
 
     id = serializers.CharField(source="external_id", read_only=True)
+    state = serializers.CharField(source="frame.state", read_only=True)
+    name = serializers.CharField(source="frame.name", read_only=True)
+    keep_awake = serializers.BooleanField(source="frame.keep_awake", read_only=True)
+    touch_enabled = serializers.BooleanField(
+        source="frame.touch_enabled", read_only=True
+    )
     pairing_code = serializers.SerializerMethodField()
     pairing_expires_at = serializers.SerializerMethodField()
     settings_version = serializers.SerializerMethodField()
-    frame = ExternalIdResourceRelatedField(source="*", read_only=True, model=Frame)
+    frame = ExternalIdResourceRelatedField(read_only=True)
 
     class Meta:
-        model = Frame
+        model = FrameState
         resource_name = "frame_states"
         fields = [
             "id",
@@ -130,11 +136,11 @@ class FrameStateSerializer(serializers.ModelSerializer):
     class JSONAPIMeta:
         included_resources = []
 
-    def get_pairing_code(self, frame):
+    def get_pairing_code(self, state):
         return None
 
-    def get_pairing_expires_at(self, frame):
+    def get_pairing_expires_at(self, state):
         return None
 
-    def get_settings_version(self, frame):
+    def get_settings_version(self, state):
         return None

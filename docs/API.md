@@ -1296,39 +1296,43 @@ One status per frame, with its own id. It links back to its frame:
 - `health` is worked out on read: `stale` when the frame has not been seen for longer than 3 photo refresh intervals or 120 seconds, whichever is longer; otherwise `asleep` when its page was last hidden; otherwise `ok`.
 - The list is in the same order as `frames`.
 
-#### Frame State (GET)
+#### Frame States (GET)
 
 ```http
-GET /api/v1/frame_states/aB3dE5fG7hJ9kL1m
+GET /api/v1/frame_states?filter[frame]=aB3dE5fG7hJ9kL1m
+GET /api/v1/frame_states/Zt4Yu6Io8Pa0Sd2F
 ```
 
-A frame reading its own state. The id is the frame's own id, and only the frame named by the cookie may read it.
+A frame reading its own state. A state has its own id, separate from the frame's, so a frame may have more than one state later. For now each frame has exactly one, created with the frame. The frame learns its own frame id from `<body data-frame-id="...">`; the state id is not in the page.
 
 ```json
 {
-  "data": {
-    "type": "frame_states",
-    "id": "aB3dE5fG7hJ9kL1m",
-    "attributes": {
-      "state": "pending",
-      "name": "Tablet (Safari) 4KQ7MZ",
-      "pairing_code": null,
-      "pairing_expires_at": null,
-      "keep_awake": true,
-      "touch_enabled": true,
-      "settings_version": null
-    },
-    "relationships": {
-      "frame": { "data": { "type": "frames", "id": "aB3dE5fG7hJ9kL1m" } }
+  "data": [
+    {
+      "type": "frame_states",
+      "id": "Zt4Yu6Io8Pa0Sd2F",
+      "attributes": {
+        "state": "pending",
+        "name": "Tablet (Safari) 4KQ7MZ",
+        "pairing_code": null,
+        "pairing_expires_at": null,
+        "keep_awake": true,
+        "touch_enabled": true,
+        "settings_version": null
+      },
+      "relationships": {
+        "frame": { "data": { "type": "frames", "id": "aB3dE5fG7hJ9kL1m" } }
+      }
     }
-  }
+  ]
 }
 ```
 
+- `filter[frame]` is required on the collection, and it must be the frame named by the cookie. A missing filter answers `400` with code `filter_required`. Another frame's id, or an unknown id, answers `403`.
+- `GET /api/v1/frame_states/{id}` returns one state of the cookie's frame. Any other id answers `403`.
 - No cookie, or a cookie for a frame that no longer exists: `401` with code `frame_not_registered`.
-- Another frame's id or an unknown id: `403`.
-- No query parameters are accepted. The response is sent with `Cache-Control: no-store`.
-- `pairing_code`, `pairing_expires_at` and `settings_version` are always `null` for now.
+- Only `filter[frame]` is accepted as a query parameter; the list is not paged. The response is sent with `Cache-Control: no-store`. `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
+- `state`, `name`, `keep_awake` and `touch_enabled` come from the frame. `pairing_code`, `pairing_expires_at` and `settings_version` are always `null` for now.
 
 #### Access Scopes
 

@@ -22,7 +22,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Case, IntegerField, QuerySet, Value, When
 from django.utils import timezone
 
-from smplfrm.models import Frame, FrameStatus
+from smplfrm.models import Frame, FrameState, FrameStatus
 from smplfrm.services.display_status_header import parse_display_status
 from smplfrm.services.frame_device_type import (
     browser_name,
@@ -110,7 +110,7 @@ class FrameService:
     """Register frames, look them up by credential, and track their status."""
 
     def register(self, user_agent: str, ip: str) -> tuple[Frame, str]:
-        """Creates a pending frame and its status row.
+        """Creates a pending frame with its status row and its state row.
 
         Returns the frame and the plain credential. The caller puts the
         credential in the cookie; it is not stored anywhere else.
@@ -143,6 +143,7 @@ class FrameService:
                         last_ip=ip or None,
                         user_agent=user_agent or None,
                     )
+                    FrameState.objects.create(frame=frame)
                 return frame, credential
             except IntegrityError:
                 # The random name suffix was taken; try another one.
@@ -259,6 +260,14 @@ class FrameService:
         if state is not None:
             queryset = queryset.filter(state=state)
         return _ordered(queryset)
+
+    def list_states_for_frame(self, frame: Frame) -> QuerySet[FrameState]:
+        """This frame's own states, oldest first."""
+        return (
+            FrameState.objects.filter(frame=frame, deleted=False, frame__deleted=False)
+            .select_related("frame")
+            .order_by("created", "pk")
+        )
 
     def list_statuses_for_api(
         self, frame_ext_id: Optional[str] = None

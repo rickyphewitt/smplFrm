@@ -94,3 +94,17 @@ class FrameStatus(ModelBase):
 
     class Meta:
         db_table = "frame_status"
+
+
+class FrameState(ModelBase):
+    """What a frame reads about itself, with its own id.
+
+    One row per frame for now, created with the frame. The foreign key is
+    not unique on purpose, so past states can be kept later as more rows.
+    The state, name and flags themselves are read from the frame.
+    """
+
+    frame = models.ForeignKey(Frame, on_delete=models.CASCADE, related_name="states")
+
+    class Meta:
+        db_table = "frame_state"
