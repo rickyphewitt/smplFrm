@@ -67,6 +67,18 @@ The upgrade test runs in the same workflow as the PR image build. If any leg fai
 
 It also runs on every push to `main` and on every published release, against the image just pushed to Docker Hub (pulled by digest). Those images are already public when the test runs, so a red leg there does not stop them: it marks the run red so the release can be fixed or pulled.
 
+A red leg on a release run means users who pull `latest` may already have an image that does not upgrade cleanly. Someone with Docker Hub access then points `latest` and `vX.Y` back to the previous release's digest, and ships a fix as the next patch release:
+
+```bash
+docker buildx imagetools create -t smplfrm/smplfrm:latest -t smplfrm/smplfrm:vX.Y smplfrm/smplfrm@sha256:<previous-digest>
+```
+
+The old name `dke39vsh3gghs/smplfrm` has its own copy of those tags, so it needs the same fix, logged in to that account:
+
+```bash
+docker buildx imagetools create -t dke39vsh3gghs/smplfrm:latest -t dke39vsh3gghs/smplfrm:vX.Y smplfrm/smplfrm@sha256:<previous-digest>
+```
+
 Run it yourself with Docker and Python 3.10+:
 
 ```bash

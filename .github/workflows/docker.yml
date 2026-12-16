@@ -318,7 +318,16 @@ jobs:
             rm -f "$IMAGE_DIR/image.tar"
           else
             image="$IMAGE@$DIGEST"
-            docker pull "$image"
+            # 3 tries, waiting 5 s then 10 s: the same as PULL_TRIES and
+            # PULL_BACKOFF in scripts/upgrade_test.py.
+            for try in 1 2 3; do
+              if docker pull "$image"; then break; fi
+              if [[ "$try" == 3 ]]; then
+                echo "::error::Could not pull $image."
+                exit 1
+              fi
+              sleep $((5 * try))
+            done
           fi
           if [[ -z "$image" ]]; then
             echo "::error::No candidate image."
