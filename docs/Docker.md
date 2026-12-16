@@ -201,12 +201,18 @@ docker compose start
 
 To roll back to the old version, use the backup you took before the upgrade:
 
-1. In `compose.yaml`, set `image:` back to the old tag. For `v0.6.0` and older, also use the old name `dke39vsh3gghs/smplfrm`.
-2. For `v0.7.0` and older, also remove the `command:` lines and the `worker` and `beat` services. Those images ignore `command:`, so one container runs all three.
-3. Restore the backup and recreate the containers:
+1. Stop every service, before you edit `compose.yaml`:
 
    ```bash
    docker compose stop
+   ```
+
+   Stop first: once `worker` and `beat` are gone from the file, `docker compose stop` no longer stops them, and they would keep writing to the database.
+2. In `compose.yaml`, set `image:` back to the old tag. For `v0.6.0` and older, also use the old name `dke39vsh3gghs/smplfrm`.
+3. For `v0.7.0` and older, also remove the `command:` lines and the `worker` and `beat` services. Those images ignore `command:`, so one container runs all three.
+4. Copy the backup in and recreate the containers:
+
+   ```bash
    docker compose cp ./db.sqlite3.bak smpl_frm:/app/src/smplfrm/db/db.sqlite3
    docker compose up -d --remove-orphans
    ```
