@@ -224,6 +224,7 @@ If you mount a host folder, copy the file back into that folder instead, while s
 - New routes `GET /health` and `GET /ready`, and an image `HEALTHCHECK` (see [Health checks](#health-checks)). `docker ps` now shows `healthy` or `unhealthy`.
 - The entrypoint takes a role: `web`, `worker` or `beat`. The [Quick Start](#quick-start) now runs them as three services. A setup with no `command:` keeps working as one container.
 - The library is rescanned every night at 03:00 in `SMPL_FRM_TIMEZONE`, so new photos show up without a restart. It is on by default and needs beat running (the `beat` service, or one container with no role). Change or turn it off with `SMPL_FRM_LIBRARY_RESCAN_SCHEDULE` (see [Environment Variables](Environment-Variables#application)).
+- **The Classic theme is removed.** New migration `0017` moves every config still set to Classic to Gallery on first start, so your frame shows Gallery and the settings icon moves to the bottom-right. `GET /api/v1/themes` no longer lists `classic`, and a config saved with `theme: "classic"` is refused. `SMPL_FRM_THEME=classic` now falls back to Gallery with a warning in the log. Going back to 0.7.0 keeps those configs on Gallery; pick Classic again there if you want it.
 - The [Quick Start](#quick-start) now pins `smplfrm/smplfrm:v1.0.0` (was `latest`) and sets `SMPL_FRM_HOST`, `DJANGO_SECRET_KEY` and `REDIS_PASSWORD`. Set your own secrets.
 - To roll back to `v0.7.0` or older, also remove the `command:` lines and the `worker` and `beat` services: one container runs all three (see [Restore](#restore)).
 
@@ -231,7 +232,7 @@ If you mount a host folder, copy the file back into that folder instead, while s
 
 - New migrations `0014` to `0016` add photo tags and library filters. They run on first start.
 - **Gallery is now the default theme.** The built-in presets (`smplFrm Default`, Info, Media, Minimal) switch to Gallery on first start. If your active config is one of these presets, your frame changes. This is the case if you never saved your own config. A config you saved yourself keeps its theme. To go back, pick Classic under Settings → Display → Theme, save, then reload the page. Saving makes your own copy of the preset, so Classic stays. In Gallery the settings icon is bottom-right, faint until you hover over it.
-- Classic still works. It is deprecated, and its removal is planned for 1.0. Configs still set to Classic would then fall back to Gallery.
+- Classic still works. It is deprecated, and its removal is planned for 1.0. Configs still set to Classic would then fall back to Gallery. (Classic was removed in 1.0.0; see [1.0.0](#100).)
 - New: library filters (Settings → Filters). They are off until you turn one on. Filter rules list only tags found by a library scan.
 - A library scan runs each time the container starts. After the update it adds photos that were skipped before, reads tags, and reads photo dates again. When it finishes, the tag list is filled. If the list is still empty, or you add photos or change **Date From File Path** later, run **Rescan Library** on the Library tab.
 - Photo file extensions now match in any case, so `.JPG` and `.jpeg` files are found. With your own `SMPL_FRM_IMAGE_FORMATS`, only the formats you listed are used.

@@ -511,6 +511,48 @@ async function requestPreload(imageIds, width, height) {
   }
 }
 
+/** External id of the photo the overlay was last refreshed for. */
+let _overlayImageId = null;
+
+/**
+ * Shows a photo's date, or hides the date group when the photo has none.
+ *
+ * The whole group is hidden, not just emptied, so decoration a theme hangs
+ * on the group (Gallery draws a short rule under the date) never shows with
+ * nothing above it. The photo's alt text follows the date: "Photo taken
+ * <month year>" when there is one, otherwise it stays empty, which tells a
+ * screen reader to skip a photo nothing is known about.
+ *
+ * The date text and group are shared by every photo, so a late answer for
+ * a photo that is no longer on screen leaves them alone; only that photo's
+ * own alt text is updated.
+ *
+ * @param {string} imageId - External id of the photo the answer is for
+ * @param {string} [prettyDate] - Formatted date, or nothing when unknown
+ */
+function showPhotoDate(imageId, prettyDate) {
+  if (imageId === _overlayImageId) {
+    setIconText(
+      document.getElementById('photo-date'),
+      'iconoir-camera',
+      prettyDate,
+    );
+
+    const group = document.getElementById('photo-date-group');
+    if (group) {
+      group.style.display = prettyDate ? '' : 'none';
+      updateSeparators();
+    }
+  }
+
+  const img = Array.from(imageContainer.querySelectorAll('img')).find(
+    (el) => el.getAttribute(IMAGE_ID_ATTR) === imageId,
+  );
+  if (img) {
+    img.alt = prettyDate ? `Photo taken ${prettyDate}` : '';
+  }
+}
+
 async function displayMetadata(imageId) {
   if (!config.displayDate) return;
 
@@ -530,31 +572,27 @@ async function displayMetadata(imageId) {
     // Unwrap JSON:API response
     const { resources } = unwrapResourceList(data);
     if (resources.length === 0) {
-      setIconText(document.getElementById('photo-date'), 'iconoir-camera');
+      showPhotoDate(imageId);
       return;
     }
 
     const takenDate = Date.parse(resources[0].attributes.taken);
 
     if (isNaN(takenDate)) {
-      setIconText(document.getElementById('photo-date'), 'iconoir-camera');
+      showPhotoDate(imageId);
     } else {
       const prettyDate = new Intl.DateTimeFormat('en-US', {
         year: 'numeric',
         month: 'long',
       }).format(takenDate);
-      setIconText(
-        document.getElementById('photo-date'),
-        'iconoir-camera',
-        prettyDate,
-      );
+      showPhotoDate(imageId, prettyDate);
     }
   } catch (error) {
     reportError(error, {
       channel: 'silent',
       fallback: 'Image metadata unavailable.',
     });
-    setIconText(document.getElementById('photo-date'), 'iconoir-camera');
+    showPhotoDate(imageId);
   }
 }
 
@@ -569,6 +607,7 @@ async function displayMetadata(imageId) {
  * @returns {Promise<void>}
  */
 export function refreshPhotoOverlay(imageId) {
+  _overlayImageId = imageId;
   return displayMetadata(imageId).finally(markPhotoChanged);
 }
 
@@ -586,6 +625,8 @@ async function buildImage() {
     `images/${nextImage.id}/display?filter[width]=${width}&filter[height]=${height}`,
   );
   img.setAttribute(IMAGE_ID_ATTR, nextImage.id);
+  // Empty until the photo's date is known; see showPhotoDate().
+  img.alt = '';
   return img;
 }
 
@@ -1618,6 +1659,9 @@ function buildPluginRow(plugin, enabledPlugins, modal) {
   toggleInput.type = 'checkbox';
   toggleInput.className = 'plugin-toggle';
   toggleInput.dataset.name = plugin.name;
+  // The switch has no visible text of its own, so a screen reader would
+  // announce only "checkbox". Naming it after the plugin says which one.
+  toggleInput.setAttribute('aria-label', plugin.name);
   toggleInput.checked = enabledPlugins.includes(plugin.name);
   const toggleSlider = document.createElement('span');
   toggleSlider.className = 'slider';

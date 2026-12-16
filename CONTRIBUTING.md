@@ -57,6 +57,31 @@ npm run format:check  # Prettier check
 - `make format`, `npm run lint:fix` and `npm run format` fix what they can. The pre-commit hook also runs them on staged files.
 - JavaScript tests live in `tests/javascript/`.
 
+### Upgrade tests
+
+CI checks that the image built from a pull request upgrades cleanly from each supported release (`v0.5.0`, `v0.6.0`, `v0.7.0`). The `upgrade_test` job in `.github/workflows/docker.yml` runs `scripts/upgrade_test.py` once per release. It runs twice more: from the newest release with web, worker and beat in their own containers, and from `v0.6.0` with the built-in Default preset active.
+
+The script starts the old release with its own Redis on a new volume, saves a custom config, a weather plugin setting and (from `v0.7.0`) an active library filter, then starts your image on the same volume. It fails if the logs show `OperationalError`, `Traceback` or `no such table`, if a saved setting changed, if the photo list changed, or if `/health` or `/ready` does not answer 200. A leg takes about 1 minute on a laptop.
+
+The upgrade test runs in the same workflow as the PR image build. If any leg fails, the PR image is not pushed to Docker Hub (`smplfrm/smplfrm-pr:pr-<number>`). Fix the leg, or re-run it if Docker Hub had a bad minute, to get the image.
+
+Run it yourself with Docker and Python 3.10+:
+
+```bash
+docker build -f docker/images/Dockerfile -t smplfrm-local:latest .
+python3 scripts/upgrade_test.py --from v0.6.0 --to smplfrm-local:latest
+python3 scripts/upgrade_test.py --from v0.7.0 --to smplfrm-local:latest --split
+python3 scripts/upgrade_test.py --from v0.6.0 --to smplfrm-local:latest --active-preset
+```
+
+It removes the containers, network and volume it made (named `smplfrm-upgrade-*`), but not the images it pulled. Add `--keep` to leave them for debugging.
+
+To add a release, for example after `v1.0.0` ships:
+
+1. Get its digest: `docker buildx imagetools inspect smplfrm/smplfrm:v1.0.0`.
+2. Add a line for it to `START_IMAGES` in `scripts/upgrade_test.py`, with the tag in a comment.
+3. Add it to `from` in the `upgrade_test` matrix, and move the `split` entry to it.
+
 ## How we work
 
 - **Tests first.** Write a failing test, then the fix or feature. A regression gets a test that fails before the fix.
@@ -102,6 +127,7 @@ For each release:
    The test checks only that the quick-start tag matches the current release row. It cannot check that the tag is published.
 3. Merge that pull request right before you publish the release, not earlier. On merge the README changes at once and `docs/` syncs to the wiki, so until the image is pushed the quick start names a tag that does not exist.
 4. Create the release. Paste that version's notes at the top of the body under an `## Upgrade notes` heading, then the generated changelog (sorted by `.github/release.yml`).
+5. Once the image is on Docker Hub, add the release to the upgrade test, as in [Upgrade tests](#upgrade-tests).
 
 ## License
 

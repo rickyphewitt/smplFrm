@@ -20,7 +20,7 @@ from rest_framework import status
 import smplfrm.themes as themes
 from smplfrm.themes import get_all_themes
 from smplfrm.themes.base import Theme
-from smplfrm.themes.classic import ClassicTheme
+from smplfrm.themes.gallery import GalleryTheme
 
 
 class _PreloadingTheme(Theme):
@@ -84,7 +84,7 @@ class TestThemesListJsonApi(TestCase):
 
     def test_list_does_not_expose_preload_fonts(self):
         """Preload font paths are server-side detail and must never be serialized."""
-        with patch.object(themes, "THEME_REGISTRY", [ClassicTheme, _PreloadingTheme]):
+        with patch.object(themes, "THEME_REGISTRY", [GalleryTheme, _PreloadingTheme]):
             response = self.client.get("/api/v1/themes")
         data = response.json()
 
@@ -126,14 +126,21 @@ class TestThemesListJsonApi(TestCase):
         actual_ids = [resource["id"] for resource in data["data"]]
         self.assertEqual(actual_ids, expected_ids[: len(actual_ids)])
 
-    def test_list_contains_classic_theme(self):
-        """The classic theme must be present with its registered attributes."""
+    def test_list_contains_gallery_theme(self):
+        """The gallery theme must be present with its registered attributes."""
         response = self.client.get("/api/v1/themes")
         data = response.json()
 
-        classic = next((r for r in data["data"] if r["id"] == "classic"), None)
-        self.assertIsNotNone(classic)
-        self.assertEqual(classic["attributes"]["label"], "Classic")
+        gallery = next((r for r in data["data"] if r["id"] == "gallery"), None)
+        self.assertIsNotNone(gallery)
+        self.assertEqual(gallery["attributes"]["label"], "Gallery")
+
+    def test_list_no_longer_contains_retired_classic_theme(self):
+        """Classic was retired, so the catalogue must not offer it."""
+        response = self.client.get("/api/v1/themes")
+        ids = [resource["id"] for resource in response.json()["data"]]
+
+        self.assertNotIn("classic", ids)
 
 
 class TestThemesStrictQueryValidation(TestCase):
@@ -155,7 +162,7 @@ class TestThemesStrictQueryValidation(TestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_filter_rejected(self):
-        response = self.client.get("/api/v1/themes?filter[label]=Classic")
+        response = self.client.get("/api/v1/themes?filter[label]=Gallery")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_unknown_parameter_rejected(self):
@@ -182,5 +189,5 @@ class TestThemesMethodRestriction(TestCase):
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
 
     def test_detail_route_not_routed(self):
-        response = self.client.get("/api/v1/themes/classic")
+        response = self.client.get("/api/v1/themes/gallery")
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)

@@ -18,6 +18,10 @@ from rest_framework.test import APIClient
 from rest_framework import status
 
 from smplfrm.models import Config
+from smplfrm.tests.themes.fixture_theme import (
+    ContractFixtureTheme,
+    registry_with_fixture,
+)
 
 
 class TestConfigAPI(TestCase):
@@ -361,6 +365,23 @@ class TestConfigAPI(TestCase):
     def test_update_with_registered_theme_accepted(self):
         """PUT with a registered theme id persists it."""
         custom = Config.objects.create(name="custom-20260101", is_active=False)
+        theme_id = ContractFixtureTheme().id
+        update_data = self._build_update_payload(custom, theme=theme_id)
+
+        with registry_with_fixture():
+            response = self.client.put(
+                f"/api/v1/configs/{custom.external_id}",
+                update_data,
+                content_type="application/vnd.api+json",
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        custom.refresh_from_db()
+        self.assertEqual(custom.theme, theme_id)
+
+    def test_update_with_retired_classic_theme_rejected(self):
+        """Classic is no longer registered, so a PUT naming it is a 400."""
+        custom = Config.objects.create(name="custom-20260101", is_active=False)
         update_data = self._build_update_payload(custom, theme="classic")
 
         response = self.client.put(
@@ -369,9 +390,9 @@ class TestConfigAPI(TestCase):
             content_type="application/vnd.api+json",
         )
 
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         custom.refresh_from_db()
-        self.assertEqual(custom.theme, "classic")
+        self.assertEqual(custom.theme, "gallery")
 
     def test_detail_includes_theme_attribute(self):
         """Detail response includes the theme attribute."""

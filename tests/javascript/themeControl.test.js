@@ -47,7 +47,7 @@ function setupSettingsModal() {
         `;
 }
 
-function configResponse(theme = 'classic') {
+function configResponse(theme = 'harbor') {
   return {
     data: {
       type: 'configs',
@@ -134,7 +134,7 @@ describe('theme control (#setting-theme)', () => {
     global.fetch.mockResolvedValueOnce(
       okResponse(
         themesPage([
-          { id: 'classic', label: 'Classic' },
+          { id: 'harbor', label: 'Harbor' },
           { id: 'dusk', label: 'Dusk' },
         ]),
       ),
@@ -145,14 +145,14 @@ describe('theme control (#setting-theme)', () => {
 
     const select = document.getElementById('setting-theme');
     const values = Array.from(select.options).map((o) => o.value);
-    expect(values).toEqual(['classic', 'dusk']);
+    expect(values).toEqual(['harbor', 'dusk']);
   });
 
   it('follows links.next across multiple pages', async () => {
     global.fetch
       .mockResolvedValueOnce(
         okResponse(
-          themesPage([{ id: 'classic', label: 'Classic' }], {
+          themesPage([{ id: 'harbor', label: 'Harbor' }], {
             next: 'http://localhost:8321/api/v1/themes?page[number]=2',
           }),
         ),
@@ -166,7 +166,7 @@ describe('theme control (#setting-theme)', () => {
 
     const select = document.getElementById('setting-theme');
     const values = Array.from(select.options).map((o) => o.value);
-    expect(values).toEqual(['classic', 'dusk']);
+    expect(values).toEqual(['harbor', 'dusk']);
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -200,7 +200,7 @@ describe('theme control (#setting-theme)', () => {
       global.fetch.mockResolvedValueOnce(
         okResponse(
           themesPage([
-            { id: 'classic', label: 'Classic' },
+            { id: 'harbor', label: 'Harbor' },
             { id: 'dusk', label: 'Dusk' },
           ]),
         ),
@@ -214,7 +214,7 @@ describe('theme control (#setting-theme)', () => {
       global.fetch.mockResolvedValueOnce(
         okResponse(
           themesPage([
-            { id: 'classic', label: 'Classic' },
+            { id: 'harbor', label: 'Harbor' },
             { id: 'dusk', label: 'Dusk' },
           ]),
         ),
@@ -233,7 +233,7 @@ describe('theme control (#setting-theme)', () => {
       global.fetch.mockResolvedValueOnce(
         okResponse(
           themesPage([
-            { id: 'classic', label: 'Classic' },
+            { id: 'harbor', label: 'Harbor' },
             { id: 'dusk', label: 'Dusk' },
           ]),
         ),
