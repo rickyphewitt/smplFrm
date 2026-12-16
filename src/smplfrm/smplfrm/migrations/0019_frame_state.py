@@ -6,10 +6,10 @@ from django.db import migrations, models
 
 
 def add_missing_states(apps, schema_editor):
-    """Gives every live frame that has no state one state row.
+    """Gives every live frame that has no state one pending state row.
 
-    Frames registered before states existed would otherwise read an empty
-    list of states for good, because they never register again.
+    Frames registered before states existed would otherwise have no current
+    state for good, because they never register again.
     """
     Frame = apps.get_model("smplfrm", "Frame")
     FrameState = apps.get_model("smplfrm", "FrameState")
@@ -52,6 +52,19 @@ class Migration(migrations.Migration):
                         to="smplfrm.frame",
                     ),
                 ),
+                (
+                    "state",
+                    models.CharField(
+                        choices=[
+                            ("pending", "Pending"),
+                            ("active", "Active"),
+                            ("blocked", "Blocked"),
+                        ],
+                        default="pending",
+                        max_length=16,
+                    ),
+                ),
+                ("approved_at", models.DateTimeField(blank=True, null=True)),
             ],
             options={
                 "db_table": "frame_state",

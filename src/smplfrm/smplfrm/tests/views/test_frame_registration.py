@@ -12,7 +12,7 @@ from unittest import mock
 from django.conf import settings
 from django.test import Client, TestCase, override_settings
 
-from smplfrm.models import Config, Frame, FrameStatus
+from smplfrm.models import Config, Frame, FrameState, FrameStatus
 from smplfrm.services.frame_service import COOKIE_NAME, hash_credential
 
 IPAD_UA = (
@@ -59,7 +59,8 @@ class TestRegistration(FramePageTestBase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(Frame.objects.count(), 1)
         frame = Frame.objects.get()
-        self.assertEqual(frame.state, Frame.STATE_PENDING)
+        self.assertEqual(frame.current_state.state, FrameState.STATE_PENDING)
+        self.assertEqual(frame.states.count(), 1)
         self.assertEqual(frame.device_type, Frame.DEVICE_DESKTOP)
 
         cookie = response.cookies[COOKIE_NAME]

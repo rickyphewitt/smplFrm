@@ -1230,22 +1230,21 @@ Accept: application/vnd.api+json
         "name": "Tablet (Safari) 4KQ7MZ",
         "description": "",
         "device_type": "tablet",
-        "state": "pending",
         "keep_awake": true,
         "touch_enabled": true,
-        "approved_at": null,
         "created": "2026-12-12T18:01:10Z",
         "updated": "2026-12-12T18:01:10Z"
       },
       "relationships": {
-        "status": { "data": { "type": "frame_statuses", "id": "Hs7Jk8Lm9Np0Qr1S" } }
+        "status": { "data": { "type": "frame_statuses", "id": "Hs7Jk8Lm9Np0Qr1S" } },
+        "state": { "data": { "type": "frame_states", "id": "Zt4Yu6Io8Pa0Sd2F" } }
       }
     }
   ]
 }
 ```
 
-Pending frames come first, then frames by name. `filter[state]` takes `pending`, `active` or `blocked`. `GET /api/v1/frames/{id}` returns one frame.
+Pending frames come first, then frames by name. `filter[state]` takes `pending`, `active` or `blocked` and matches the frame's current state. `GET /api/v1/frames/{id}` returns one frame. The `state` relationship points at the frame's current state (see Frame States); the state values are not repeated here. A value lives on one of `frames`, `frame_states` and `frame_statuses`, never on two.
 
 `device_type` is read from the User-Agent at registration: `phone`, `tablet`, `desktop`, `tv` or `unknown`. iPad Safari sends a Mac User-Agent by default, so an iPad reads as `desktop`. Every new frame gets `keep_awake` and `touch_enabled` on, whatever its device type, so the frame page keeps the screen awake as before.
 
@@ -1303,7 +1302,7 @@ GET /api/v1/frame_states?filter[frame]=aB3dE5fG7hJ9kL1m
 GET /api/v1/frame_states/Zt4Yu6Io8Pa0Sd2F
 ```
 
-A frame reading its own state. A state has its own id, separate from the frame's, so a frame may have more than one state later. For now each frame has exactly one, created with the frame. The frame learns its own frame id from `<body data-frame-id="...">`; the state id is not in the page.
+A frame reading its own state. A state has its own id, separate from the frame's. A state change adds a new state, so past states are kept; the newest is the frame's current state, and the list is newest first. Registration creates the first state, `pending`; for now nothing changes it. The frame learns its own frame id from `<body data-frame-id="...">`; the state id is not in the page.
 
 ```json
 {
@@ -1313,11 +1312,9 @@ A frame reading its own state. A state has its own id, separate from the frame's
       "id": "Zt4Yu6Io8Pa0Sd2F",
       "attributes": {
         "state": "pending",
-        "name": "Tablet (Safari) 4KQ7MZ",
+        "approved_at": null,
         "pairing_code": null,
         "pairing_expires_at": null,
-        "keep_awake": true,
-        "touch_enabled": true,
         "settings_version": null
       },
       "relationships": {
@@ -1332,7 +1329,7 @@ A frame reading its own state. A state has its own id, separate from the frame's
 - `GET /api/v1/frame_states/{id}` returns one state of the cookie's frame. Any other id answers `403`.
 - No cookie, or a cookie for a frame that no longer exists: `401` with code `frame_not_registered`.
 - `filter[frame]` is the only query parameter, and it is accepted on the collection only; on `GET /api/v1/frame_states/{id}` any query parameter answers `400` with code `invalid_query_parameter`. The list is not paged. The response is sent with `Cache-Control: no-store`. `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
-- `state`, `name`, `keep_awake` and `touch_enabled` come from the frame. `pairing_code`, `pairing_expires_at` and `settings_version` are always `null` for now.
+- `state` is `pending`, `active` or `blocked`; `approved_at` is when that state approved the frame, or `null`. Name and flags are on the frame and in the page, not here. `pairing_code`, `pairing_expires_at` and `settings_version` are always `null` for now.
 
 #### Access Scopes
 

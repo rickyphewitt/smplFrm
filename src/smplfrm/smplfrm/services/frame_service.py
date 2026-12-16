@@ -19,7 +19,16 @@ from typing import Optional
 
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import Case, IntegerField, QuerySet, Value, When
+from django.db.models import (
+    Case,
+    IntegerField,
+    OuterRef,
+    Prefetch,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 from django.utils import timezone
 
 from smplfrm.models import Frame, FrameState, FrameStatus
@@ -95,11 +104,18 @@ def _name_suffix() -> str:
     )
 
 
+def _with_current_state(queryset: QuerySet, frame_ref: str) -> QuerySet:
+    """Adds ``_current_state_value``: the state of the frame's newest live
+    state row. ``frame_ref`` names the frame's primary key in ``queryset``."""
+    newest = FrameState.objects.filter(frame=OuterRef(frame_ref)).newest_first()
+    return queryset.annotate(_current_state_value=Subquery(newest.values("state")[:1]))
+
+
 def _ordered(queryset: QuerySet, prefix: str = "") -> QuerySet:
-    """Pending frames first, then by name."""
+    """Pending frames first, then by name. Needs ``_with_current_state``."""
     return queryset.annotate(
         _pending_last=Case(
-            When(**{f"{prefix}state": Frame.STATE_PENDING}, then=Value(0)),
+            When(_current_state_value=FrameState.STATE_PENDING, then=Value(0)),
             default=Value(1),
             output_field=IntegerField(),
         )
@@ -143,7 +159,9 @@ class FrameService:
                         last_ip=ip or None,
                         user_agent=user_agent or None,
                     )
-                    FrameState.objects.create(frame=frame)
+                    frame.__dict__["_current_state"] = FrameState.objects.create(
+                        frame=frame
+                    )
                 return frame, credential
             except IntegrityError:
                 # The random name suffix was taken; try another one.
@@ -153,8 +171,8 @@ class FrameService:
     def from_credential(self, credential: Optional[str]) -> Optional[Frame]:
         """The live frame holding this credential, or None.
 
-        The frame is cached by credential hash, so a known frame costs no
-        database query on most requests.
+        The frame is cached by credential hash together with its current
+        state, so a known frame costs no database query on most requests.
         """
         if not credential or len(credential) > 128:
             return None
@@ -170,6 +188,7 @@ class FrameService:
             frame = Frame.objects.filter(credential_hash=digest, deleted=False).first()
             if frame is None:
                 return None
+            frame.__dict__["_current_state"] = FrameState.objects.current_for(frame)
             if key:
                 try:
                     cache.set(key, frame, timeout=_FRAME_CACHE_SECONDS)
@@ -254,19 +273,35 @@ class FrameService:
             fields = None
         return {"seen": row["last_seen"], "fields": fields}
 
+    @staticmethod
+    def current_state(frame: Frame) -> Optional[FrameState]:
+        """The frame's current state: its newest live state row."""
+        return FrameState.objects.current_for(frame)
+
     def list_for_api(self, state: Optional[str] = None) -> QuerySet[Frame]:
-        """Live frames, pending first, then by name."""
-        queryset = Frame.objects.filter(deleted=False).select_related("status")
+        """Live frames, pending first, then by name, with current states.
+
+        ``state`` keeps frames whose current state has that value.
+        """
+        queryset = _with_current_state(
+            Frame.objects.filter(deleted=False).select_related("status"), "pk"
+        ).prefetch_related(
+            Prefetch(
+                "states",
+                queryset=FrameState.objects.newest_first(),
+                to_attr="_live_states",
+            )
+        )
         if state is not None:
-            queryset = queryset.filter(state=state)
+            queryset = queryset.filter(_current_state_value=state)
         return _ordered(queryset)
 
     def list_states_for_frame(self, frame: Frame) -> QuerySet[FrameState]:
-        """This frame's own states, oldest first."""
+        """This frame's own states, newest first."""
         return (
-            FrameState.objects.filter(frame=frame, deleted=False, frame__deleted=False)
+            FrameState.objects.filter(frame=frame, frame__deleted=False)
+            .newest_first()
             .select_related("frame")
-            .order_by("created", "pk")
         )
 
     def list_statuses_for_api(
@@ -278,7 +313,7 @@ class FrameService:
         ).select_related("frame")
         if frame_ext_id is not None:
             queryset = queryset.filter(frame__external_id=frame_ext_id)
-        return _ordered(queryset, prefix="frame__")
+        return _ordered(_with_current_state(queryset, "frame_id"), prefix="frame__")
 
     @staticmethod
     def health(status: FrameStatus, refresh_interval_ms: int, now=None) -> str:

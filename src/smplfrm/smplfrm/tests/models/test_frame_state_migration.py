@@ -1,4 +1,4 @@
-"""The migration that adds frame states gives existing frames a state.
+"""The migration that adds frame states gives existing frames a pending state.
 
 Runs the real migration with Django's MigrationExecutor: the database is
 moved back to the migration before it, frames are saved with the old
@@ -25,7 +25,7 @@ class TestFrameStateMigration(TransactionTestCase):
         executor = MigrationExecutor(connection)
         executor.migrate(executor.loader.graph.leaf_nodes())
 
-    def test_each_live_frame_gets_one_state_and_reverse_runs(self):
+    def test_each_live_frame_gets_one_pending_state_and_reverse_runs(self):
         old_apps = self.migrate(BEFORE)
         Frame = old_apps.get_model(APP, "Frame")
         Frame.objects.all().delete()
@@ -36,6 +36,8 @@ class TestFrameStateMigration(TransactionTestCase):
         FrameState = new_apps.get_model(APP, "FrameState")
         states = list(FrameState.objects.all())
         self.assertEqual([state.frame_id for state in states], [live.pk])
+        self.assertEqual(states[0].state, "pending")
+        self.assertIsNone(states[0].approved_at)
         self.assertEqual(len(states[0].external_id), 16)
         self.assertIsNotNone(states[0].created)
 

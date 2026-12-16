@@ -8,16 +8,9 @@ class Frame(ModelBase):
 
     The browser proves which frame it is with a random credential kept in an
     HttpOnly cookie. Only the SHA-256 hash of that credential is stored here.
+    Whether the frame is pending, active or blocked lives on its newest
+    ``FrameState`` row (see ``current_state``).
     """
-
-    STATE_PENDING = "pending"
-    STATE_ACTIVE = "active"
-    STATE_BLOCKED = "blocked"
-    STATE_CHOICES = [
-        (STATE_PENDING, "Pending"),
-        (STATE_ACTIVE, "Active"),
-        (STATE_BLOCKED, "Blocked"),
-    ]
 
     DEVICE_PHONE = "phone"
     DEVICE_TABLET = "tablet"
@@ -37,14 +30,10 @@ class Frame(ModelBase):
     device_type = models.CharField(
         max_length=16, choices=DEVICE_TYPE_CHOICES, default=DEVICE_UNKNOWN
     )
-    state = models.CharField(
-        max_length=16, choices=STATE_CHOICES, default=STATE_PENDING
-    )
     keep_awake = models.BooleanField(default=True)
     touch_enabled = models.BooleanField(default=True)
     # Hex SHA-256 of the cookie credential. Never serialized or logged.
     credential_hash = models.CharField(max_length=64, unique=True)
-    approved_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         db_table = "frame"
@@ -57,6 +46,11 @@ class Frame(ModelBase):
                 name="uniq_frame_name",
             ),
         ]
+
+    @property
+    def current_state(self):
+        """This frame's current state: its newest live ``FrameState`` row."""
+        return FrameState.objects.current_for(self)
 
 
 class FrameStatus(ModelBase):
@@ -96,15 +90,50 @@ class FrameStatus(ModelBase):
         db_table = "frame_status"
 
 
-class FrameState(ModelBase):
-    """What a frame reads about itself, with its own id.
+class FrameStateQuerySet(models.QuerySet):
+    def newest_first(self):
+        """Live states, newest first: created time, then id for a tie."""
+        return self.filter(deleted=False).order_by("-created", "-pk")
 
-    One row per frame for now, created with the frame. The foreign key is
-    not unique on purpose, so past states can be kept later as more rows.
-    The state, name and flags themselves are read from the frame.
+    def current_for(self, frame):
+        """The frame's current state, or None.
+
+        Uses the state kept on the frame object when there is one (set when
+        the frame is cached, or by a list prefetch), so a cached frame costs
+        no query.
+        """
+        if "_current_state" in frame.__dict__:
+            return frame.__dict__["_current_state"]
+        prefetched = getattr(frame, "_live_states", None)
+        if prefetched is not None:
+            return prefetched[0] if prefetched else None
+        return self.filter(frame=frame).newest_first().first()
+
+
+class FrameState(ModelBase):
+    """One state of a frame: pending, active or blocked.
+
+    A state change adds a new row, so past states can be kept; the newest
+    live row is the frame's current state. The foreign key is not unique on
+    purpose. Registration creates the first row, pending.
     """
 
+    STATE_PENDING = "pending"
+    STATE_ACTIVE = "active"
+    STATE_BLOCKED = "blocked"
+    STATE_CHOICES = [
+        (STATE_PENDING, "Pending"),
+        (STATE_ACTIVE, "Active"),
+        (STATE_BLOCKED, "Blocked"),
+    ]
+
     frame = models.ForeignKey(Frame, on_delete=models.CASCADE, related_name="states")
+    state = models.CharField(
+        max_length=16, choices=STATE_CHOICES, default=STATE_PENDING
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    objects = FrameStateQuerySet.as_manager()
 
     class Meta:
         db_table = "frame_state"

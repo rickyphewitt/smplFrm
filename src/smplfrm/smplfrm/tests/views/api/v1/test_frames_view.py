@@ -27,11 +27,11 @@ class FrameApiTestBase(TestCase):
         Config.objects.get_or_create(is_active=True, defaults={"name": "test"})
         self.service = FrameService()
 
-    def make_frame(self, name, state=Frame.STATE_PENDING):
+    def make_frame(self, name, state=FrameState.STATE_PENDING):
         frame, credential = self.service.register(UA, "10.0.0.5")
-        Frame.objects.filter(pk=frame.pk).update(name=name, state=state)
-        frame.refresh_from_db()
-        return frame, credential
+        Frame.objects.filter(pk=frame.pk).update(name=name)
+        FrameState.objects.filter(frame=frame).update(state=state)
+        return Frame.objects.get(pk=frame.pk), credential
 
     def client_for(self, credential):
         client = Client()
@@ -46,9 +46,9 @@ class FrameApiTestBase(TestCase):
 
 class TestFrames(FrameApiTestBase):
     def test_list_puts_pending_frames_first_then_orders_by_name(self):
-        self.make_frame("b-active", Frame.STATE_ACTIVE)
+        self.make_frame("b-active", FrameState.STATE_ACTIVE)
         self.make_frame("z-pending")
-        self.make_frame("a-active", Frame.STATE_ACTIVE)
+        self.make_frame("a-active", FrameState.STATE_ACTIVE)
         response = Client().get("/api/v1/frames")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], JSONAPI)
@@ -67,10 +67,8 @@ class TestFrames(FrameApiTestBase):
                 "name",
                 "description",
                 "device_type",
-                "state",
                 "keep_awake",
                 "touch_enabled",
-                "approved_at",
                 "created",
                 "updated",
             },
@@ -79,6 +77,27 @@ class TestFrames(FrameApiTestBase):
         self.assertEqual(status["type"], "frame_statuses")
         self.assertEqual(status["id"], frame.status.external_id)
         self.assertNotEqual(status["id"], frame.external_id)
+        state = data["relationships"]["state"]["data"]
+        self.assertEqual(
+            state,
+            {
+                "type": "frame_states",
+                "id": FrameState.objects.get(frame=frame).external_id,
+            },
+        )
+
+    def test_state_relationship_points_at_the_newest_state(self):
+        frame, _ = self.make_frame("Kitchen")
+        newer = FrameState.objects.create(frame=frame, state=FrameState.STATE_ACTIVE)
+        response = Client().get("/api/v1/frames?filter[state]=active")
+        data = response.json()["data"]
+        self.assertEqual(len(data), 1)
+        self.assertEqual(
+            data[0]["relationships"]["state"]["data"]["id"], newer.external_id
+        )
+        self.assertEqual(
+            Client().get("/api/v1/frames?filter[state]=pending").json()["data"], []
+        )
 
     def test_credential_hash_is_never_serialized(self):
         frame, _ = self.make_frame("Kitchen")
@@ -87,7 +106,7 @@ class TestFrames(FrameApiTestBase):
         self.assertNotIn("credential", body)
 
     def test_filter_by_state(self):
-        self.make_frame("Kitchen", Frame.STATE_ACTIVE)
+        self.make_frame("Kitchen", FrameState.STATE_ACTIVE)
         self.make_frame("Hall")
         response = Client().get("/api/v1/frames?filter[state]=active")
         names = [item["attributes"]["name"] for item in response.json()["data"]]
@@ -157,7 +176,7 @@ class TestFrameStatuses(FrameApiTestBase):
         )
 
     def test_list_follows_the_frames_order_and_filters_by_frame(self):
-        active, _ = self.make_frame("a-active", Frame.STATE_ACTIVE)
+        active, _ = self.make_frame("a-active", FrameState.STATE_ACTIVE)
         pending, _ = self.make_frame("z-pending")
         response = Client().get("/api/v1/frame_statuses")
         frame_ids = [
@@ -208,17 +227,25 @@ class TestFrameStates(FrameApiTestBase):
             data[0]["attributes"],
             {
                 "state": "pending",
-                "name": "Kitchen",
+                "approved_at": None,
                 "pairing_code": None,
                 "pairing_expires_at": None,
-                "keep_awake": True,
-                "touch_enabled": True,
                 "settings_version": None,
             },
         )
         self.assertEqual(
             data[0]["relationships"]["frame"]["data"],
             {"type": "frames", "id": frame.external_id},
+        )
+
+    def test_filter_lists_the_frames_states_newest_first(self):
+        frame, credential = self.make_frame("Kitchen")
+        first = FrameState.objects.get(frame=frame)
+        newer = FrameState.objects.create(frame=frame, state=FrameState.STATE_ACTIVE)
+        data = self.own_states(frame, credential).json()["data"]
+        self.assertEqual(
+            [(item["id"], item["attributes"]["state"]) for item in data],
+            [(newer.external_id, "active"), (first.external_id, "pending")],
         )
 
     def test_filter_returns_only_the_frames_own_states(self):
@@ -319,7 +346,7 @@ class TestDisplayRouteQueryCost(FrameApiTestBase):
         return len(queries.captured_queries)
 
     def test_cached_frame_adds_at_most_one_query_to_the_image_list(self):
-        _, credential = self.make_frame("Kitchen", Frame.STATE_ACTIVE)
+        _, credential = self.make_frame("Kitchen", FrameState.STATE_ACTIVE)
         baseline = self.queries_for_image_list(Client())
         client = self.client_for(credential)
         self.queries_for_image_list(client)  # warms the frame and status cache

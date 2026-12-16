@@ -17,6 +17,10 @@ class FrameSerializer(serializers.ModelSerializer):
 
     id = serializers.CharField(source="external_id", read_only=True)
     status = ExternalIdResourceRelatedField(read_only=True)
+    # The frame's current state; the state values live there only.
+    state = ExternalIdResourceRelatedField(
+        source="current_state", read_only=True, model=FrameState
+    )
 
     class Meta:
         model = Frame
@@ -26,18 +30,18 @@ class FrameSerializer(serializers.ModelSerializer):
             "name",
             "description",
             "device_type",
-            "state",
             "keep_awake",
             "touch_enabled",
-            "approved_at",
             "created",
             "updated",
             "status",
+            "state",
         ]
         read_only_fields = fields
 
     included_serializers = {
         "status": "smplfrm.views.serializers.v1.frame_serializer.FrameStatusSerializer",
+        "state": "smplfrm.views.serializers.v1.frame_serializer.FrameStateSerializer",
     }
 
     class JSONAPIMeta:
@@ -92,22 +96,16 @@ class FrameStatusSerializer(serializers.ModelSerializer):
 
 
 class FrameStateSerializer(serializers.ModelSerializer):
-    """What a frame reads about itself.
+    """One state of a frame: pending, active or blocked, with its own id.
 
-    The state has its own id. The state, name and flags are read from the
-    frame it belongs to.
+    Name and flags are not repeated here; they are on the frame and in the
+    page.
 
     shortcut: the pairing code and settings version are always null until
     pairing and live settings changes ship.
     """
 
     id = serializers.CharField(source="external_id", read_only=True)
-    state = serializers.CharField(source="frame.state", read_only=True)
-    name = serializers.CharField(source="frame.name", read_only=True)
-    keep_awake = serializers.BooleanField(source="frame.keep_awake", read_only=True)
-    touch_enabled = serializers.BooleanField(
-        source="frame.touch_enabled", read_only=True
-    )
     pairing_code = serializers.SerializerMethodField()
     pairing_expires_at = serializers.SerializerMethodField()
     settings_version = serializers.SerializerMethodField()
@@ -119,11 +117,9 @@ class FrameStateSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "state",
-            "name",
+            "approved_at",
             "pairing_code",
             "pairing_expires_at",
-            "keep_awake",
-            "touch_enabled",
             "settings_version",
             "frame",
         ]

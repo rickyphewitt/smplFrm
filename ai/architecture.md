@@ -6,7 +6,8 @@ smplFrm is a Django application that serves a digital photo frame UI. It uses Ce
 ## Directory Structure
 ```
 src/smplfrm/smplfrm/
-  models/          # Django models (Config, Image, Task, Frame, FrameStatus, FrameState, etc.)
+  models/          # Django models (Config, Image, Task, Frame, FrameStatus, FrameState, etc.);
+                   # a frame's current state is its newest live FrameState row
   services/        # Core business logic (ImageService, CacheService, etc.)
   middleware/      # Request middleware (frame from its cookie, display status log)
   views/           # Django views and DRF viewsets

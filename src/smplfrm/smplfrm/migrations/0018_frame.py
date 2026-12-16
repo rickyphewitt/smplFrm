@@ -51,22 +51,9 @@ class Migration(migrations.Migration):
                         max_length=16,
                     ),
                 ),
-                (
-                    "state",
-                    models.CharField(
-                        choices=[
-                            ("pending", "Pending"),
-                            ("active", "Active"),
-                            ("blocked", "Blocked"),
-                        ],
-                        default="pending",
-                        max_length=16,
-                    ),
-                ),
                 ("keep_awake", models.BooleanField(default=True)),
                 ("touch_enabled", models.BooleanField(default=True)),
                 ("credential_hash", models.CharField(max_length=64, unique=True)),
-                ("approved_at", models.DateTimeField(blank=True, null=True)),
             ],
             options={
                 "db_table": "frame",

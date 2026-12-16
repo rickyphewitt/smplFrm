@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from smplfrm.models import Frame, FrameStatus
+from smplfrm.models import Frame, FrameState, FrameStatus
 from smplfrm.services.frame_service import FrameService, hash_credential
 from smplfrm.tests.services.test_frame_device_type import ANDROID_TABLET, FIRE_TV
 
@@ -40,7 +40,8 @@ class TestRegister(TestCase):
     def test_new_frame_is_pending_with_a_status_row(self):
         frame, credential = FrameService().register(PHONE_UA, "10.0.0.5")
         frame.refresh_from_db()
-        self.assertEqual(frame.state, Frame.STATE_PENDING)
+        self.assertEqual(frame.current_state.state, FrameState.STATE_PENDING)
+        self.assertEqual(frame.states.count(), 1)
         self.assertEqual(frame.device_type, Frame.DEVICE_PHONE)
         self.assertTrue(frame.name.startswith("Phone (Mobile Safari) "))
         self.assertEqual(frame.status.last_ip, "10.0.0.5")
@@ -93,6 +94,25 @@ class TestFromCredential(TestCase):
         self.assertEqual(service.from_credential(credential).pk, frame.pk)
         with self.assertNumQueries(0):
             self.assertEqual(service.from_credential(credential).pk, frame.pk)
+
+    def test_cached_frame_carries_its_current_state(self):
+        service = FrameService()
+        frame, credential = service.register(PHONE_UA, "10.0.0.5")
+        state = FrameState.objects.get(frame=frame)
+        service.from_credential(credential)
+        with self.assertNumQueries(0):
+            cached = service.from_credential(credential)
+            self.assertEqual(FrameService.current_state(cached).pk, state.pk)
+            self.assertEqual(cached.current_state.state, FrameState.STATE_PENDING)
+
+    def test_current_state_is_the_newest_live_row(self):
+        frame, _ = FrameService().register(PHONE_UA, "10.0.0.5")
+        frame = Frame.objects.get(pk=frame.pk)
+        newer = FrameState.objects.create(frame=frame, state=FrameState.STATE_ACTIVE)
+        FrameState.objects.create(
+            frame=frame, state=FrameState.STATE_BLOCKED, deleted=True
+        )
+        self.assertEqual(FrameService.current_state(frame).pk, newer.pk)
 
     def test_unknown_or_missing_credential_gives_none(self):
         service = FrameService()

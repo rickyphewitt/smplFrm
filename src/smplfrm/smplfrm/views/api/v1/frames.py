@@ -12,7 +12,7 @@ from rest_framework import mixins, viewsets
 
 from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
 from smplfrm.jsonapi.exceptions import InvalidQueryParameterError
-from smplfrm.models import Frame
+from smplfrm.models import FrameState
 from smplfrm.services.config_service import ConfigService
 from smplfrm.services.frame_service import FrameService
 from smplfrm.views.access import AdminAccess, FrameSelfAccess
@@ -22,7 +22,7 @@ from smplfrm.views.serializers.v1.frame_serializer import (
     FrameStatusSerializer,
 )
 
-_STATES = {choice for choice, _ in Frame.STATE_CHOICES}
+_STATES = {choice for choice, _ in FrameState.STATE_CHOICES}
 
 
 class _FrameViewSetBase(StrictQueryMixin, viewsets.GenericViewSet):
@@ -49,7 +49,7 @@ class FrameViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewS
 
     Supports:
     - GET /frames - live frames, pending first, then by name (paginated)
-    - GET /frames?filter[state]=pending|active|blocked
+    - GET /frames?filter[state]=pending|active|blocked - by current state
     - GET /frames/{external_id} - detail
 
     Security:
