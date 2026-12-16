@@ -1331,7 +1331,7 @@ A frame reading its own state. A state has its own id, separate from the frame's
 - `filter[frame]` is required on the collection, and it must be the frame named by the cookie. A missing filter answers `400` with code `filter_required`. Another frame's id, or an unknown id, answers `403`.
 - `GET /api/v1/frame_states/{id}` returns one state of the cookie's frame. Any other id answers `403`.
 - No cookie, or a cookie for a frame that no longer exists: `401` with code `frame_not_registered`.
-- Only `filter[frame]` is accepted as a query parameter; the list is not paged. The response is sent with `Cache-Control: no-store`. `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
+- `filter[frame]` is the only query parameter, and it is accepted on the collection only; on `GET /api/v1/frame_states/{id}` any query parameter answers `400` with code `invalid_query_parameter`. The list is not paged. The response is sent with `Cache-Control: no-store`. `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
 - `state`, `name`, `keep_awake` and `touch_enabled` come from the frame. `pairing_code`, `pairing_expires_at` and `settings_version` are always `null` for now.
 
 #### Access Scopes

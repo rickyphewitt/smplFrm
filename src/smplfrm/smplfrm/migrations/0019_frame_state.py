@@ -5,6 +5,18 @@ import smplfrm.models.base
 from django.db import migrations, models
 
 
+def add_missing_states(apps, schema_editor):
+    """Gives every live frame that has no state one state row.
+
+    Frames registered before states existed would otherwise read an empty
+    list of states for good, because they never register again.
+    """
+    Frame = apps.get_model("smplfrm", "Frame")
+    FrameState = apps.get_model("smplfrm", "FrameState")
+    missing = Frame.objects.filter(deleted=False, states__isnull=True)
+    FrameState.objects.bulk_create(FrameState(frame=frame) for frame in missing)
+
+
 class Migration(migrations.Migration):
     dependencies = [
         ("smplfrm", "0018_frame"),
@@ -45,4 +57,6 @@ class Migration(migrations.Migration):
                 "db_table": "frame_state",
             },
         ),
+        # Going back drops the table, so there is nothing to undo.
+        migrations.RunPython(add_missing_states, migrations.RunPython.noop),
     ]

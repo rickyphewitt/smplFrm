@@ -286,6 +286,14 @@ class TestFrameStates(FrameApiTestBase):
         self.assert_error(client.patch(detail, {}, content_type=JSONAPI), 405)
         self.assert_error(client.delete(detail), 405)
 
+    def test_detail_route_rejects_the_frame_filter(self):
+        frame, credential = self.make_frame("Kitchen")
+        state = FrameState.objects.get(frame=frame)
+        response = self.client_for(credential).get(
+            f"{self.URI}/{state.external_id}?filter[frame]={frame.external_id}"
+        )
+        self.assert_error(response, 400, "invalid_query_parameter")
+
     def test_only_the_frame_filter_is_accepted(self):
         frame, credential = self.make_frame("Kitchen")
         client = self.client_for(credential)

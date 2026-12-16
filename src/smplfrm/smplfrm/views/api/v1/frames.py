@@ -119,8 +119,8 @@ class FrameStateViewSet(
     - GET /frame_states/{state id} - one of the cookie frame's own states;
       any other id answers 403
 
-    No cookie answers 401 ``frame_not_registered``. Only ``filter[frame]``
-    is accepted as a query parameter. The response is never cached: the
+    No cookie answers 401 ``frame_not_registered``. ``filter[frame]`` is
+    the only query parameter, on the collection only. The response is never cached: the
     frame polls it to see changes.
     """
 
@@ -129,6 +129,14 @@ class FrameStateViewSet(
     permission_classes = [FrameSelfAccess]
     allowed_query_params = set()
     allowed_filters = {"frame"}
+
+    def _validate_query_params(self, request):
+        """``filter[frame]`` picks the frame on the collection only; a detail
+        route names its state already, so any filter there is rejected."""
+        if self.action != "list":
+            for param in request.query_params:
+                raise InvalidQueryParameterError(param)
+        super()._validate_query_params(request)
 
     def get_queryset(self):
         # Only the cookie frame's own states, so a detail id from another
