@@ -826,10 +826,10 @@ Accept: application/vnd.api+json
   "data": [
     {
       "type": "themes",
-      "id": "classic",
+      "id": "gallery",
       "attributes": {
-        "label": "Classic",
-        "description": "The original smplFrm look"
+        "label": "Gallery",
+        "description": "A quiet wall label beside the photo"
       }
     }
   ],

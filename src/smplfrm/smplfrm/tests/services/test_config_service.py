@@ -4,6 +4,12 @@ from unittest.mock import patch
 from smplfrm.models import Config
 from smplfrm.services.config_service import ConfigService, PRESET_PREFIX, CONFIG_LIMIT
 from smplfrm.themes import DEFAULT_THEME_ID
+from smplfrm.tests.themes.fixture_theme import (
+    ContractFixtureTheme,
+    registry_with_fixture,
+)
+
+FIXTURE_THEME_ID = ContractFixtureTheme().id
 
 
 class TestConfigService(TestCase):
@@ -84,15 +90,26 @@ class TestConfigService(TestCase):
         self.assertFalse(config.display_date)
         self.assertEqual(config.image_refresh_interval, 45000)
 
-    @patch("smplfrm.services.config_service.SMPL_FRM_THEME", "classic")
+    @patch("smplfrm.services.config_service.SMPL_FRM_THEME", FIXTURE_THEME_ID)
     def test_load_config_seeds_theme_from_env_var_on_first_creation(self):
         """A valid SMPL_FRM_THEME seeds a freshly created config."""
+        Config.objects.all().delete()
+
+        with registry_with_fixture():
+            service = ConfigService()
+            config = service.load_config()
+
+        self.assertEqual(config.theme, FIXTURE_THEME_ID)
+
+    @patch("smplfrm.services.config_service.SMPL_FRM_THEME", "classic")
+    def test_load_config_falls_back_to_default_for_retired_classic_env_var(self):
+        """SMPL_FRM_THEME=classic names a retired theme, so Gallery is seeded."""
         Config.objects.all().delete()
 
         service = ConfigService()
         config = service.load_config()
 
-        self.assertEqual(config.theme, "classic")
+        self.assertEqual(config.theme, DEFAULT_THEME_ID)
 
     @patch("smplfrm.services.config_service.SMPL_FRM_THEME", "not-a-real-theme")
     def test_load_config_falls_back_to_default_for_invalid_env_var(self):
@@ -106,14 +123,17 @@ class TestConfigService(TestCase):
 
     def test_load_config_does_not_change_theme_on_existing_config(self):
         """An existing config's theme is left untouched regardless of env var."""
-        self.config.theme = "classic"
+        self.config.theme = FIXTURE_THEME_ID
         self.config.save()
 
-        with patch("smplfrm.services.config_service.SMPL_FRM_THEME", "classic"):
+        with (
+            registry_with_fixture(),
+            patch("smplfrm.services.config_service.SMPL_FRM_THEME", "gallery"),
+        ):
             service = ConfigService()
             config = service.load_config()
 
-        self.assertEqual(config.theme, "classic")
+        self.assertEqual(config.theme, FIXTURE_THEME_ID)
 
     def test_read_config(self):
         """Test reading a config by external ID."""
@@ -275,12 +295,12 @@ class TestApplyPreset(TestCase):
 
     def test_apply_preserves_theme(self):
         """Theme must be copied, or editing settings on a preset silently resets it."""
-        self.active.theme = "classic"
+        self.active.theme = FIXTURE_THEME_ID
         self.active.save()
 
         result = self.service.apply_preset()
 
-        self.assertEqual(result.theme, "classic")
+        self.assertEqual(result.theme, FIXTURE_THEME_ID)
 
     def test_apply_raises_when_active_is_custom(self):
         """Test that apply raises ValueError when active config is custom."""

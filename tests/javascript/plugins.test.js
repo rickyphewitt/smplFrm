@@ -197,6 +197,26 @@ describe('Plugins Tab', () => {
     expect(spotifyToggle.checked).toBe(false);
   });
 
+  it('names each enable toggle after its plugin for screen readers', async () => {
+    const mockData = makeJsonApiListResponse([
+      { id: 'p1', name: 'weather', description: 'Weather data' },
+      { id: 'p2', name: 'spotify', description: 'Now playing' },
+    ]);
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve(mockData),
+    });
+
+    const { loadPlugins } =
+      await import('../../src/smplfrm/smplfrm/static/main.js');
+    await loadPlugins();
+
+    const labels = Array.from(
+      document.querySelectorAll('#plugin-list-body .plugin-toggle'),
+    ).map((toggle) => toggle.getAttribute('aria-label'));
+    expect(labels).toEqual(['weather', 'spotify']);
+  });
+
   it('should update configPlugins when toggle is changed', async () => {
     const mockData = makeJsonApiListResponse([
       { id: 'p1', name: 'spotify', description: 'Now playing' },
