@@ -67,17 +67,21 @@ The upgrade test runs in the same workflow as the PR image build. If any leg fai
 
 It also runs on every push to `main` and on every published release, against the image just pushed to Docker Hub (pulled by digest). Those images are already public when the test runs, so a red leg there does not stop them: it marks the run red so the release can be fixed or pulled.
 
-A red leg on a release run means users who pull `latest` may already have an image that does not upgrade cleanly. Someone with Docker Hub access then points `latest` and `vX.Y` back to the previous release's digest, and ships a fix as the next patch release:
+A red leg on a release run means users who pull `latest` may already have an image that does not upgrade cleanly. First re-run the failed legs once: a Docker Hub or runner problem can also turn a leg red. Roll back only if the same leg fails again. Then someone with Docker Hub access points `latest` and `vX.Y` back to the previous release's digest, and ships a fix as the next patch release.
+
+Skip `vX.Y` if the bad release was `X.Y.0`; skip `latest` if it was a prerelease. Get `<previous-digest>` with `docker buildx imagetools inspect smplfrm/smplfrm:v<previous>`; its `Digest:` line prints `sha256:...`, which replaces the whole `sha256:<previous-digest>`.
 
 ```bash
 docker buildx imagetools create -t smplfrm/smplfrm:latest -t smplfrm/smplfrm:vX.Y smplfrm/smplfrm@sha256:<previous-digest>
 ```
 
-The old name `dke39vsh3gghs/smplfrm` has its own copy of those tags, so it needs the same fix, logged in to that account:
+Until the old name is retired (see `OLD_IMAGE` in `.github/workflows/docker.yml`), `dke39vsh3gghs/smplfrm` has its own copy of those tags, so it needs the same fix, logged in to that account:
 
 ```bash
 docker buildx imagetools create -t dke39vsh3gghs/smplfrm:latest -t dke39vsh3gghs/smplfrm:vX.Y smplfrm/smplfrm@sha256:<previous-digest>
 ```
+
+Users who already pulled the bad image may need a restore from backup: its migrations may already have changed their database, and older code may not run on it. Check what the bad release's migration changed first.
 
 Run it yourself with Docker and Python 3.10+:
 

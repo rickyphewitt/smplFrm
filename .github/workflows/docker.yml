@@ -27,7 +27,8 @@ env:
   PR_IMAGE: smplfrm/smplfrm-pr # local tag only; docker-pr-publish.yml pushes it
   # Transition: main and release tags are also copied to the old name.
   # Planned for 2 releases. To end it, delete OLD_IMAGE and the step
-  # "Copy tags to the old image name (transition)" below.
+  # "Copy tags to the old image name (transition)" below, and the old-name
+  # rollback command in CONTRIBUTING.md ("Upgrade tests").
   OLD_IMAGE: dke39vsh3gghs/smplfrm
 
 jobs:
@@ -216,7 +217,8 @@ jobs:
       # touched. skopeo --preserve-digests keeps the same digest, so the
       # attestation above also verifies under the old name. A failure here
       # warns and never fails the release. To end the transition, delete this
-      # step and OLD_IMAGE, then the two old secrets.
+      # step and OLD_IMAGE, then the two old secrets and the old-name
+      # rollback command in CONTRIBUTING.md.
       - name: Copy tags to the old image name (transition)
         continue-on-error: true
         env:
