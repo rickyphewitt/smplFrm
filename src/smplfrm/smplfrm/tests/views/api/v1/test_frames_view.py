@@ -301,13 +301,17 @@ class TestFrameStates(FrameApiTestBase):
                 self.assert_error(Client().get(f"{self.URI}/{state_id}"), 403)
 
     def test_write_methods_are_not_allowed(self):
-        frame, credential = self.make_frame("Kitchen")
-        client = self.client_for(credential)
+        frame, _ = self.make_frame("Kitchen")
+        client = Client()
+        collection = f"{self.URI}?filter[frame]={frame.external_id}"
         detail = f"{self.URI}/{FrameState.objects.get(frame=frame).external_id}"
-        self.assert_error(client.post(self.URI, {}, content_type=JSONAPI), 405)
-        self.assert_error(client.put(detail, {}, content_type=JSONAPI), 405)
-        self.assert_error(client.patch(detail, {}, content_type=JSONAPI), 405)
-        self.assert_error(client.delete(detail), 405)
+        for url in (collection, self.URI, detail):
+            with self.subTest(url):
+                self.assert_error(client.post(url, {}, content_type=JSONAPI), 405)
+                self.assert_error(client.put(url, {}, content_type=JSONAPI), 405)
+                self.assert_error(client.patch(url, {}, content_type=JSONAPI), 405)
+                self.assert_error(client.delete(url), 405)
+                self.assertEqual(client.options(url).status_code, 200)
 
     def test_detail_route_rejects_the_frame_filter(self):
         frame, credential = self.make_frame("Kitchen")

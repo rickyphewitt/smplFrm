@@ -1,4 +1,4 @@
-"""JSON:API serializers for frames, their statuses and a frame's own state.
+"""JSON:API serializers for frames, their statuses and the states of a frame.
 
 The credential hash is never serialized.
 """

@@ -1,4 +1,4 @@
-"""Frame API views: frames, their statuses, and a frame's own state.
+"""Frame API views: frames, their statuses, and the states of a frame.
 
 Frames are created only by the frame page, never through the API, so there
 is no POST. These routes are read-only for now; PATCH, PUT, POST and DELETE
@@ -127,7 +127,7 @@ class FrameStateViewSet(
     def _validate_query_params(self, request):
         """``filter[frame]`` picks the frame on the collection only; a detail
         route names its state already, so any filter there is rejected."""
-        if self.action != "list":
+        if self.action == "retrieve":
             for param in request.query_params:
                 raise InvalidQueryParameterError(param)
         super()._validate_query_params(request)
@@ -143,7 +143,8 @@ class FrameStateViewSet(
         return self.service.list_states_for_api(frame_ext_id=frame_ext_id)
 
     def paginate_queryset(self, queryset):
-        # One state per frame for now; no paging.
+        # A frame has few states so far, so the list is not paged. Revisit
+        # paging when state changes start adding rows.
         return None
 
     def finalize_response(self, request, response, *args, **kwargs):

@@ -102,7 +102,7 @@ class TestFromCredential(TestCase):
         service.from_credential(credential)
         with self.assertNumQueries(0):
             cached = service.from_credential(credential)
-            self.assertEqual(FrameService.current_state(cached).pk, state.pk)
+            self.assertEqual(cached.current_state.pk, state.pk)
             self.assertEqual(cached.current_state.state, FrameState.STATE_PENDING)
 
     def test_current_state_is_the_newest_live_row(self):
@@ -112,7 +112,7 @@ class TestFromCredential(TestCase):
         FrameState.objects.create(
             frame=frame, state=FrameState.STATE_BLOCKED, deleted=True
         )
-        self.assertEqual(FrameService.current_state(frame).pk, newer.pk)
+        self.assertEqual(frame.current_state.pk, newer.pk)
 
     def test_unknown_or_missing_credential_gives_none(self):
         service = FrameService()

@@ -273,11 +273,6 @@ class FrameService:
             fields = None
         return {"seen": row["last_seen"], "fields": fields}
 
-    @staticmethod
-    def current_state(frame: Frame) -> Optional[FrameState]:
-        """The frame's current state: its newest live state row."""
-        return FrameState.objects.current_for(frame)
-
     def list_for_api(self, state: Optional[str] = None) -> QuerySet[Frame]:
         """Live frames, pending first, then by name, with current states.
 
