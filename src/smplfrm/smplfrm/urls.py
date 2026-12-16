@@ -25,6 +25,7 @@ from smplfrm.views.api.v1 import (
     images,
     images_metadata,
     config,
+    frames,
     tasks,
     plugins,
     themes,
@@ -61,6 +62,14 @@ api_v1_router.register(
     r"library_filter_settings",
     library_filter_settings.LibraryFilterSettingsViewSet,
     basename="library_filter_settings",
+)
+
+api_v1_router.register(r"frames", frames.FrameViewSet, basename="frames")
+api_v1_router.register(
+    r"frame_statuses", frames.FrameStatusViewSet, basename="frame_statuses"
+)
+api_v1_router.register(
+    r"frame_states", frames.FrameStateViewSet, basename="frame_states"
 )
 
 api_v1_plugins_router = get_plugin_router()

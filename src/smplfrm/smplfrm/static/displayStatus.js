@@ -2,9 +2,10 @@
  * Builds the X-Smplfrm-Display header the frame sends on its image requests.
  *
  * The server logs it once per display each time it changes (logger
- * `smplfrm.middleware.display_status`), so an owner can see why a screen
- * went to sleep. iPad Safari sends a Mac User-Agent, so the page says what
- * it is doing itself. Log only: nothing reads this back.
+ * `smplfrm.middleware.display_status`), and keeps the latest value of each
+ * field on this frame's status, so an owner can see why a screen went to
+ * sleep. iPad Safari sends a Mac User-Agent, so the page says what it is
+ * doing itself.
  *
  * Theme-neutral: nothing here reads or names the active theme.
  */
@@ -17,7 +18,20 @@ const DISPLAY_MODES = ['fullscreen', 'standalone', 'minimal-ui', 'browser'];
 // The server accepts up to seven digits.
 const MAX_COUNT = 9999999;
 
+// Sent only by a frame with keep-awake on; the server drops them otherwise.
+export const KEEP_AWAKE_FIELDS = Object.freeze([
+  'wake_lock_api',
+  'lock',
+  'video',
+  'video_time',
+  'video_muted',
+  'video_loop',
+  'video_visible',
+  'video_pip',
+]);
+
 let lastGestureAt = null;
+let sendKeepAwake = true;
 
 const noteGesture = () => {
   lastGestureAt = Date.now();
@@ -26,9 +40,12 @@ const noteGesture = () => {
 /**
  * Starts counting the time since the last tap or key press.
  *
+ * @param {{keepAwake?: boolean}} [options] keepAwake false leaves the
+ *   keep-awake fields out of the header.
  * @returns {() => void} Removes the listeners.
  */
-export function initDisplayStatus() {
+export function initDisplayStatus({ keepAwake = true } = {}) {
+  sendKeepAwake = keepAwake;
   GESTURE_EVENTS.forEach((type) =>
     document.addEventListener(type, noteGesture, {
       capture: true,
@@ -40,6 +57,7 @@ export function initDisplayStatus() {
       document.removeEventListener(type, noteGesture, { capture: true }),
     );
     lastGestureAt = null;
+    sendKeepAwake = true;
   };
 }
 
@@ -97,7 +115,10 @@ export function buildDisplayStatus() {
       ),
     ],
   ];
-  return fields.map(([key, value]) => `${key}=${value}`).join(';');
+  return fields
+    .filter(([key]) => sendKeepAwake || !KEEP_AWAKE_FIELDS.includes(key))
+    .map(([key, value]) => `${key}=${value}`)
+    .join(';');
 }
 
 /**

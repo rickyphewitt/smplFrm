@@ -1,0 +1,328 @@
+"""Frames: register a display, find it again from its cookie, track its status.
+
+A frame proves who it is with a random credential in an HttpOnly cookie.
+The database keeps only the SHA-256 hash of that credential, so a copy of
+the database cannot be replayed as a frame. Nothing here logs the
+credential or its hash.
+
+Status from the ``X-Smplfrm-Display`` header is stored on the frame's own
+``FrameStatus`` row. Writes are kept rare: last-seen at most once a minute,
+and status fields only when one of them changed. The shared cache remembers
+what was last written so most requests write nothing.
+"""
+
+import hashlib
+import logging
+import secrets
+from datetime import timedelta
+from typing import Optional
+
+from django.core.cache import cache
+from django.db import IntegrityError, transaction
+from django.db.models import (
+    Case,
+    IntegerField,
+    OuterRef,
+    Prefetch,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
+from django.utils import timezone
+
+from smplfrm.models import Frame, FrameState, FrameStatus
+from smplfrm.services.display_status_header import parse_display_status
+from smplfrm.services.frame_device_type import (
+    browser_name,
+    device_type_from_user_agent,
+)
+
+logger = logging.getLogger(__name__)
+
+COOKIE_NAME = "smplfrm_frame"
+# Ten years: a frame should stay registered until the owner removes it.
+COOKIE_MAX_AGE_SECONDS = 10 * 365 * 24 * 60 * 60
+
+# Header key -> FrameStatus column. Kept for every frame.
+GENERAL_FIELDS = {
+    "fullscreen": "fullscreen",
+    "standalone": "display_mode",
+    "visibility": "visibility",
+}
+# Kept only for frames with keep_awake on; dropped for the others.
+KEEP_AWAKE_FIELDS = {
+    key: key
+    for key in (
+        "wake_lock_api",
+        "lock",
+        "video",
+        "video_time",
+        "video_muted",
+        "video_loop",
+        "video_visible",
+        "video_pip",
+    )
+}
+STATUS_COLUMNS = (*GENERAL_FIELDS.values(), *KEEP_AWAKE_FIELDS.values())
+
+# Last-seen is written at most this often per frame, so a frame polling
+# every second costs one write a minute.
+LAST_SEEN_INTERVAL = timedelta(seconds=60)
+# A frame is stale once unseen for 3 photo refreshes, but never sooner than
+# this: last-seen itself can lag by up to a minute.
+STALE_FLOOR_SECONDS = 120
+STALE_REFRESHES = 3
+
+HEALTH_OK = "ok"
+HEALTH_STALE = "stale"
+HEALTH_ASLEEP = "asleep"
+
+MAX_USER_AGENT_LENGTH = 512
+
+_FRAME_CACHE_PREFIX = "frame:"
+# Short, so a frame changed by hand in the database is picked up soon.
+_FRAME_CACHE_SECONDS = 300
+_STATUS_CACHE_PREFIX = "frame_status:"
+_STATUS_CACHE_SECONDS = 24 * 60 * 60
+# Default names end in a random suffix so two tablets differ. Six letters
+# from 32 give about a billion names per device type and browser, so the
+# retries below almost never run, even with many frames from one browser.
+_NAME_SUFFIX_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_NAME_SUFFIX_LENGTH = 6
+_NAME_ATTEMPTS = 5
+
+
+def hash_credential(credential: str) -> str:
+    """Hex SHA-256 of a frame credential."""
+    return hashlib.sha256(credential.encode()).hexdigest()
+
+
+def _name_suffix() -> str:
+    return "".join(
+        secrets.choice(_NAME_SUFFIX_ALPHABET) for _ in range(_NAME_SUFFIX_LENGTH)
+    )
+
+
+def _with_current_state(queryset: QuerySet, frame_ref: str) -> QuerySet:
+    """Adds ``_current_state_value``: the state of the frame's newest live
+    state row. ``frame_ref`` names the frame's primary key in ``queryset``."""
+    newest = FrameState.objects.filter(frame=OuterRef(frame_ref)).newest_first()
+    return queryset.annotate(_current_state_value=Subquery(newest.values("state")[:1]))
+
+
+def _ordered(queryset: QuerySet, prefix: str = "") -> QuerySet:
+    """Pending frames first, then by name. Needs ``_with_current_state``."""
+    return queryset.annotate(
+        _pending_last=Case(
+            When(_current_state_value=FrameState.STATE_PENDING, then=Value(0)),
+            default=Value(1),
+            output_field=IntegerField(),
+        )
+    ).order_by("_pending_last", f"{prefix}name", f"{prefix}external_id")
+
+
+class FrameService:
+    """Register frames, look them up by credential, and track their status."""
+
+    def register(self, user_agent: str, ip: str) -> tuple[Frame, str]:
+        """Creates a pending frame with its status row and its state row.
+
+        Returns the frame and the plain credential. The caller puts the
+        credential in the cookie; it is not stored anywhere else.
+        """
+        user_agent = (user_agent or "")[:MAX_USER_AGENT_LENGTH]
+        device_type = device_type_from_user_agent(user_agent)
+        label = dict(Frame.DEVICE_TYPE_CHOICES)[device_type]
+        base_name = f"{label} ({browser_name(user_agent)})"
+        credential = secrets.token_urlsafe(32)
+        now = timezone.now()
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                with transaction.atomic():
+                    frame = Frame.objects.create(
+                        name=f"{base_name} {_name_suffix()}",
+                        device_type=device_type,
+                        # Every new frame keeps the screen awake and takes
+                        # touch, as the frame page did before frames existed.
+                        # shortcut: one default for all device types, until
+                        # the owner can change the flags per frame.
+                        keep_awake=True,
+                        touch_enabled=True,
+                        credential_hash=hash_credential(credential),
+                    )
+                    FrameStatus.objects.create(
+                        frame=frame,
+                        last_seen=now,
+                        last_ip=ip or None,
+                        user_agent=user_agent or None,
+                    )
+                    frame.__dict__["_current_state"] = FrameState.objects.create(
+                        frame=frame
+                    )
+                return frame, credential
+            except IntegrityError:
+                # The random name suffix was taken; try another one.
+                if attempt >= _NAME_ATTEMPTS:
+                    raise
+
+    def from_credential(self, credential: Optional[str]) -> Optional[Frame]:
+        """The live frame holding this credential, or None.
+
+        The frame is cached by credential hash together with its current
+        state, so a known frame costs no database query on most requests.
+        """
+        if not credential or len(credential) > 128:
+            return None
+        digest = hash_credential(credential)
+        key = f"{_FRAME_CACHE_PREFIX}{digest}"
+        try:
+            frame = cache.get(key)
+        except Exception:
+            logger.debug("Frame cache unavailable", exc_info=True)
+            frame = None
+            key = None
+        if frame is None:
+            frame = Frame.objects.filter(credential_hash=digest, deleted=False).first()
+            if frame is None:
+                return None
+            frame.__dict__["_current_state"] = FrameState.objects.current_for(frame)
+            if key:
+                try:
+                    cache.set(key, frame, timeout=_FRAME_CACHE_SECONDS)
+                except Exception:
+                    logger.debug("Frame cache unavailable", exc_info=True)
+        return frame
+
+    @staticmethod
+    def stored_status(frame: Frame, raw: Optional[str]) -> Optional[dict]:
+        """The status columns to store for this header, or None if none.
+
+        Every column is present: a field the header did not send is null,
+        so the row holds only the latest report. Keep-awake fields are
+        dropped for a frame with keep_awake off.
+        """
+        status = parse_display_status(raw)
+        if status is None:
+            return None
+        sent = dict(pair.split("=", 1) for pair in status.split(";"))
+        fields = {column: None for column in STATUS_COLUMNS}
+        kept = dict(GENERAL_FIELDS)
+        if frame.keep_awake:
+            kept.update(KEEP_AWAKE_FIELDS)
+        for key, column in kept.items():
+            if key in sent:
+                fields[column] = sent[key]
+        return fields
+
+    def record_request(
+        self, frame: Frame, ip: str, user_agent: str, raw_status: Optional[str]
+    ) -> None:
+        """Writes last-seen (at most once a minute) and any status change."""
+        now = timezone.now()
+        fields = self.stored_status(frame, raw_status)
+        key = f"{_STATUS_CACHE_PREFIX}{frame.pk}"
+        try:
+            snapshot = cache.get(key)
+        except Exception:
+            # Without the cache every request would write; skip this one.
+            logger.debug("Frame status cache unavailable", exc_info=True)
+            return
+        from_db = snapshot is None
+        if from_db:
+            snapshot = self._snapshot_from_db(frame)
+            if snapshot is None:
+                return
+
+        updates = {}
+        seen = snapshot["seen"]
+        if seen is None or now - seen >= LAST_SEEN_INTERVAL:
+            updates["last_seen"] = now
+            updates["last_ip"] = ip or None
+            updates["user_agent"] = (user_agent or "")[:MAX_USER_AGENT_LENGTH] or None
+            snapshot["seen"] = now
+        if fields is not None and fields != snapshot["fields"]:
+            updates.update(fields)
+            updates["reported_at"] = now
+            snapshot["fields"] = fields
+        if updates:
+            FrameStatus.objects.filter(frame_id=frame.pk).update(**updates)
+        # Nothing changed and the cached copy is still right: skip the write.
+        # Last-seen changes at least once a minute while the frame polls, so
+        # the key's expiry is still pushed back.
+        if not updates and not from_db:
+            return
+        try:
+            cache.set(key, snapshot, timeout=_STATUS_CACHE_SECONDS)
+        except Exception:
+            logger.debug("Frame status cache unavailable", exc_info=True)
+
+    @staticmethod
+    def _snapshot_from_db(frame: Frame) -> Optional[dict]:
+        row = (
+            FrameStatus.objects.filter(frame_id=frame.pk)
+            .values("last_seen", *STATUS_COLUMNS)
+            .first()
+        )
+        if row is None:
+            return None
+        fields = {column: row[column] for column in STATUS_COLUMNS}
+        if all(value is None for value in fields.values()):
+            fields = None
+        return {"seen": row["last_seen"], "fields": fields}
+
+    def list_for_api(self, state: Optional[str] = None) -> QuerySet[Frame]:
+        """Live frames, pending first, then by name, with current states.
+
+        ``state`` keeps frames whose current state has that value.
+        """
+        queryset = _with_current_state(
+            Frame.objects.filter(deleted=False).select_related("status"), "pk"
+        ).prefetch_related(
+            Prefetch(
+                "states",
+                queryset=FrameState.objects.newest_first(),
+                to_attr="_live_states",
+            )
+        )
+        if state is not None:
+            queryset = queryset.filter(_current_state_value=state)
+        return _ordered(queryset)
+
+    def list_states_for_api(
+        self, frame_ext_id: Optional[str] = None
+    ) -> QuerySet[FrameState]:
+        """States of live frames, newest first; ``frame_ext_id`` keeps one
+        frame's states."""
+        queryset = FrameState.objects.filter(frame__deleted=False)
+        if frame_ext_id is not None:
+            queryset = queryset.filter(frame__external_id=frame_ext_id)
+        return queryset.newest_first().select_related("frame")
+
+    def list_statuses_for_api(
+        self, frame_ext_id: Optional[str] = None
+    ) -> QuerySet[FrameStatus]:
+        """Statuses of live frames, in the same order as ``list_for_api``."""
+        queryset = FrameStatus.objects.filter(
+            frame__deleted=False, deleted=False
+        ).select_related("frame")
+        if frame_ext_id is not None:
+            queryset = queryset.filter(frame__external_id=frame_ext_id)
+        return _ordered(_with_current_state(queryset, "frame_id"), prefix="frame__")
+
+    @staticmethod
+    def health(status: FrameStatus, refresh_interval_ms: int, now=None) -> str:
+        """``stale``, ``asleep`` or ``ok``, worked out when read, never stored.
+
+        Stale: unseen for longer than 3 photo refreshes, with a 120 s floor.
+        Asleep: seen recently, but the page last said it was hidden.
+        """
+        now = now or timezone.now()
+        limit = max(STALE_REFRESHES * refresh_interval_ms / 1000, STALE_FLOOR_SECONDS)
+        if status.last_seen is None or (now - status.last_seen).total_seconds() > limit:
+            return HEALTH_STALE
+        if status.visibility == "hidden":
+            return HEALTH_ASLEEP
+        return HEALTH_OK

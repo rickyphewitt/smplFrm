@@ -1036,8 +1036,13 @@ export function init() {
   installGlobalRejectionHandler();
   initSettingsModal();
   initIdleCursor();
-  initKeepAwake();
-  initDisplayStatus();
+  // A frame with keep-awake off starts no wake lock or video and sends no
+  // keep-awake status.
+  const keepAwake = document.body.dataset.keepAwake !== 'false';
+  if (keepAwake) {
+    initKeepAwake();
+  }
+  initDisplayStatus({ keepAwake });
   initFullscreenButton();
   startImages();
 

@@ -207,6 +207,28 @@ describe('displayStatus', () => {
       document.dispatchEvent(new Event('pointerup'));
       expect(parse(mod.buildDisplayStatus()).gesture_age).toBe('none');
     });
+
+    it('leaves out the keep-awake fields when keep-awake is off', () => {
+      stop = mod.initDisplayStatus({ keepAwake: false });
+      const keys = Object.keys(parse(mod.buildDisplayStatus()));
+      expect(keys).toEqual([
+        'secure_context',
+        'fullscreen',
+        'standalone',
+        'visibility',
+        'gesture_age',
+      ]);
+      mod.KEEP_AWAKE_FIELDS.forEach((field) =>
+        expect(keys).not.toContain(field),
+      );
+    });
+
+    it('sends the keep-awake fields again after stop()', () => {
+      stop = mod.initDisplayStatus({ keepAwake: false });
+      stop();
+      stop = undefined;
+      expect(parse(mod.buildDisplayStatus())).toHaveProperty('lock');
+    });
   });
 
   describe('the contract shared with the server', () => {

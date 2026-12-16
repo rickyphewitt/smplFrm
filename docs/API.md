@@ -1202,6 +1202,140 @@ Content-Type: application/vnd.api+json
 
 
 
+### Frames
+
+A frame is one display: a browser on a device that opened the frame page (`/`). The first time a browser opens the page without a frame cookie, the server creates a `pending` frame and sets an HttpOnly cookie, `smplfrm_frame`, holding a random credential. The server stores only a SHA-256 hash of it. API requests never create a frame.
+
+Registration runs the shared anonymous rate limit (`SMPL_FRM_THROTTLE_ANON_RATE`) first. Over the rate, the page still loads, but no frame is created and no cookie is set; the browser is registered on a later load.
+
+The page puts the frame's id (not a secret) in `<body data-frame-id="...">`. On plain http the cookie can be read by anyone sniffing the network; use https where that matters.
+
+These routes are read-only for now: `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
+
+#### List Frames (GET)
+
+```http
+GET /api/v1/frames?page[number]=1
+Accept: application/vnd.api+json
+```
+
+**Response (200 OK):**
+```json
+{
+  "data": [
+    {
+      "type": "frames",
+      "id": "aB3dE5fG7hJ9kL1m",
+      "attributes": {
+        "name": "Tablet (Safari) 4KQ7MZ",
+        "description": "",
+        "device_type": "tablet",
+        "keep_awake": true,
+        "touch_enabled": true,
+        "created": "2026-12-12T18:01:10Z",
+        "updated": "2026-12-12T18:01:10Z"
+      },
+      "relationships": {
+        "status": { "data": { "type": "frame_statuses", "id": "Hs7Jk8Lm9Np0Qr1S" } },
+        "state": { "data": { "type": "frame_states", "id": "Zt4Yu6Io8Pa0Sd2F" } }
+      }
+    }
+  ]
+}
+```
+
+Pending frames come first, then frames by name. `filter[state]` takes `pending`, `active` or `blocked` and matches the frame's current state. `GET /api/v1/frames/{id}` returns one frame. The `state` relationship points at the frame's current state (see Frame States); the state values are not repeated here. A value lives on one of `frames`, `frame_states` and `frame_statuses`, never on two.
+
+`device_type` is read from the User-Agent at registration: `phone`, `tablet`, `desktop`, `tv` or `unknown`. iPad Safari sends a Mac User-Agent by default, so an iPad reads as `desktop`. Every new frame gets `keep_awake` and `touch_enabled` on, whatever its device type, so the frame page keeps the screen awake as before.
+
+#### Frame Statuses (GET)
+
+```http
+GET /api/v1/frame_statuses?page[number]=1
+GET /api/v1/frame_statuses?filter[frame]=aB3dE5fG7hJ9kL1m
+GET /api/v1/frame_statuses/Hs7Jk8Lm9Np0Qr1S
+```
+
+One status per frame, with its own id. It links back to its frame:
+
+```json
+{
+  "data": {
+    "type": "frame_statuses",
+    "id": "Hs7Jk8Lm9Np0Qr1S",
+    "attributes": {
+      "health": "asleep",
+      "last_seen": "2026-12-13T20:41:07Z",
+      "last_ip": "192.168.1.42",
+      "user_agent": "Mozilla/5.0 (Macintosh; ...)",
+      "reported_at": "2026-12-13T20:40:12Z",
+      "fullscreen": "1",
+      "display_mode": "browser",
+      "visibility": "hidden",
+      "wake_lock_api": "0",
+      "lock": "none",
+      "video": "playing",
+      "video_time": "advancing",
+      "video_muted": "0",
+      "video_loop": "manual",
+      "video_visible": "1",
+      "video_pip": "0"
+    },
+    "relationships": {
+      "frame": { "data": { "type": "frames", "id": "aB3dE5fG7hJ9kL1m" } }
+    }
+  }
+}
+```
+
+- The status fields hold the latest value the frame sent in its `X-Smplfrm-Display` header (`display_mode` is the header's `standalone` key). No history is kept. A field is `null` until reported.
+- The keep-awake fields (`wake_lock_api` to `video_pip`) are kept only for frames with `keep_awake` on; such a frame does not send them, and the server drops them if sent.
+- `last_seen`, `last_ip` and `user_agent` are written at most once a minute per frame. `last_ip` is the direct peer address; proxy headers are not trusted.
+- Until API authentication exists, every caller that can reach the server can read each frame's `last_ip` and `user_agent`.
+- `health` is worked out on read: `stale` when the frame has not been seen for longer than 3 photo refresh intervals or 120 seconds, whichever is longer; otherwise `asleep` when its page was last hidden; otherwise `ok`.
+- The list is in the same order as `frames`.
+
+#### Frame States (GET)
+
+```http
+GET /api/v1/frame_states?filter[frame]=aB3dE5fG7hJ9kL1m
+GET /api/v1/frame_states/Zt4Yu6Io8Pa0Sd2F
+```
+
+The states of one frame. A state has its own id, separate from the frame's. A state change adds a new state, so past states are kept; the newest is the frame's current state, and the list is newest first. Registration creates the first state, `pending`; for now nothing changes it. The frame learns its own frame id from `<body data-frame-id="...">`; the state id is not in the page.
+
+```json
+{
+  "data": [
+    {
+      "type": "frame_states",
+      "id": "Zt4Yu6Io8Pa0Sd2F",
+      "attributes": {
+        "state": "pending",
+        "approved_at": null,
+        "pairing_code": null,
+        "pairing_expires_at": null,
+        "settings_version": null
+      },
+      "relationships": {
+        "frame": { "data": { "type": "frames", "id": "aB3dE5fG7hJ9kL1m" } }
+      }
+    }
+  ]
+}
+```
+
+- `filter[frame]` is required on the collection. A missing filter answers `400` with code `filter_required`. An unknown frame id gives an empty list.
+- `GET /api/v1/frame_states/{id}` returns one state. An unknown id answers `403`.
+- `filter[frame]` is the only query parameter, and it is accepted on the collection only; on `GET /api/v1/frame_states/{id}` any query parameter answers `400` with code `invalid_query_parameter`. The list is not paged. The response is sent with `Cache-Control: no-store`. `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
+- `state` is `pending`, `active` or `blocked`; `approved_at` is when that state approved the frame, or `null`. Name and flags are on the frame and in the page, not here. `pairing_code`, `pairing_expires_at` and `settings_version` are always `null` for now.
+
+#### Access
+
+These routes have no access control yet: any caller that can reach the server can read them. Access control comes with API authentication for every `/api/v1` route.
+
+
+
 ### Spotify OAuth Callback (Protocol Exempt)
 
 OAuth2 callback handler for Spotify authorization. **Not a JSON:API endpoint.**
