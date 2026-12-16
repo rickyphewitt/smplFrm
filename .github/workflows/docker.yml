@@ -255,12 +255,13 @@ jobs:
   # on the same volume and checks that nothing was lost. The steps live in
   # scripts/upgrade_test.py so they run the same on a laptop; the start
   # images are pinned by digest there. PRs test the image artifact from
-  # build_pr_image (no second build). main tests the image push_to_registry
-  # just pushed, by digest. Releases are not tested again: their commit was
-  # tested on main.
+  # build_pr_image (no second build). main and releases test the image
+  # push_to_registry just pushed, by digest. For a release that image is
+  # already published, so a failure here cannot hold it back: it marks the
+  # release run red, as the signal to pull or fix the release.
   #
-  # A failure here fails this workflow, so docker-pr-publish.yml does not
-  # push that PR image.
+  # A failure on a PR fails this workflow, so docker-pr-publish.yml does
+  # not push that PR image.
   #
   # To add a start release: add it to START_IMAGES in the script and to
   # `from` below (see CONTRIBUTING.md).
@@ -272,7 +273,8 @@ jobs:
       !cancelled() &&
       github.repository == 'rickyphewitt/smplFrm' &&
       (needs.build_pr_image.result == 'success' ||
-       (github.event_name == 'push' && needs.push_to_registry.result == 'success'))
+       ((github.event_name == 'push' || github.event_name == 'release') &&
+        needs.push_to_registry.result == 'success'))
     # Runner image pinned to match ci.yml; see the comment there before bumping.
     runs-on: ubuntu-26.04
     permissions:

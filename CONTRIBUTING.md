@@ -65,6 +65,8 @@ The script starts the old release with its own Redis on a new volume, saves a cu
 
 The upgrade test runs in the same workflow as the PR image build. If any leg fails, the PR image is not pushed to Docker Hub (`smplfrm/smplfrm-pr:pr-<number>`). Fix the leg, or re-run it if Docker Hub had a bad minute, to get the image.
 
+It also runs on every push to `main` and on every published release, against the image just pushed to Docker Hub (pulled by digest). Those images are already public when the test runs, so a red leg there does not stop them: it marks the run red so the release can be fixed or pulled.
+
 Run it yourself with Docker and Python 3.10+:
 
 ```bash
