@@ -38,7 +38,7 @@ Available themes:
 |-------|--------|---------------|-------------|
 | Gallery | Default | Bottom-right, faint until hovered or focused | A wall label in the bottom-left corner over a soft shadow at the bottom of the photo, and a settings panel docked to the left edge. |
 
-**Upgrading from 0.7.0:** the Classic theme is removed. Configs still set to Classic switch to Gallery on first start, and the settings icon moves from the top-left to the bottom-right. See [Upgrade notes](Docker#next-release).
+**Upgrading from 0.7.0:** the Classic theme is removed. Configs still set to Classic switch to Gallery on first start, and the settings icon moves from the top-left to the bottom-right. See [Upgrade notes](Docker#100).
 
 ## Images
 

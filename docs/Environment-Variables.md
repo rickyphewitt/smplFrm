@@ -45,15 +45,19 @@ The Spotify redirect URI also uses `SMPL_FRM_HOST` (see [Spotify](#spotify)), so
 |------|---------|-------------|
 | `DJANGO_SECRET_KEY` | insecure dev key | Django secret key used for cryptographic signing. Falls back to a dev-only insecure default when unset. **Set this in production.** |
 | `REDIS_HOST` | `localhost` | Hostname of the Redis service. In Docker, set to the compose service name (e.g. `cache`). |
-| `REDIS_PASSWORD` | `change-me` | Password for Redis authentication. **Change this in production.** |
+| `REDIS_PASSWORD` | `change-me` | Password for Redis authentication. **Change this in production.** Generate it as below; the Redis service needs the same value. |
 | `PYTHONUNBUFFERED` | — | Set to `1` for real-time log output. Recommended for Docker. |
 | `SMPL_FRM_STOP_TIMEOUT` | `8` | Docker only. Seconds the container waits for Gunicorn and Celery to stop after `SIGTERM` before it sends `SIGKILL`. A whole number of seconds, at least `1`; `0`, a negative or a non-integer value falls back to `8` and logs a warning. In the shipped compose setup it is set in `docker/compose/config.env`. Keep it below Docker's stop timeout (10 seconds by default). Used only when one container runs all three (no role). See [Docker](Docker#one-container). |
 
 ### Generating a secret key
 
+Use the same command for `DJANGO_SECRET_KEY` and `REDIS_PASSWORD`:
+
 ```bash
-python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+openssl rand -hex 32
 ```
+
+Without `openssl`: `python3 -c "import secrets; print(secrets.token_hex(32))"`. Use hex values. In `compose.yaml` a `$` starts a Compose variable and ` #` starts a comment, and the Redis password is also put into a `redis://` URL, where `/` or `@` breaks it.
 
 ## Security
 

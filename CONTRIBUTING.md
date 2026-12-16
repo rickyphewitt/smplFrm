@@ -112,6 +112,23 @@ AI-generated code is welcome. It gets the same review as any other code. In addi
 
 See the [AI section of the README](README.md#ai) for the policy and how the `ai/`, `.kiro/` and `.claude/` guidance files fit together.
 
+## Releases
+
+Every release body starts with an **Upgrade notes** section, before the generated changelog. It tells a user what to do before and after they upgrade: new or changed environment variables, migrations, changed defaults, and anything they must change in `compose.yaml`. If there is nothing to do, it says so.
+
+For each release:
+
+1. Add the notes under [Upgrade notes in docs/Docker.md](docs/Docker.md#upgrade-notes), in a section named after the version (`### 1.0.1`).
+2. In the same pull request, bump the version everywhere a user copies or reads it:
+   - the image tag in the quick-start `compose.yaml` in `README.md` and in `docs/Docker.md` (the two copies must stay identical; a test checks this);
+   - the tag table in `docker/DOCKERHUB.md`: the current release row (`v1.0.1`) and, for a new minor version, the alias row (`v1.1`);
+   - the `gh attestation verify` examples in `README.md` and `docker/DOCKERHUB.md`.
+
+   The test checks only that the quick-start tag matches the current release row. It cannot check that the tag is published.
+3. Merge that pull request right before you publish the release, not earlier. On merge the README changes at once and `docs/` syncs to the wiki, so until the image is pushed the quick start names a tag that does not exist.
+4. Create the release. Paste that version's notes at the top of the body under an `## Upgrade notes` heading, then the generated changelog (sorted by `.github/release.yml`).
+5. Once the image is on Docker Hub, add the release to the upgrade test, as in [Upgrade tests](#upgrade-tests).
+
 ## License
 
 smplFrm is licensed under [Apache-2.0](LICENSE). By submitting a pull request you agree that your contribution is licensed under the same terms (section 5 of the license).
