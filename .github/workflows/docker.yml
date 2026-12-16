@@ -27,7 +27,8 @@ env:
   PR_IMAGE: smplfrm/smplfrm-pr # local tag only; docker-pr-publish.yml pushes it
   # Transition: main and release tags are also copied to the old name.
   # Planned for 2 releases. To end it, delete OLD_IMAGE and the step
-  # "Copy tags to the old image name (transition)" below.
+  # "Copy tags to the old image name (transition)" below, and the old-name
+  # rollback command in CONTRIBUTING.md ("Upgrade tests").
   OLD_IMAGE: dke39vsh3gghs/smplfrm
 
 jobs:
@@ -216,7 +217,8 @@ jobs:
       # touched. skopeo --preserve-digests keeps the same digest, so the
       # attestation above also verifies under the old name. A failure here
       # warns and never fails the release. To end the transition, delete this
-      # step and OLD_IMAGE, then the two old secrets.
+      # step and OLD_IMAGE, then the two old secrets and the old-name
+      # rollback command in CONTRIBUTING.md.
       - name: Copy tags to the old image name (transition)
         continue-on-error: true
         env:
@@ -255,12 +257,13 @@ jobs:
   # on the same volume and checks that nothing was lost. The steps live in
   # scripts/upgrade_test.py so they run the same on a laptop; the start
   # images are pinned by digest there. PRs test the image artifact from
-  # build_pr_image (no second build). main tests the image push_to_registry
-  # just pushed, by digest. Releases are not tested again: their commit was
-  # tested on main.
+  # build_pr_image (no second build). main and releases test the image
+  # push_to_registry just pushed, by digest. For a release that image is
+  # already published, so a failure here cannot hold it back: it marks the
+  # release run red, as the signal to pull or fix the release.
   #
-  # A failure here fails this workflow, so docker-pr-publish.yml does not
-  # push that PR image.
+  # A failure on a PR fails this workflow, so docker-pr-publish.yml does
+  # not push that PR image.
   #
   # To add a start release: add it to START_IMAGES in the script and to
   # `from` below (see CONTRIBUTING.md).
@@ -272,7 +275,8 @@ jobs:
       !cancelled() &&
       github.repository == 'rickyphewitt/smplFrm' &&
       (needs.build_pr_image.result == 'success' ||
-       (github.event_name == 'push' && needs.push_to_registry.result == 'success'))
+       ((github.event_name == 'push' || github.event_name == 'release') &&
+        needs.push_to_registry.result == 'success'))
     # Runner image pinned to match ci.yml; see the comment there before bumping.
     runs-on: ubuntu-26.04
     permissions:
@@ -316,7 +320,16 @@ jobs:
             rm -f "$IMAGE_DIR/image.tar"
           else
             image="$IMAGE@$DIGEST"
-            docker pull "$image"
+            # 3 tries, waiting 5 s then 10 s: the same as PULL_TRIES and
+            # PULL_BACKOFF in scripts/upgrade_test.py.
+            for try in 1 2 3; do
+              if docker pull "$image"; then break; fi
+              if [[ "$try" == 3 ]]; then
+                echo "::error::Could not pull $image."
+                exit 1
+              fi
+              sleep $((5 * try))
+            done
           fi
           if [[ -z "$image" ]]; then
             echo "::error::No candidate image."
