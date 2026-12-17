@@ -142,6 +142,7 @@ Related resources are expressed as identifier-only linkage objects:
 - No `included` compound documents (never emitted)
 - No inline embedding of related objects
 - Related data is never duplicated under `attributes`
+- Relationship objects carry `data` only, with no `meta`; count a to-many relationship's `data` yourself
 
 ## Error Handling
 
@@ -1003,7 +1004,6 @@ Accept: application/vnd.api+json
     },
     "relationships": {
       "rules": {
-        "meta": { "count": 1 },
         "data": [
           { "type": "tag_library_filter_rules", "id": "Zx9Yw8Vu7Ts6Rq5P" }
         ]

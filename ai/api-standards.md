@@ -20,6 +20,7 @@ This project implements **JSON:API 1.1 with a documented PUT deviation**. Never 
 - Relationship `id` values must use the related resource's `external_id`, never the internal database primary key
 - Never emit top-level `included` (compound documents not supported)
 - Never duplicate relationship data under `attributes`
+- Relationship objects carry `data` only, no `meta`: `JsonApiRenderer` drops the count the JSON:API package adds
 
 ### Complete PUT (No PATCH)
 - All updates require a complete resource representation via `PUT`
