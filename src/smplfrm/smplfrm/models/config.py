@@ -58,8 +58,8 @@ class Config(ModelBase):
     theme = models.CharField(max_length=50, default=DEFAULT_THEME_ID)
 
     # Library filter
-    # The filter whose photos this config's frames show; null shows every
-    # photo. A filter that a config links cannot be deleted.
+    # The filter this config's frames use. A filter that a config links
+    # cannot be deleted.
     library_filter = models.ForeignKey(
         "smplfrm.LibraryFilter",
         null=True,
@@ -67,15 +67,16 @@ class Config(ModelBase):
         on_delete=models.PROTECT,
         related_name="configs",
     )
-    # The filter that turning filtering back on restores, so turning it off
-    # forgets nothing. Set whenever a filter is linked; not in the API.
-    last_library_filter = models.ForeignKey(
-        "smplfrm.LibraryFilter",
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="+",
-    )
+    # The filtering switch. Turning it off keeps the link, so turning it on
+    # again needs nothing else. The filter applies only when this is on and
+    # a filter is linked; otherwise every photo is shown.
+    library_filter_enabled = models.BooleanField(default=False)
+
+    @property
+    def shown_library_filter_id(self):
+        """Primary key of the filter that decides the photos, or None when
+        every photo is shown."""
+        return self.library_filter_id if self.library_filter_enabled else None
 
     class Meta:
         db_table = "config"

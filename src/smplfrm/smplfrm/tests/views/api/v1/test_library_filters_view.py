@@ -33,7 +33,6 @@ class LibraryFiltersViewTestBase(TestCase):
         """Link the filter to the active config: "active" in the API."""
         config = ConfigService().load_config()
         config.library_filter = library_filter
-        config.last_library_filter = library_filter
         config.save()
 
     @staticmethod

@@ -23,7 +23,6 @@ class LibraryFilterServiceTestBase(TestCase):
         if is_active:
             config = ConfigService().load_config()
             config.library_filter = library_filter
-            config.last_library_filter = library_filter
             config.save()
         return library_filter
 
@@ -63,14 +62,17 @@ class TestCreate(LibraryFilterServiceTestBase):
 
 
 class TestReplace(LibraryFilterServiceTestBase):
-    def test_deactivating_unlinks_and_forgets_the_filter(self):
+    def test_deactivating_unlinks_and_leaves_the_switch(self):
         library_filter = self.make_filter("frame", is_active=True, rules=1)
+        config = ConfigService().load_config()
+        config.library_filter_enabled = True
+        config.save()
 
         self.service.replace(library_filter, {"name": "frame", "is_active": False})
 
         config = ConfigService().load_config()
         self.assertIsNone(config.library_filter)
-        self.assertIsNone(config.last_library_filter)
+        self.assertTrue(config.library_filter_enabled)
 
     def test_replace_resets_omitted_fields(self):
         library_filter = self.make_filter("frame", is_active=True, rules=1)
@@ -154,7 +156,7 @@ class TestDelete(LibraryFilterServiceTestBase):
         self.assertFalse(self.refresh(library_filter).deleted)
         self.assertTrue(self.is_linked(library_filter))
 
-    def test_delete_forgets_the_filter_and_cascades_to_rules(self):
+    def test_delete_cascades_to_rules(self):
         library_filter = self.make_filter("frame", is_active=True, rules=2)
         config = ConfigService().load_config()
         config.library_filter = None
@@ -164,7 +166,6 @@ class TestDelete(LibraryFilterServiceTestBase):
 
         stored = self.refresh(library_filter)
         self.assertTrue(stored.deleted)
-        self.assertIsNone(ConfigService().load_config().last_library_filter)
         self.assertFalse(
             LibraryFilterRule.objects.filter(
                 library_filter=library_filter, deleted=False

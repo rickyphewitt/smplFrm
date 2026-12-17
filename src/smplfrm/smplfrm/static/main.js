@@ -425,8 +425,9 @@ function toMs(time) {
 }
 
 /**
- * Reads which library filter the config this frame shows links. The page
- * names that config in the settings modal's data-config-id.
+ * Reads which library filter decides the photos of the config this frame
+ * shows: its linked filter, when its filtering switch is on. The page names
+ * that config in the settings modal's data-config-id.
  *
  * @returns {Promise<string|null|undefined>} the filter id, null when the
  *   config shows every photo, or undefined when it can't be read
@@ -440,6 +441,7 @@ async function readShownFilterId() {
       await fetchJsonApi(buildApiUrl(`configs/${configId}`)),
     );
     if (!resource) throw new Error('Config missing');
+    if (!resource.attributes?.library_filter_enabled) return null;
     return resource.relationships?.library_filter?.data?.id ?? null;
   } catch (error) {
     reportError(error, {
@@ -1258,9 +1260,6 @@ export async function loadConfig() {
 
     modal.dataset.configName = config.name;
     modal.dataset.configPlugins = JSON.stringify(config.plugins || []);
-    modal.dataset.configLibraryFilter = JSON.stringify(
-      resource.relationships?.library_filter?.data ?? null,
-    );
     document.getElementById('setting-date').checked = config.display_date;
     document.getElementById('setting-clock').checked = config.display_clock;
     document.getElementById('setting-refresh').value =
@@ -1298,17 +1297,21 @@ export async function loadConfig() {
 }
 
 /**
- * The config's library_filter relationship as loaded, for a save to send
- * back unchanged: a config PUT or POST must always name it.
+ * Reads a config's filter choice as it is now, for a save to send back
+ * unchanged. A config PUT or POST must always carry it, and the Filters tab
+ * may have changed it since the form loaded.
  *
- * @param {HTMLElement} modal - the settings modal
- * @returns {object} the relationships member of a configs document
+ * @param {string} configId - the config being saved
+ * @returns {Promise<{enabled: boolean, relationships: object}>}
  */
-function libraryFilterRelationship(modal) {
+async function readFilterChoice(configId) {
+  const resource = unwrapResource(
+    await fetchJsonApi(buildApiUrl(`configs/${configId}`)),
+  );
+  if (!resource) throw new Error('Config not found');
   return {
-    library_filter: {
-      data: JSON.parse(modal.dataset.configLibraryFilter || 'null'),
-    },
+    enabled: Boolean(resource.attributes?.library_filter_enabled),
+    relationships: configRelationships(resource),
   };
 }
 
@@ -1366,6 +1369,9 @@ export async function saveConfig() {
   };
 
   try {
+    const filterChoice = await readFilterChoice(configId);
+    configAttributes.library_filter_enabled = filterChoice.enabled;
+
     // If active config is system-managed, create new custom config via POST
     if (configName && configName.startsWith('smplFrm ')) {
       // POST to create new config with is_active=true
@@ -1377,7 +1383,7 @@ export async function saveConfig() {
             'configs',
             null,
             { ...configAttributes, is_active: true },
-            libraryFilterRelationship(modal),
+            filterChoice.relationships,
           ),
         ),
       });
@@ -1406,7 +1412,7 @@ export async function saveConfig() {
           'configs',
           configId,
           configAttributes,
-          libraryFilterRelationship(modal),
+          filterChoice.relationships,
         ),
       ),
     });

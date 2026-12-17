@@ -243,6 +243,8 @@ describe('theme control (#setting-theme)', () => {
 
       expect(document.getElementById('setting-theme').value).toBe('dusk');
 
+      // The save first reads the config's filter choice, then saves.
+      global.fetch.mockResolvedValueOnce(okResponse(configResponse('dusk')));
       global.fetch.mockResolvedValueOnce(okResponse(configResponse('dusk')));
       await mod.saveConfig();
 
@@ -274,6 +276,7 @@ describe('theme control (#setting-theme)', () => {
       const mod = await import(MAIN);
       await Promise.all([mod.loadConfig(), mod.loadThemeOptions()]);
 
+      global.fetch.mockResolvedValueOnce(okResponse(configResponse('dusk')));
       global.fetch.mockResolvedValueOnce(okResponse(configResponse('dusk')));
       const result = await mod.saveConfig();
 

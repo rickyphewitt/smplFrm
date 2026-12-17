@@ -29,7 +29,7 @@ class TestLibraryFilterSettingsView(TestCase):
         return self.client.put(self.detail, body, content_type=JSONAPI)
 
     def enabled(self):
-        return ConfigService().load_config().library_filter_id is not None
+        return ConfigService().load_config().library_filter_enabled
 
     def assert_error(self, response, status_code, code):
         self.assertEqual(response.status_code, status_code)
@@ -69,22 +69,22 @@ class TestLibraryFilterSettingsView(TestCase):
         self.assertEqual(Task.objects.count(), tasks_before)
         send_task.assert_not_called()
 
-    def test_put_can_disable_again(self):
-        activate_filter("frame")
+    def test_put_can_disable_again_and_keeps_the_link(self):
+        library_filter = activate_filter("frame")
+        set_filtering(True)
 
         response = self.put({"enabled": False})
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertFalse(response.json()["data"]["attributes"]["enabled"])
         self.assertFalse(self.enabled())
+        self.assertEqual(ConfigService().load_config().library_filter, library_filter)
 
-    def test_put_enabled_with_no_filter_to_bring_back_is_rejected(self):
-        self.assert_error(
-            self.put({"enabled": True}),
-            status.HTTP_400_BAD_REQUEST,
-            "library_filter_not_chosen",
-        )
-        self.assertFalse(self.enabled())
+    def test_put_enabled_with_no_filter_is_accepted(self):
+        response = self.put({"enabled": True})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(self.enabled())
 
     def test_put_without_enabled_is_rejected(self):
         self.assert_error(self.put({}), status.HTTP_400_BAD_REQUEST, "validation_error")

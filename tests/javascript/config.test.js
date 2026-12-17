@@ -715,6 +715,8 @@ describe('Settings load failure and save guard', () => {
     const mod = await import(MAIN);
     await mod.loadConfig();
 
+    // The save first reads the config's filter choice as it is now.
+    global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
     global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
     const result = await mod.saveConfig();
 
@@ -729,24 +731,26 @@ describe('Settings load failure and save guard', () => {
     expect(JSON.parse(putCall[1].body).data.attributes.theme).toBe('harbor');
   });
 
-  it('sends the loaded library filter back on PUT and on a preset copy', async () => {
+  it('sends the current filter choice back on PUT and on a preset copy', async () => {
     const link = { type: 'library_filters', id: 'flt1' };
     for (const name of ['custom-test', 'smplFrm Default']) {
       global.fetch.mockReset();
-      const loaded = configResponse({ name });
-      loaded.data.relationships = { library_filter: { data: link } };
-      global.fetch.mockResolvedValueOnce(okResponse(loaded));
+      global.fetch.mockResolvedValueOnce(okResponse(configResponse({ name })));
 
       const mod = await import(MAIN);
       await mod.loadConfig();
+      // The Filters tab changed the choice after the form loaded.
+      const current = configResponse({ name, library_filter_enabled: true });
+      current.data.relationships = { library_filter: { data: link } };
+      global.fetch.mockResolvedValueOnce(okResponse(current));
       global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
       await mod.saveConfig();
 
-      const [, init] = global.fetch.mock.calls[1];
+      const [, init] = global.fetch.mock.calls[2];
       expect(init.method).toBe(name === 'custom-test' ? 'PUT' : 'POST');
-      expect(JSON.parse(init.body).data.relationships).toEqual({
-        library_filter: { data: link },
-      });
+      const sent = JSON.parse(init.body).data;
+      expect(sent.relationships).toEqual({ library_filter: { data: link } });
+      expect(sent.attributes.library_filter_enabled).toBe(true);
     }
   });
 
@@ -755,6 +759,8 @@ describe('Settings load failure and save guard', () => {
 
     const mod = await import(MAIN);
     await mod.loadConfig();
+    // The save first reads the config's filter choice as it is now.
+    global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
     global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
     await mod.saveConfig();
 
@@ -772,6 +778,8 @@ describe('Settings load failure and save guard', () => {
     const mod = await import(MAIN);
     await mod.loadConfig();
 
+    // The save first reads the config's filter choice as it is now.
+    global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
     global.fetch.mockResolvedValueOnce(
       errorResponse(400, 'Timezone is invalid'),
     );
@@ -790,6 +798,8 @@ describe('Settings load failure and save guard', () => {
     const mod = await import(MAIN);
     await mod.loadConfig();
 
+    // The save first reads the config's filter choice as it is now.
+    global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
     global.fetch.mockResolvedValueOnce(errorResponse(500, 'Traceback leaked'));
     const result = await mod.saveConfig();
 
@@ -805,6 +815,8 @@ describe('Settings load failure and save guard', () => {
     const mod = await import(MAIN);
     await mod.loadConfig();
 
+    // The save first reads the config's filter choice as it is now.
+    global.fetch.mockResolvedValueOnce(okResponse(configResponse()));
     global.fetch.mockResolvedValueOnce(
       errorResponse(400, 'Timezone is invalid'),
     );

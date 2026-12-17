@@ -42,8 +42,9 @@ class ConfigViewSet(viewsets.ModelViewSet):
     - POST /configs - create custom config (name generated server-side)
     - PUT /configs/{external_id} - full update (set is_active=true to activate)
 
-    POST and PUT must name the config's ``library_filter`` relationship,
-    with ``data: null`` for every photo (complete PUT).
+    POST and PUT must send the ``library_filter_enabled`` switch and name the
+    config's ``library_filter`` relationship, with ``data: null`` for none
+    (complete PUT).
     - DELETE /configs/{external_id} - delete custom config
 
     Forbidden:
@@ -85,6 +86,12 @@ class ConfigViewSet(viewsets.ModelViewSet):
         data.pop("id", None)
         data.pop("type", None)
         data["library_filter"] = self._library_filter(request)
+        # The serializer checks this on PUT; POST skips the serializer.
+        if not isinstance(data.get("library_filter_enabled"), bool):
+            raise BadRequestError(
+                detail="library_filter_enabled is required and must be a boolean",
+                code="validation_error",
+            )
 
         try:
             config = self.service.create(data)

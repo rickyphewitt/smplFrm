@@ -7,13 +7,13 @@ from django.db import migrations, models
 def move_filter_to_config(apps, schema_editor):
     """Moves the install-wide filter choice onto the active config.
 
-    Before this migration a filter was shown when the filtering switch was
-    on and one filter was marked active. The active config now links that
-    filter instead, even when the config is a read-only preset. Filtering on
-    with no active filter showed no photos; it becomes no link, which shows
-    every photo. The active filter is also remembered, so turning filtering
-    on later brings it back. An install with no active config yet (a fresh
-    database) has nothing to move.
+    Before this migration the filtering switch and the one active filter
+    were stored apart. The active config now links that filter and holds the
+    switch, even when the config is a read-only preset. Filtering on with no
+    active filter showed no photos; it becomes the switch on with no link,
+    which shows every photo. Other configs get no filter and the switch off.
+    An install with no active config yet (a fresh database) has nothing to
+    move.
     """
     Config = apps.get_model("smplfrm", "Config")
     LibraryFilter = apps.get_model("smplfrm", "LibraryFilter")
@@ -22,12 +22,12 @@ def move_filter_to_config(apps, schema_editor):
     config = Config.objects.filter(is_active=True).first()
     if config is None:
         return
-    chosen = LibraryFilter.objects.filter(is_active=True, deleted=False).first()
     switch = LibraryFilterSettings.objects.filter(deleted=False).order_by("id").first()
-    filtering_on = switch is not None and switch.enabled
-    config.library_filter = chosen if filtering_on else None
-    config.last_library_filter = chosen
-    config.save(update_fields=["library_filter", "last_library_filter"])
+    config.library_filter = LibraryFilter.objects.filter(
+        is_active=True, deleted=False
+    ).first()
+    config.library_filter_enabled = switch is not None and switch.enabled
+    config.save(update_fields=["library_filter", "library_filter_enabled"])
 
 
 def move_filter_back(apps, schema_editor):
@@ -38,11 +38,12 @@ def move_filter_back(apps, schema_editor):
 
     config = Config.objects.filter(is_active=True).first()
     linked = config.library_filter if config else None
-    remembered = linked or (config.last_library_filter if config else None)
     LibraryFilter.objects.update(is_active=False)
-    if remembered is not None and not remembered.deleted:
-        LibraryFilter.objects.filter(pk=remembered.pk).update(is_active=True)
-    LibraryFilterSettings.objects.update(enabled=linked is not None)
+    if linked is not None and not linked.deleted:
+        LibraryFilter.objects.filter(pk=linked.pk).update(is_active=True)
+    LibraryFilterSettings.objects.update(
+        enabled=bool(config and config.library_filter_enabled)
+    )
 
 
 class Migration(migrations.Migration):
@@ -64,14 +65,8 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="config",
-            name="last_library_filter",
-            field=models.ForeignKey(
-                blank=True,
-                null=True,
-                on_delete=django.db.models.deletion.SET_NULL,
-                related_name="+",
-                to="smplfrm.libraryfilter",
-            ),
+            name="library_filter_enabled",
+            field=models.BooleanField(default=False),
         ),
         migrations.RunPython(move_filter_to_config, move_filter_back),
         migrations.RemoveConstraint(

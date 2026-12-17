@@ -58,6 +58,7 @@ class TestConfigAPI(TestCase):
             "timezone": config.timezone,
             "plugins": config.plugins,
             "theme": config.theme,
+            "library_filter_enabled": config.library_filter_enabled,
             "is_active": config.is_active,
         }
         attrs.update(overrides)
@@ -221,6 +222,7 @@ class TestConfigAPI(TestCase):
                 "relationships": {"library_filter": {"data": None}},
                 "id": custom.external_id,
                 "attributes": {
+                    "library_filter_enabled": False,
                     "name": "custom-20260101",
                     "display_date": False,
                     "display_clock": False,
@@ -262,6 +264,7 @@ class TestConfigAPI(TestCase):
                 "relationships": {"library_filter": {"data": None}},
                 "id": self.config.external_id,
                 "attributes": {
+                    "library_filter_enabled": False,
                     "name": "smplFrm Default",
                     "display_date": False,  # Attempting to change attribute
                 },
@@ -328,6 +331,7 @@ class TestConfigAPI(TestCase):
                 "relationships": {"library_filter": {"data": None}},
                 "id": custom.external_id,
                 "attributes": {
+                    "library_filter_enabled": False,
                     "name": "custom-20260101",
                     "image_refresh_interval": -1,
                 },
@@ -351,6 +355,7 @@ class TestConfigAPI(TestCase):
                 "relationships": {"library_filter": {"data": None}},
                 "id": custom.external_id,
                 "attributes": {
+                    "library_filter_enabled": False,
                     "name": "custom-20260101",
                     "theme": "not-a-real-theme",
                 },
@@ -452,6 +457,7 @@ class TestConfigAPI(TestCase):
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
                 "attributes": {
+                    "library_filter_enabled": False,
                     "display_date": False,
                     "display_clock": True,
                     "image_refresh_interval": 60000,
@@ -477,6 +483,7 @@ class TestConfigAPI(TestCase):
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
                 "attributes": {
+                    "library_filter_enabled": False,
                     "display_date": True,
                 },
             }
@@ -501,6 +508,7 @@ class TestConfigAPI(TestCase):
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
                 "attributes": {
+                    "library_filter_enabled": False,
                     "display_date": False,
                     "is_active": True,
                 },
@@ -527,6 +535,7 @@ class TestConfigAPI(TestCase):
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
                 "attributes": {
+                    "library_filter_enabled": False,
                     "name": "my-custom-name",
                     "display_date": True,
                 },
@@ -554,7 +563,7 @@ class TestConfigAPI(TestCase):
             "data": {
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
-                "attributes": {"display_date": True},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -593,6 +602,7 @@ class TestConfigAPI(TestCase):
                 "relationships": {"library_filter": {"data": None}},
                 "id": "nonexistent12345",
                 "attributes": {
+                    "library_filter_enabled": False,
                     "name": "test",
                     "is_active": True,
                 },

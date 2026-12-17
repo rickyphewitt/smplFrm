@@ -29,13 +29,13 @@ function imagesPage(images) {
   });
 }
 
-/** The shown config, linking filter-0 when filtered, else no filter. */
+/** The shown config: filtering on with filter-0 when filtered, else off. */
 function shownConfig(filtered) {
   return jsonApiResponse({
     data: {
       type: 'configs',
       id: 'cfg-1',
-      attributes: { name: 'smplFrm Default' },
+      attributes: { name: 'smplFrm Default', library_filter_enabled: filtered },
       relationships: {
         library_filter: {
           data: filtered ? { type: 'library_filters', id: 'filter-0' } : null,

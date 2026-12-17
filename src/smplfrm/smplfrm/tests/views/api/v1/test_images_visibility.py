@@ -130,6 +130,7 @@ class TestImageListQueryCost(TestCase):
 
     def test_with_a_filter(self):
         activate_filter("frame")
+        set_filtering(True)
 
         # Config, the filter's rules, count, page.
         with self.assertNumQueries(4):

@@ -129,15 +129,15 @@ class ImageService(BaseService, TaskReportingService):
         Every path that serves images (API, frame, cache, preload) reads
         through it.
 
-        - No filter linked: every image (live images only unless
-          include_deleted).
-        - A linked filter with no usable rules: no images.
-        - A linked filter: images matching any of its rules. Each rule
-          type's handler supplies the predicate.
+        - Filtering off, or on with no filter linked: every image (live
+          images only unless include_deleted).
+        - Filtering on with a linked filter with no usable rules: no images.
+        - Filtering on with a linked filter: images matching any of its
+          rules. Each rule type's handler supplies the predicate.
 
         Runs one query for the config when none is given, and one for the
-        filter's rules when a filter is linked, before the returned queryset
-        is evaluated.
+        filter's rules when filtering is on with a filter, before the
+        returned queryset is evaluated.
 
         Args:
             config: The config being shown, from FrameSettingsResolver;
@@ -158,7 +158,7 @@ class ImageService(BaseService, TaskReportingService):
             if include_deleted
             else Image.objects.filter(deleted=False)
         )
-        if config.library_filter_id is None:
+        if config.shown_library_filter_id is None:
             return base
 
         predicates = []

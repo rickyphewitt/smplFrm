@@ -16,9 +16,10 @@ logger = logging.getLogger(__name__)
 class LibraryFilterService(BaseService):
     """Service for library filters.
 
-    A filter is shown by a config that links it (``Config.library_filter``).
-    "Active" here means linked by the active config: activating a filter
-    links it there, and deactivating it unlinks it, which shows every photo.
+    A config links a filter (``Config.library_filter``) and uses it while
+    its filtering switch is on. "Active" here means linked by the active
+    config: activating a filter links it there, and deactivating it unlinks
+    it, which shows every photo. Neither changes the switch.
 
     Invariants kept here:
     - A filter needs at least one live rule to be activated.
@@ -179,9 +180,6 @@ class LibraryFilterService(BaseService):
     def delete(self, ext_id: str) -> None:
         """Soft delete a filter and its rules.
 
-        A config that would turn filtering back on with this filter forgets
-        it.
-
         Args:
             ext_id: External identifier
 
@@ -198,9 +196,6 @@ class LibraryFilterService(BaseService):
         with transaction.atomic():
             if Config.objects.filter(library_filter=library_filter).exists():
                 raise LibraryFilterInUse()
-            Config.objects.filter(last_library_filter=library_filter).update(
-                last_library_filter=None
-            )
             LibraryFilterRule.objects.filter(
                 library_filter=library_filter, deleted=False
             ).update(deleted=True, updated=timezone.now())
@@ -251,7 +246,6 @@ class LibraryFilterService(BaseService):
 
         config = ConfigService().load_config()
         config.library_filter = library_filter
-        config.last_library_filter = library_filter
         config.save()
 
     @staticmethod
@@ -262,7 +256,6 @@ class LibraryFilterService(BaseService):
         if config.library_filter_id != library_filter.pk:
             return
         config.library_filter = None
-        config.last_library_filter = None
         config.save()
 
     @staticmethod

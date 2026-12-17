@@ -27,6 +27,8 @@ class ConfigSerializer(serializers.ModelSerializer):
     # Override is_active to remove the unique validator - service handles this
     is_active = serializers.BooleanField(required=False)
     library_filter = ExternalIdResourceRelatedField(read_only=True, model=LibraryFilter)
+    # The filtering switch; required on PUT like every writable field.
+    library_filter_enabled = serializers.BooleanField(required=True)
 
     class Meta:
         model = Config
@@ -48,6 +50,7 @@ class ConfigSerializer(serializers.ModelSerializer):
             "timezone",
             "plugins",
             "theme",
+            "library_filter_enabled",
             "library_filter",
         ]
         read_only_fields = ["id"]

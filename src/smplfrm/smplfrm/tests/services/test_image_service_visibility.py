@@ -28,7 +28,7 @@ class TestVisibleQueryset(ImageVisibilityTestBase):
     def test_filtering_off_shows_every_live_image(self):
         self.assertEqual(self.visible(), {self.framed, self.beach, self.plain})
 
-    def test_filtering_off_ignores_the_remembered_filter(self):
+    def test_filtering_off_ignores_the_linked_filter(self):
         activate_filter("frame")
         set_filtering(False)
 
@@ -40,21 +40,24 @@ class TestVisibleQueryset(ImageVisibilityTestBase):
             {self.framed, self.beach, self.plain, self.deleted_framed},
         )
 
-    def test_config_without_a_filter_shows_every_live_image(self):
-        # Turning filtering on with no filter to bring back links nothing.
+    def test_filtering_on_without_a_filter_shows_every_live_image(self):
         set_filtering(True)
 
         self.assertEqual(self.visible(), {self.framed, self.beach, self.plain})
 
     def test_the_given_config_decides_not_the_active_one(self):
         activate_filter("frame")
-        other = Config.objects.create(name="other")
+        other = Config.objects.create(name="other", library_filter_enabled=True)
 
         self.assertEqual(
             self.visible(config=other), {self.framed, self.beach, self.plain}
         )
         other.library_filter = LibraryFilter.objects.get(name="frame")
         self.assertEqual(self.visible(config=other), {self.framed})
+        other.library_filter_enabled = False
+        self.assertEqual(
+            self.visible(config=other), {self.framed, self.beach, self.plain}
+        )
 
     def test_filtering_on_shows_images_matching_the_active_filter(self):
         set_filtering(True)

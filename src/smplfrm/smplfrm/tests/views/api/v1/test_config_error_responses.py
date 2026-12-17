@@ -27,7 +27,7 @@ class TestConfigCreateErrorResponses(TestCase):
             "data": {
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
-                "attributes": {"display_date": True},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -61,7 +61,7 @@ class TestConfigCreateErrorResponses(TestCase):
             "data": {
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
-                "attributes": {"display_date": True},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -79,7 +79,7 @@ class TestConfigCreateErrorResponses(TestCase):
             "data": {
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
-                "attributes": {"display_date": True},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -108,7 +108,7 @@ class TestConfigCreateErrorResponses(TestCase):
             "data": {
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
-                "attributes": {"display_date": True},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -133,7 +133,7 @@ class TestConfigCreateErrorResponses(TestCase):
             "data": {
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
-                "attributes": {"display_date": True},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -162,7 +162,11 @@ class TestConfigCreateErrorResponses(TestCase):
             "data": {
                 "type": "configs",
                 "relationships": {"library_filter": {"data": None}},
-                "attributes": {"display_date": True, "is_active": True},
+                "attributes": {
+                    "display_date": True,
+                    "is_active": True,
+                    "library_filter_enabled": False,
+                },
             }
         }
 

@@ -61,28 +61,28 @@ class TestConfigLibraryFilterMigration(TransactionTestCase):
         after = self.config_after(config)
 
         self.assertEqual(after.library_filter_id, active.pk)
-        self.assertEqual(after.last_library_filter_id, active.pk)
+        self.assertTrue(after.library_filter_enabled)
         self.assertEqual(after.name, "smplFrm Default")
         self.assertEqual(self.old_state(), (True, ["frame"]))
 
-    def test_filtering_off_links_nothing_but_remembers_the_filter(self):
+    def test_filtering_off_keeps_the_link_with_the_switch_off(self):
         config, active = self.seed(filtering_on=False, with_active_filter=True)
 
         after = self.config_after(config)
 
-        self.assertIsNone(after.library_filter_id)
-        self.assertEqual(after.last_library_filter_id, active.pk)
+        self.assertEqual(after.library_filter_id, active.pk)
+        self.assertFalse(after.library_filter_enabled)
         self.assertEqual(self.old_state(), (False, ["frame"]))
 
-    def test_filtering_on_with_no_active_filter_links_nothing(self):
+    def test_filtering_on_with_no_active_filter_has_the_switch_on_and_no_link(self):
         # It showed no photos before; with no link it shows every photo.
         config, _ = self.seed(filtering_on=True, with_active_filter=False)
 
         after = self.config_after(config)
 
         self.assertIsNone(after.library_filter_id)
-        self.assertIsNone(after.last_library_filter_id)
-        self.assertEqual(self.old_state(), (False, []))
+        self.assertTrue(after.library_filter_enabled)
+        self.assertEqual(self.old_state(), (True, []))
 
     def test_other_configs_are_left_without_a_filter(self):
         config, _ = self.seed(filtering_on=True, with_active_filter=True)
@@ -91,6 +91,7 @@ class TestConfigLibraryFilterMigration(TransactionTestCase):
 
         other = Config.objects.exclude(pk=config.pk).get()
         self.assertIsNone(other.library_filter_id)
+        self.assertFalse(other.library_filter_enabled)
 
     def test_a_database_with_no_config_and_no_filters_migrates(self):
         apps = self.migrate(BEFORE)

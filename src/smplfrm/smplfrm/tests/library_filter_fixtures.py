@@ -35,17 +35,16 @@ def make_image(
 def set_filtering(enabled: bool) -> None:
     """Turn filtering on or off for the active config, as the switch does.
 
-    Off unlinks the config's filter; on links the filter it last used, if
-    any.
+    The config keeps its linked filter either way.
     """
     config = ConfigService().load_config()
-    config.library_filter = config.last_library_filter if enabled else None
+    config.library_filter_enabled = enabled
     config.save()
 
 
 def activate_filter(*tag_values: str, name: str = "frame") -> LibraryFilter:
     """Create a filter with one tag rule per value and link it to the
-    active config."""
+    active config. The filtering switch is left as it is."""
     library_filter = LibraryFilter.objects.create(name=name)
     for value in tag_values:
         LibraryFilterRule.objects.create(
@@ -53,6 +52,5 @@ def activate_filter(*tag_values: str, name: str = "frame") -> LibraryFilter:
         )
     config = ConfigService().load_config()
     config.library_filter = library_filter
-    config.last_library_filter = library_filter
     config.save()
     return library_filter

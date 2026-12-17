@@ -60,7 +60,12 @@ _PRESET_FIELDS = [
     "plugins",
     "theme",
     "library_filter",
+    "library_filter_enabled",
 ]
+
+# Fields a read-only preset may change without being copied: which config
+# is active, and which photos it shows. Neither is a display setting.
+_PRESET_WRITABLE = ("is_active", "library_filter_enabled")
 
 
 class ConfigService(BaseService):
@@ -98,8 +103,6 @@ class ConfigService(BaseService):
                 active.save()
 
         config = Config(name=name, is_active=request_is_active, **data)
-        if config.library_filter is not None:
-            config.last_library_filter = config.library_filter
         config.save()
         logger.info(f"Created custom config: {name}")
         return config
@@ -141,10 +144,10 @@ class ConfigService(BaseService):
     ) -> Config:
         """Update an existing Config record.
 
-        For system-managed configs (smplFrm prefix), only activation and the
-        library filter can change; the filter is a choice of photos, not a
-        display setting, so changing it makes no copy. For custom configs,
-        all fields can be updated.
+        For system-managed configs (smplFrm prefix), only activation, the
+        library filter and the filtering switch can change; they choose
+        photos, not display settings, so changing them makes no copy. For
+        custom configs, all fields can be updated.
 
         Args:
             config: Config instance to update
@@ -169,20 +172,19 @@ class ConfigService(BaseService):
 
         if library_filter is not _KEEP:
             config.library_filter = library_filter
-            if library_filter is not None:
-                config.last_library_filter = library_filter
 
         # System-managed configs: only allow activation and filter changes
         if config.name.startswith(PRESET_PREFIX):
-            # Check if any fields other than is_active differ
+            # Check if any fields other than the writable ones differ
             for field, value in validated_data.items():
-                if field == "is_active":
+                if field in _PRESET_WRITABLE:
                     continue
                 if getattr(config, field) != value:
                     raise PermissionDenied("System-managed configs cannot be modified")
 
-            if library_filter is not _KEEP:
-                config.save()
+            if "library_filter_enabled" in validated_data:
+                config.library_filter_enabled = validated_data["library_filter_enabled"]
+            config.save()
             # Handle activation only
             if request_is_active is True and not config.is_active:
                 return self.activate(config.external_id)

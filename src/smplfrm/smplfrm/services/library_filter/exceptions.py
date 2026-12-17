@@ -44,11 +44,6 @@ class LibraryFilterInUse(LibraryFilterError):
     )
 
 
-class FilterNotChosen(LibraryFilterError):
-    code = "library_filter_not_chosen"
-    default_detail = "Activate a library filter to turn filtering on"
-
-
 class RuleRequired(LibraryFilterError):
     code = "rule_required"
     default_detail = "A library filter needs at least one rule before it can be active"
