@@ -20,7 +20,6 @@ from celery import shared_task
 from django.core.exceptions import ObjectDoesNotExist
 from django.utils import timezone
 
-from smplfrm.models import Config
 from smplfrm.models.task import TaskType, Status
 from smplfrm.services.cache_service import CacheService
 from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
@@ -40,14 +39,6 @@ class PreloadTaskReporter(TaskReportingService):
 
     def __init__(self):
         super().__init__(task_type=TaskType.PRELOAD_IMAGE_CACHE)
-
-
-def _payload_config(payload: dict) -> Config:
-    """The config a preload task renders for: the one named in its payload,
-    or the active config when the payload names none (tasks queued before
-    configs were recorded) or that config was deleted since."""
-    config = Config.objects.filter(external_id=payload.get("config") or "").first()
-    return config or FrameSettingsResolver().for_frame(None)
 
 
 @shared_task(name="preload_image_cache")
@@ -73,7 +64,9 @@ def preload_image_cache(task_id: str):
         width = payload["width"]
         height = payload["height"]
         image_ids = payload["image_ids"]
-        config = _payload_config(payload)
+        # The config the asking frame showed; tasks queued before configs
+        # were recorded name none and use the active config.
+        config = FrameSettingsResolver().for_config_id(payload.get("config"))
 
         total_images = len(image_ids)
         reporter.initiate_task(task_id, total_images)

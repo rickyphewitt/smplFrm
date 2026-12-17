@@ -54,23 +54,24 @@ class TestRegister(TestCase):
         self.assertEqual(frame.credential_hash, hash_credential(credential))
         self.assertNotIn(credential, frame.credential_hash)
 
-    def test_every_device_type_registers_with_keep_awake_and_touch_on(self):
+    def test_new_frames_get_the_flag_defaults_of_their_device_type(self):
         # Keep-awake used to run on every browser; a new frame must not turn
-        # it off, whatever its device type.
+        # it off, whatever its device type. The iPad reads as desktop, so
+        # desktop keeps touch on too; only a TV starts with touch off.
         cases = {
-            "phone": PHONE_UA,
-            "tablet": ANDROID_TABLET,
-            "desktop": IPAD_UA,
-            "tv": FIRE_TV,
-            "unknown": "",
+            "phone": (PHONE_UA, True),
+            "tablet": (ANDROID_TABLET, True),
+            "desktop": (IPAD_UA, True),
+            "tv": (FIRE_TV, False),
+            "unknown": ("", True),
         }
-        for device_type, user_agent in cases.items():
+        for device_type, (user_agent, touch) in cases.items():
             with self.subTest(device_type):
                 frame, _ = FrameService().register(user_agent, "10.0.0.5")
                 frame.refresh_from_db()
                 self.assertEqual(frame.device_type, device_type)
                 self.assertTrue(frame.keep_awake)
-                self.assertTrue(frame.touch_enabled)
+                self.assertEqual(frame.touch_enabled, touch)
 
     def test_two_frames_from_one_browser_get_different_names(self):
         first, _ = FrameService().register(PHONE_UA, "10.0.0.5")

@@ -78,6 +78,10 @@ class Config(ModelBase):
         every photo is shown."""
         return self.library_filter_id if self.library_filter_enabled else None
 
+    class JSONAPIMeta:
+        # The resource type a relationship to a config names.
+        resource_name = "configs"
+
     class Meta:
         db_table = "config"
         constraints = [

@@ -66,6 +66,9 @@ api_v1_router.register(
 
 api_v1_router.register(r"frames", frames.FrameViewSet, basename="frames")
 api_v1_router.register(
+    r"frame_groups", frames.FrameGroupViewSet, basename="frame_groups"
+)
+api_v1_router.register(
     r"frame_statuses", frames.FrameStatusViewSet, basename="frame_statuses"
 )
 api_v1_router.register(

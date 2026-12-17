@@ -179,9 +179,10 @@ The Presets tab displays all configuration presets and custom configs. It allows
 
 ### Behavior
 
-- **Activating a config** reloads the page with the new config applied.
+- **Activating a config** reloads the page with the new config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
 - **Each config keeps its own filter and Filtering switch.** Activating a config changes which photos are shown, as well as how they look.
-- **Editing settings** (Display, Images, Library tabs) while a system-managed config is active automatically creates a custom copy. The original preset is never modified.
+- **Editing settings** (Display, Images, Library tabs) while a system-managed config is active automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
+- **Deleting a config** that a frame group shows is refused until the group shows another config. Groups have no screen yet; they are managed through the API (`/api/v1/frame_groups`).
 - **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
 - **Custom configs** can be renamed, have their description edited, and be deleted (if not active).
 - A maximum of 10 configs can exist at a time.

@@ -1372,9 +1372,10 @@ export async function saveConfig() {
     const filterChoice = await readFilterChoice(configId);
     configAttributes.library_filter_enabled = filterChoice.enabled;
 
-    // If active config is system-managed, create new custom config via POST
+    // A preset is read-only, so saving it creates a custom copy. Naming the
+    // preset as source_config lets the server give the copy the preset's
+    // active state and move every frame group on the preset to the copy.
     if (configName && configName.startsWith('smplFrm ')) {
-      // POST to create new config with is_active=true
       const createDoc = await fetchJsonApi(buildApiUrl('configs'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/vnd.api+json' },
@@ -1383,7 +1384,10 @@ export async function saveConfig() {
             'configs',
             null,
             { ...configAttributes, is_active: true },
-            filterChoice.relationships,
+            {
+              ...filterChoice.relationships,
+              source_config: { data: { type: 'configs', id: configId } },
+            },
           ),
         ),
       });

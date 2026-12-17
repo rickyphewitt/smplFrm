@@ -2,8 +2,9 @@ import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
+from django.db import transaction
 from django.db.models import Case, When, Value, IntegerField, QuerySet
 
 from smplfrm.models import Config
@@ -29,6 +30,27 @@ logger = logging.getLogger(__name__)
 PRESETS_DIR = Path(__file__).resolve().parent.parent / "presets"
 PRESET_PREFIX = "smplFrm "
 CONFIG_LIMIT = 10
+
+
+class ConfigInUse(Exception):
+    """A config cannot be deleted while a frame group shows it."""
+
+    code = "config_in_use"
+
+    def __init__(self, group_names=()):
+        names = ", ".join(group_names)
+        self.detail = (
+            "A frame group shows this configuration. Point these groups at "
+            f"another configuration first: {names}"
+        )
+        super().__init__(self.detail)
+
+
+class SourceConfigInvalid(Exception):
+    """``source_config`` must name a built-in preset."""
+
+    code = "config_invalid"
+    detail = "source_config must name a built-in preset configuration"
 
 
 # Marks "leave the library filter as it is", since None means "no filter".
@@ -74,22 +96,32 @@ _PRESET_WRITABLE = ("is_active", "library_filter_enabled")
 class ConfigService(BaseService):
     """Service for managing SmplFrm Settings."""
 
-    def create(self, data: Dict[str, Any]) -> Config:
+    def create(self, data: Dict[str, Any], source: Optional[Config] = None) -> Config:
         """Create a new custom config.
 
         Name is always generated server-side as custom-{timestamp}.
         If is_active=True, deactivates the current active config.
 
+        With ``source``, the new config is the saved copy of that read-only
+        preset: it takes the preset's ``is_active`` (the request's is
+        ignored), and every frame group showing the preset moves to the
+        copy, all in one transaction. So every frame that showed the preset
+        shows the edit.
+
         Args:
             data: Config attributes (name is ignored/overwritten), and
                 ``library_filter``: a LibraryFilter or None
+            source: The preset being copied, or None
 
         Returns:
             The new Config instance
 
         Raises:
-            ConfigLimitExceeded: If config limit exceeded
+            ConfigLimitExceeded: If config limit exceeded; nothing changes
+            SourceConfigInvalid: ``source`` is not a preset
         """
+        if source is not None and not source.name.startswith(PRESET_PREFIX):
+            raise SourceConfigInvalid()
         if Config.objects.filter(deleted=False).count() >= CONFIG_LIMIT:
             raise ConfigLimitExceeded()
 
@@ -97,16 +129,23 @@ class ConfigService(BaseService):
         data.pop("name", None)
         name = f"custom-{datetime.now().strftime('%Y%m%d%H%M%S')}"
 
-        # Handle activation
         request_is_active = data.pop("is_active", False)
-        if request_is_active:
-            active = Config.objects.filter(is_active=True).first()
-            if active:
-                active.is_active = False
-                active.save()
+        if source is not None:
+            request_is_active = source.is_active
 
-        config = Config(name=name, is_active=request_is_active, **data)
-        config.save()
+        with transaction.atomic():
+            if request_is_active:
+                active = Config.objects.filter(is_active=True).first()
+                if active:
+                    active.is_active = False
+                    active.save()
+
+            config = Config(name=name, is_active=request_is_active, **data)
+            config.save()
+            if source is not None:
+                from smplfrm.models import FrameGroup
+
+                FrameGroup.objects.filter(config=source).update(config=config)
         logger.info(f"Created custom config: {name}")
         return config
 
@@ -207,8 +246,17 @@ class ConfigService(BaseService):
         return config
 
     def delete(self, ext_id: str) -> None:
-        """Hard-delete a config by external ID."""
+        """Hard-delete a config by external ID.
+
+        Raises:
+            ConfigInUse: a frame group shows the config
+        """
         config = Config.objects.get(external_id=ext_id)
+        groups = list(
+            config.frame_groups.order_by("name").values_list("name", flat=True)
+        )
+        if groups:
+            raise ConfigInUse(groups)
         config.delete()
 
     def destroy(self, ext_id: str) -> None:

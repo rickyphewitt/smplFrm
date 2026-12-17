@@ -1,27 +1,61 @@
-"""Frame API views: frames, their statuses, and the states of a frame.
+"""Frame API views: frames, their groups, statuses and states.
 
 Frames are created only by the frame page, never through the API, so there
-is no POST. These routes are read-only for now; PATCH, PUT, POST and DELETE
-answer 405.
+is no POST on frames. A frame's details, flags and group are replaced with a
+complete PUT. Frame groups are created, replaced and deleted here. PATCH is
+never routed and answers 405.
 """
 
 from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.utils.cache import add_never_cache_headers
-from rest_framework import mixins, viewsets
+from rest_framework import mixins, status, viewsets
+from rest_framework.response import Response
 
 from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
 from smplfrm.jsonapi.exceptions import BadRequestError, InvalidQueryParameterError
-from smplfrm.models import FrameState
+from smplfrm.models import Config, FrameState
+from smplfrm.services.frame_group_service import (
+    FrameGroupNameTaken,
+    FrameGroupService,
+)
 from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
-from smplfrm.services.frame_service import FrameService
+from smplfrm.services.frame_service import FrameNameTaken, FrameService
 from smplfrm.views.serializers.v1.frame_serializer import (
+    FrameGroupSerializer,
     FrameSerializer,
     FrameStateSerializer,
     FrameStatusSerializer,
 )
 
+from smplfrm.views.serializers.v1.library_filter_rules.relationships import (
+    relationship_id,
+)
+
 _STATES = {choice for choice, _ in FrameState.STATE_CHOICES}
+
+
+def _to_one(request, name, resource_type, required_code):
+    """The id a to-one relationship names, or None for ``data: null``.
+
+    Raises 400 ``required_code`` when the relationship is missing, and 400
+    with the same code when it names another type.
+    """
+    if name not in request.data:
+        raise BadRequestError(
+            detail=f"{name} is required; send data: null for none",
+            code=required_code,
+        )
+    value = request.data[name]
+    if value is None:
+        return None
+    ext_id = relationship_id(request.data, name)
+    if ext_id is None or value.get("type") != resource_type:
+        raise BadRequestError(
+            detail=f"{name} must name a {resource_type} resource",
+            code=required_code,
+        )
+    return ext_id
 
 
 class _FrameViewSetBase(StrictQueryMixin, viewsets.GenericViewSet):
@@ -49,7 +83,11 @@ class FrameViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewS
     Supports:
     - GET /frames - live frames, pending first, then by name (paginated)
     - GET /frames?filter[state]=pending|active|blocked - by current state
+    - GET /frames?filter[group]={group id}|none - by group, or ungrouped
     - GET /frames/{external_id} - detail
+    - PUT /frames/{external_id} - replace name, description, device type,
+      flags and the ``group`` relationship (``data: null`` for none). The
+      flags are stored as sent; a new device type does not reset them
 
     Security:
     - Returns 403 for unknown or removed ids to prevent enumeration
@@ -58,13 +96,100 @@ class FrameViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewS
 
     serializer_class = FrameSerializer
     resource_name = "frames"
-    allowed_filters = {"state"}
+    allowed_filters = {"state", "group"}
 
     def get_queryset(self):
         state = self.request.query_params.get("filter[state]")
         if state is not None and state not in _STATES:
             raise InvalidQueryParameterError("filter[state]")
-        return self.service.list_for_api(state=state)
+        return self.service.list_for_api(
+            state=state, group=self.request.query_params.get("filter[group]")
+        )
+
+    def update(self, request, *args, **kwargs):
+        frame = self.get_object()
+        serializer = self.get_serializer(frame, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        group_id = _to_one(request, "group", "frame_groups", "frame_group_invalid")
+        group = None
+        if group_id is not None:
+            group = FrameGroupService().read_live(group_id)
+            if group is None:
+                raise BadRequestError(
+                    detail="group names no frame group", code="frame_group_invalid"
+                )
+        try:
+            frame = self.service.update(frame, serializer.validated_data, group)
+        except FrameNameTaken as e:
+            raise BadRequestError(detail=e.detail, code=e.code) from e
+        return Response(self.get_serializer(self.get_object()).data)
+
+
+class FrameGroupViewSet(
+    mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewSetBase
+):
+    """JSON:API frame groups endpoint.
+
+    Supports:
+    - GET /frame_groups - groups by name (paginated)
+    - GET /frame_groups/{external_id} - detail
+    - POST /frame_groups - create; ``name`` and the ``config`` relationship
+      are required
+    - PUT /frame_groups/{external_id} - replace name and config
+    - DELETE /frame_groups/{external_id} - delete; its frames become
+      ungrouped and show the active config
+
+    ``frames`` is read-only: a frame joins a group through its own
+    ``group``.
+    """
+
+    serializer_class = FrameGroupSerializer
+    resource_name = "frame_groups"
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.group_service = FrameGroupService()
+
+    def get_queryset(self):
+        return self.group_service.list_for_api()
+
+    def _config(self, request):
+        ext_id = _to_one(request, "config", "configs", "config_invalid")
+        config = None
+        if ext_id is not None:
+            config = Config.objects.filter(external_id=ext_id, deleted=False).first()
+        if config is None:
+            raise BadRequestError(
+                detail="config must name a configuration", code="config_invalid"
+            )
+        return config
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        config = self._config(request)
+        try:
+            group = self.group_service.create(serializer.validated_data["name"], config)
+        except FrameGroupNameTaken as e:
+            raise BadRequestError(detail=e.detail, code=e.code) from e
+        return Response(self.get_serializer(group).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        group = self.get_object()
+        serializer = self.get_serializer(group, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        config = self._config(request)
+        try:
+            group = self.group_service.replace(
+                group, serializer.validated_data["name"], config
+            )
+        except FrameGroupNameTaken as e:
+            raise BadRequestError(detail=e.detail, code=e.code) from e
+        return Response(self.get_serializer(group).data)
+
+    def destroy(self, request, *args, **kwargs):
+        self.group_service.delete(self.get_object())
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class FrameStatusViewSet(

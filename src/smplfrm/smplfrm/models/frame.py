@@ -3,6 +3,28 @@ from django.db import models
 from smplfrm.models.base import ModelBase
 
 
+class FrameGroup(ModelBase):
+    """A named set of frames that all show one config.
+
+    A frame belongs to at most one group; a frame with no group shows the
+    active config. Several groups may share a config. Groups are removed
+    with a hard delete, and their frames become ungrouped.
+    """
+
+    name = models.CharField(max_length=100, unique=True)
+    # A config a group shows cannot be deleted while the group exists.
+    config = models.ForeignKey(
+        "smplfrm.Config", on_delete=models.PROTECT, related_name="frame_groups"
+    )
+
+    class JSONAPIMeta:
+        # The resource type a relationship to a group names.
+        resource_name = "frame_groups"
+
+    class Meta:
+        db_table = "frame_group"
+
+
 class Frame(ModelBase):
     """One display: a browser on a device that opened the frame page.
 
@@ -32,8 +54,20 @@ class Frame(ModelBase):
     )
     keep_awake = models.BooleanField(default=True)
     touch_enabled = models.BooleanField(default=True)
+    # The group whose config this frame shows; null shows the active config.
+    group = models.ForeignKey(
+        FrameGroup,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="frames",
+    )
     # Hex SHA-256 of the cookie credential. Never serialized or logged.
     credential_hash = models.CharField(max_length=64, unique=True)
+
+    class JSONAPIMeta:
+        # The resource type a relationship to a frame names.
+        resource_name = "frames"
 
     class Meta:
         db_table = "frame"
