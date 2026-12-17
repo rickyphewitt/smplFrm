@@ -13,17 +13,24 @@ from rest_framework.response import Response
 
 from smplfrm.jsonapi import jsonapi_exception_handler
 from smplfrm.jsonapi.exceptions import (
+    BadRequestError,
     format_jsonapi_error,
     format_jsonapi_errors_response,
 )
 from smplfrm.models import Config
+from smplfrm.services import LibraryFilterService
 from smplfrm.services.config_service import (
     ConfigLimitExceeded,
     ConfigService,
     PRESET_PREFIX,
 )
+from smplfrm.services.library_filter.exceptions import LibraryFilterError
+from smplfrm.views.api.v1.library_filter_errors import to_api_error
 from smplfrm.views.serializers.v1.config_serializer import (
     ConfigSerializer,
+)
+from smplfrm.views.serializers.v1.library_filter_rules.relationships import (
+    relationship_id,
 )
 
 logger = logging.getLogger(__name__)
@@ -37,6 +44,10 @@ class ConfigViewSet(viewsets.ModelViewSet):
     - GET /configs/{external_id} - config detail
     - POST /configs - create custom config (name generated server-side)
     - PUT /configs/{external_id} - full update (set is_active=true to activate)
+
+    POST and PUT must send the ``library_filter_enabled`` switch and name the
+    config's ``library_filter`` relationship, with ``data: null`` for none
+    (complete PUT).
     - DELETE /configs/{external_id} - delete custom config
 
     Forbidden:
@@ -47,7 +58,7 @@ class ConfigViewSet(viewsets.ModelViewSet):
     - Returns 403 for non-existent resources to prevent enumeration attacks
     """
 
-    queryset = Config.objects.all()
+    queryset = Config.objects.select_related("library_filter")
     serializer_class = ConfigSerializer
     lookup_field = "external_id"
     resource_name = "configs"
@@ -77,6 +88,13 @@ class ConfigViewSet(viewsets.ModelViewSet):
         # Remove fields that shouldn't be in create data
         data.pop("id", None)
         data.pop("type", None)
+        data["library_filter"] = self._library_filter(request)
+        # The serializer checks this on PUT; POST skips the serializer.
+        if not isinstance(data.get("library_filter_enabled"), bool):
+            raise BadRequestError(
+                detail="library_filter_enabled is required and must be a boolean",
+                code="validation_error",
+            )
 
         try:
             config = self.service.create(data)
@@ -113,9 +131,39 @@ class ConfigViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
 
         # Delegate to service - handles system-managed vs custom logic
-        updated_config = self.service.update(config, serializer.validated_data)
+        updated_config = self.service.update(
+            config,
+            serializer.validated_data,
+            library_filter=self._library_filter(request),
+        )
 
         return Response(self.get_serializer(updated_config).data)
+
+    @staticmethod
+    def _library_filter(request):
+        """The live LibraryFilter the request names, or None for ``data: null``.
+
+        Raises 400 ``library_filter_required`` when the relationship is
+        missing and ``library_filter_invalid`` when it names no live filter.
+        """
+        if "library_filter" not in request.data:
+            raise BadRequestError(
+                detail="library_filter is required; send data: null for no filter",
+                code="library_filter_required",
+            )
+        value = request.data["library_filter"]
+        if value is None:
+            return None
+        ext_id = relationship_id(request.data, "library_filter")
+        if ext_id is None or value.get("type") != "library_filters":
+            raise BadRequestError(
+                detail="library_filter must name a library_filters resource",
+                code="library_filter_invalid",
+            )
+        try:
+            return LibraryFilterService().read_live(ext_id)
+        except LibraryFilterError as e:
+            raise to_api_error(e) from e
 
     def list(self, request, *args, **kwargs):
         queryset = self.service.list()

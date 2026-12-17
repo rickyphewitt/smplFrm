@@ -174,6 +174,9 @@ describe('Presets Tab', () => {
           description: 'Test config',
           is_active: false,
         },
+        relationships: {
+          library_filter: { data: { type: 'library_filters', id: 'flt1' } },
+        },
       },
     };
 
@@ -232,6 +235,12 @@ describe('Presets Tab', () => {
         }),
       }),
     );
+    // A config PUT must name its library filter: the loaded one goes back.
+    expect(
+      JSON.parse(global.fetch.mock.calls[2][1].body).data.relationships,
+    ).toEqual({
+      library_filter: { data: { type: 'library_filters', id: 'flt1' } },
+    });
     expect(global.location.reload).toHaveBeenCalled();
   });
 

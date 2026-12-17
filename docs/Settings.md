@@ -128,12 +128,12 @@ The Filters tab chooses which photos the frame shows, using the keyword tags emb
 
 | Control | Description |
 |---------|-------------|
-| Filtering | Turns filtering on or off. Off (the default) shows every photo. On shows only photos matching the active filter; with no active filter, no photos are shown. Takes effect immediately. |
+| Filtering | Turns filtering on or off. Off (the default) shows every photo. On shows only photos matching the active filter; with no active filter, every photo is shown. Turning it off keeps the active filter, so turning it on again filters right away. Takes effect immediately. |
 | Name | The filter name. |
 | Description | An optional description. |
 | Rules | How many rules the filter has. |
 | Status | "Active" badge for the active filter, or an "Activate" button. Activate is disabled until the filter has at least one rule. |
-| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. |
+| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. A filter that any config uses can't be deleted, even with Filtering off there: remove it from every configuration that uses it first. The error message names those configs. To free it from one: activate that config on the Presets tab, open the filter here, clear **Active**, and **Save**. |
 
 Use **+ New Filter** to create one. Paginated with 5 per page.
 
@@ -145,9 +145,9 @@ Use **+ New Filter** to create one. Paginated with 5 per page.
 |---------|-------------|
 | Name | Required. Must be different from every other filter's name. |
 | Description | Optional. |
-| Active | Makes this the active filter, replacing the previous one. Disabled until the filter has a rule. |
+| Active | Makes this the active filter, replacing the previous one. It is used while Filtering is on. Disabled until the filter has a rule. |
 
-The Rules table lists the tags in the filter. A photo matches when it has **any** of them. Use Edit to change a rule's tag, × to remove it, and **+ Add Rule** to add one. Deleting the last rule of the active filter turns the filter off.
+The Rules table lists the tags in the filter. A photo matches when it has **any** of them. Use Edit to change a rule's tag, × to remove it, and **+ Add Rule** to add one. Deleting the last rule of the active filter keeps it active, so the frame shows no photos until you add a rule or turn filtering off.
 
 Click **Save** to save the name, description, and Active setting, and **Back** to return to the list. A new filter must be saved before rules can be added.
 
@@ -180,6 +180,7 @@ The Presets tab displays all configuration presets and custom configs. It allows
 ### Behavior
 
 - **Activating a config** reloads the page with the new config applied.
+- **Each config keeps its own filter and Filtering switch.** Activating a config changes which photos are shown, as well as how they look.
 - **Editing settings** (Display, Images, Library tabs) while a system-managed config is active automatically creates a custom copy. The original preset is never modified.
 - **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
 - **Custom configs** can be renamed, have their description edited, and be deleted (if not active).

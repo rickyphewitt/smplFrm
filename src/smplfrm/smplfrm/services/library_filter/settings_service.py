@@ -7,10 +7,12 @@ from smplfrm.services.base_service import BaseService
 
 
 class LibraryFilterSettingsService(BaseService):
-    """Service for the single library filter settings row.
+    """Service for the filtering switch.
 
-    The row is created by a data migration. It cannot be created or deleted
-    through this service; get() recreates it, disabled, if it is ever missing.
+    The switch is stored on the active config (``library_filter_enabled``).
+    The single settings row only gives the switch its API id.
+    It is created by a data migration and cannot be created or deleted
+    through this service; get() recreates it if it is ever missing.
     """
 
     def get(self) -> LibraryFilterSettings:
@@ -23,23 +25,38 @@ class LibraryFilterSettingsService(BaseService):
             LibraryFilterSettings.objects.filter(deleted=False).order_by("id").first()
         )
         if settings is None:
-            settings = LibraryFilterSettings.objects.create(enabled=False)
+            settings = LibraryFilterSettings.objects.create()
         return settings
+
+    @staticmethod
+    def is_enabled() -> bool:
+        """Whether filtering is on for the active config."""
+        from smplfrm.services.config_service import ConfigService
+
+        return ConfigService().load_config().library_filter_enabled
 
     def set_enabled(
         self, settings: LibraryFilterSettings, enabled: bool
     ) -> LibraryFilterSettings:
-        """Turn library filtering on or off.
+        """Turn the active config's filtering switch on or off.
+
+        The link to its filter is kept, so turning filtering on again needs
+        no other call.
 
         Args:
             settings: The settings row
             enabled: New value
 
         Returns:
-            The updated settings row
+            The settings row
         """
-        settings.enabled = enabled
-        return self.update(settings)
+        from smplfrm.services.config_service import ConfigService
+
+        config = ConfigService().load_config()
+        if config.library_filter_enabled != enabled:
+            config.library_filter_enabled = enabled
+            config.save()
+        return settings
 
     def create(self, data: Dict[str, Any]) -> LibraryFilterSettings:
         raise NotImplementedError("Library filter settings is a single migrated row")

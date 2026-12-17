@@ -36,6 +36,29 @@ class UniqueName(LibraryFilterError):
     default_detail = "A library filter with this name already exists"
 
 
+class LibraryFilterInUse(LibraryFilterError):
+    """A filter cannot be deleted while a config links it. Turning that
+    config's filtering switch off does not release it: the link is kept."""
+
+    code = "library_filter_in_use"
+    default_detail = "A configuration uses this library filter."
+
+    def __init__(self, config_names=()):
+        # The detail names the configs that link the filter, so the caller
+        # knows which ones to change.
+        names = ", ".join(config_names)
+        super().__init__(
+            f"{self.default_detail} Remove it from these configurations first: {names}"
+            if names
+            else None
+        )
+
+
+class LibraryFilterInvalid(LibraryFilterError):
+    code = "library_filter_invalid"
+    default_detail = "library_filter names no library filter"
+
+
 class RuleRequired(LibraryFilterError):
     code = "rule_required"
     default_detail = "A library filter needs at least one rule before it can be active"

@@ -59,6 +59,15 @@ class BadRequestError(JsonApiError):
     default_detail = "The request is invalid"
 
 
+class ConflictError(JsonApiError):
+    """A 409 with a caller-supplied stable code: the request clashes with
+    what is stored, such as deleting something still in use."""
+
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "conflict"
+    default_detail = "The request conflicts with the current state"
+
+
 class InternalError(JsonApiError):
     """Generic internal error for unexpected failures."""
 

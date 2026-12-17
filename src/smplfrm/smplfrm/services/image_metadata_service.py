@@ -95,11 +95,14 @@ class ImageMetadataService(BaseService):
 
         image_meta_to_destroy.delete()
 
-    def visible_queryset(self) -> QuerySet[ImageMetadata]:
+    def visible_queryset(self, config=None) -> QuerySet[ImageMetadata]:
         """Return live metadata rows whose image may be served.
 
         Visibility comes from ImageService.visible_queryset(), so metadata
-        for an image outside the active library filter is never returned.
+        for an image outside the config's library filter is never returned.
+
+        Args:
+            config: The config being shown; None means the active config
 
         Returns:
             QuerySet of ImageMetadata instances
@@ -107,7 +110,7 @@ class ImageMetadataService(BaseService):
         from smplfrm.services.image_service import ImageService
 
         return ImageMetadata.objects.filter(
-            deleted=False, image__in=ImageService().visible_queryset()
+            deleted=False, image__in=ImageService().visible_queryset(config)
         )
 
     def read_by_image_id(self, image_ext_id: str) -> ImageMetadata:

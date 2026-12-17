@@ -1,7 +1,8 @@
 /**
  * Tests for the setup cards the frame shows when there is no photo to show.
- * The filtering switch picks the card: off shows the empty-library card, on
- * shows the filter card, which also covers an empty folder.
+ * The filter of the config the frame shows picks the card: none shows the
+ * empty-library card, a filter shows the filter card, which also covers an
+ * empty folder.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -28,29 +29,25 @@ function imagesPage(images) {
   });
 }
 
-function filterSettings(enabled) {
+/** The shown config: filtering on with filter-0 when filtered, else off. */
+function shownConfig(filtered) {
   return jsonApiResponse({
-    data: [
-      {
-        type: 'library_filter_settings',
-        id: 'settings-1',
-        attributes: { enabled },
+    data: {
+      type: 'configs',
+      id: 'cfg-1',
+      attributes: { name: 'smplFrm Default', library_filter_enabled: filtered },
+      relationships: {
+        library_filter: {
+          data: filtered ? { type: 'library_filters', id: 'filter-0' } : null,
+        },
       },
-    ],
-    links: {},
-    meta: { pagination: { count: 1, pages: 1, page: 1 } },
+    },
   });
 }
 
-function activeFilters(names) {
+function shownFilter(name) {
   return jsonApiResponse({
-    data: names.map((name, index) => ({
-      type: 'library_filters',
-      id: `filter-${index}`,
-      attributes: { name, is_active: true },
-    })),
-    links: {},
-    meta: { pagination: { count: names.length, pages: 1, page: 1 } },
+    data: { type: 'library_filters', id: 'filter-0', attributes: { name } },
   });
 }
 
@@ -73,6 +70,7 @@ describe('Setup cards', () => {
     };
 
     document.body.innerHTML = `
+      <div id="settings-modal" data-config-id="cfg-1"></div>
       <div id="progress-bar"></div>
       <div id="middle-section">
         <img class="splash-logo" alt="smplFrm">
@@ -92,33 +90,33 @@ describe('Setup cards', () => {
     getNextImage = module.getNextImage;
   });
 
-  it('shows the empty-library card when filtering is off', async () => {
+  it('shows the empty-library card when the shown config has no filter', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(filterSettings(false));
+      .mockResolvedValueOnce(shownConfig(false));
 
     expect(await getNextImage()).toBeNull();
 
     expect(global.fetch.mock.calls[1][0]).toBe(
-      'http://localhost:8321/api/v1/library_filter_settings',
+      'http://localhost:8321/api/v1/configs/cfg-1',
     );
     expect(emptyCard.hidden).toBe(false);
     expect(filterCard.hidden).toBe(true);
     expect(middle.classList.contains('has-setup-card')).toBe(true);
-    // Filtering off needs no active-filter lookup.
+    // No filter needs no filter lookup.
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('shows the filter card with the active filter name when filtering is on', async () => {
+  it('shows the filter card with the name of the shown filter', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(filterSettings(true))
-      .mockResolvedValueOnce(activeFilters(['Beach']));
+      .mockResolvedValueOnce(shownConfig(true))
+      .mockResolvedValueOnce(shownFilter('Beach'));
 
     expect(await getNextImage()).toBeNull();
 
     expect(global.fetch.mock.calls[2][0]).toBe(
-      'http://localhost:8321/api/v1/library_filters?filter[is_active]=true',
+      'http://localhost:8321/api/v1/library_filters/filter-0',
     );
     expect(filterCard.hidden).toBe(false);
     expect(emptyCard.hidden).toBe(true);
@@ -134,8 +132,8 @@ describe('Setup cards', () => {
   it('renders the filter name as text, never as markup', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(filterSettings(true))
-      .mockResolvedValueOnce(activeFilters(['<img src=x onerror=alert(1)>']));
+      .mockResolvedValueOnce(shownConfig(true))
+      .mockResolvedValueOnce(shownFilter('<img src=x onerror=alert(1)>'));
 
     await getNextImage();
 
@@ -146,24 +144,7 @@ describe('Setup cards', () => {
     );
   });
 
-  it('says to turn off Filtering when no filter is active', async () => {
-    global.fetch
-      .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(filterSettings(true))
-      .mockResolvedValueOnce(activeFilters([]));
-
-    await getNextImage();
-
-    expect(filterCard.hidden).toBe(false);
-    expect(document.getElementById('setup-card-filter-line').textContent).toBe(
-      'Active filter: none',
-    );
-    expect(document.getElementById('setup-card-filter-step').textContent).toBe(
-      'Settings → Filters → turn off Filtering',
-    );
-  });
-
-  it('shows no card when the filtering switch lookup fails', async () => {
+  it('shows no card when the config lookup fails', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
       .mockRejectedValue(new Error('Network error'));
@@ -175,12 +156,10 @@ describe('Setup cards', () => {
     expect(middle.classList.contains('has-setup-card')).toBe(false);
   });
 
-  it('shows no card when the filtering switch is missing', async () => {
+  it('shows no card when the shown config is missing', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(
-        jsonApiResponse({ data: [], links: {}, meta: {} }),
-      );
+      .mockResolvedValueOnce(jsonApiResponse({ data: null }));
 
     await getNextImage();
 
@@ -188,10 +167,10 @@ describe('Setup cards', () => {
     expect(filterCard.hidden).toBe(true);
   });
 
-  it('hides a shown card when a later switch lookup fails', async () => {
+  it('hides a shown card when a later config lookup fails', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(filterSettings(false));
+      .mockResolvedValueOnce(shownConfig(false));
     await getNextImage();
     expect(emptyCard.hidden).toBe(false);
 
@@ -208,7 +187,7 @@ describe('Setup cards', () => {
   it('leaves the filter card hidden when the first filter lookup fails', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(filterSettings(true))
+      .mockResolvedValueOnce(shownConfig(true))
       .mockRejectedValue(new Error('Network error'));
 
     expect(await getNextImage()).toBeNull();
@@ -221,13 +200,13 @@ describe('Setup cards', () => {
   it('keeps the last filter text when a later filter lookup fails', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(filterSettings(true))
-      .mockResolvedValueOnce(activeFilters(['Beach']));
+      .mockResolvedValueOnce(shownConfig(true))
+      .mockResolvedValueOnce(shownFilter('Beach'));
     await getNextImage();
 
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(filterSettings(true))
+      .mockResolvedValueOnce(shownConfig(true))
       .mockRejectedValue(new Error('Network error'));
     await getNextImage();
 
@@ -240,7 +219,7 @@ describe('Setup cards', () => {
   it('hides the cards once photos appear, with no page reload', async () => {
     global.fetch
       .mockResolvedValueOnce(imagesPage([]))
-      .mockResolvedValueOnce(filterSettings(false))
+      .mockResolvedValueOnce(shownConfig(false))
       .mockResolvedValueOnce(imagesPage(['img-1']))
       .mockResolvedValueOnce({ status: 201, ok: true });
 
@@ -253,10 +232,10 @@ describe('Setup cards', () => {
     expect(emptyCard.hidden).toBe(true);
     expect(filterCard.hidden).toBe(true);
     expect(middle.classList.contains('has-setup-card')).toBe(false);
-    // With a photo to show, the filtering switch is not looked up.
+    // With a photo to show, the shown config is not looked up.
     expect(
       global.fetch.mock.calls.filter(([url]) =>
-        String(url).includes('library_filter_settings'),
+        String(url).includes('configs/'),
       ),
     ).toHaveLength(1);
   });
@@ -290,15 +269,15 @@ describe('Setup cards', () => {
     function showEmpty() {
       global.fetch
         .mockResolvedValueOnce(imagesPage([]))
-        .mockResolvedValueOnce(filterSettings(false));
+        .mockResolvedValueOnce(shownConfig(false));
       return getNextImage();
     }
 
     function showFilter() {
       global.fetch
         .mockResolvedValueOnce(imagesPage([]))
-        .mockResolvedValueOnce(filterSettings(true))
-        .mockResolvedValueOnce(activeFilters(['Beach']));
+        .mockResolvedValueOnce(shownConfig(true))
+        .mockResolvedValueOnce(shownFilter('Beach'));
       return getNextImage();
     }
 

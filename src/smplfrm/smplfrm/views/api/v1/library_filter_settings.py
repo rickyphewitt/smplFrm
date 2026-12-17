@@ -1,6 +1,7 @@
 """Library filter settings API views.
 
-A single settings row turns library filtering on or off. It is created by a
+A single settings row turns the active config's filtering switch on or off;
+the config's linked filter is kept either way. The row is created by a
 migration and addressed by its own id; it can be read and replaced with PUT
 but never created or deleted.
 """

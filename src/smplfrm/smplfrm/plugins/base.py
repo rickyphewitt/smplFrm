@@ -42,10 +42,11 @@ class BasePlugin:
         return overrides
 
     def is_enabled(self) -> bool:
-        """Check if this plugin is enabled in the active config."""
-        from smplfrm.services.config_service import ConfigService
+        """Check if this plugin is enabled in the config a caller with no
+        frame shows, which is the active config."""
+        from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 
-        return self.name in ConfigService().load_config().plugins
+        return self.name in FrameSettingsResolver().for_frame(None).plugins
 
     def get_plugin_settings(self) -> dict:
         """Load this plugin's settings from the database."""

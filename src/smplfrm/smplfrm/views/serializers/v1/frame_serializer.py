@@ -51,8 +51,9 @@ class FrameSerializer(serializers.ModelSerializer):
 class FrameStatusSerializer(serializers.ModelSerializer):
     """The latest status of one frame, with its health worked out on read.
 
-    The view passes the photo refresh interval as ``refresh_interval_ms``
-    in the serializer context; health depends on it.
+    The view passes ``refresh_interval_ms`` in the serializer context: a
+    function from a frame to the photo refresh interval of the config it
+    shows. Health depends on it.
     """
 
     id = serializers.CharField(source="external_id", read_only=True)
@@ -92,7 +93,9 @@ class FrameStatusSerializer(serializers.ModelSerializer):
         included_resources = []
 
     def get_health(self, status):
-        return FrameService.health(status, self.context["refresh_interval_ms"])
+        return FrameService.health(
+            status, self.context["refresh_interval_ms"](status.frame)
+        )
 
 
 class FrameStateSerializer(serializers.ModelSerializer):

@@ -288,11 +288,12 @@ let cardFadingOut = false;
 
 /**
  * Shows a setup card in place of the splash logo when there is no photo to
- * show, and hides it once there is one. With 0 visible images the filtering
- * switch picks the card: off means the library is empty; on shows the filter
- * card, which also covers an empty folder, since the API has no total count.
- * The empty-library card and the filter card's folder step are filled in
- * server-side; the filter card gets the active filter's name here, as text.
+ * show, and hides it once there is one. With 0 visible images the filter
+ * of the config this frame shows picks the card: none means the library is
+ * empty; a filter shows the filter card, which also covers an empty folder,
+ * since the API has no total count. The empty-library card and the filter
+ * card's folder step are filled in server-side; the filter card gets the
+ * filter's name here, as text.
  *
  * @param {object} [meta] - `meta` of a successful images list response
  */
@@ -302,16 +303,16 @@ async function updateSetupCards(meta) {
   const filterCard = document.getElementById('setup-card-filter');
   if (!middle || !emptyCard || !filterCard) return;
 
-  // null when the switch lookup fails: no card beats a wrong one.
-  const filtering =
-    meta?.pagination?.count === 0 ? await readFilteringEnabled() : null;
-  const showEmpty = filtering === false;
+  // undefined when the lookup fails: no card beats a wrong one.
+  const filterId =
+    meta?.pagination?.count === 0 ? await readShownFilterId() : undefined;
+  const showEmpty = filterId === null;
   // A failed lookup keeps the card's last text; with none yet, the card
   // stays hidden rather than showing blank lines.
   const filterLine = document.getElementById('setup-card-filter-line');
   const showFilter =
-    filtering === true &&
-    ((await fillFilterCard()) || Boolean(filterLine?.textContent));
+    typeof filterId === 'string' &&
+    ((await fillFilterCard(filterId)) || Boolean(filterLine?.textContent));
 
   let target = null;
   if (showEmpty) target = emptyCard;
@@ -424,44 +425,49 @@ function toMs(time) {
 }
 
 /**
- * Reads the library filtering switch.
+ * Reads which library filter decides the photos of the config this frame
+ * shows: its linked filter, when its filtering switch is on. The page names
+ * that config in the settings modal's data-config-id.
  *
- * @returns {Promise<boolean|null>} the switch, or null when it can't be read
+ * @returns {Promise<string|null|undefined>} the filter id, null when the
+ *   config shows every photo, or undefined when it can't be read
  */
-async function readFilteringEnabled() {
+async function readShownFilterId() {
   try {
-    const doc = await fetchJsonApi(buildApiUrl('library_filter_settings'));
-    const [settings] = unwrapResourceList(doc).resources;
-    if (!settings) throw new Error('Library filter settings missing');
-    return Boolean(settings.attributes?.enabled);
+    const configId =
+      document.getElementById('settings-modal')?.dataset.configId;
+    if (!configId) throw new Error('Config id missing');
+    const resource = unwrapResource(
+      await fetchJsonApi(buildApiUrl(`configs/${configId}`)),
+    );
+    if (!resource) throw new Error('Config missing');
+    if (!resource.attributes?.library_filter_enabled) return null;
+    return resource.relationships?.library_filter?.data?.id ?? null;
   } catch (error) {
     reportError(error, {
       channel: 'silent',
-      fallback: 'Filtering setting lookup failed.',
+      fallback: 'Filter lookup failed.',
     });
-    return null;
+    return undefined;
   }
 }
 
 /**
- * Writes the active filter's name into the filter card. Filtering can be on
- * with no active filter (its last rule was removed), so that case gets its
- * own step. On a failed lookup the card keeps its last text.
+ * Writes the shown filter's name into the filter card. On a failed lookup
+ * the card keeps its last text.
  *
+ * @param {string} filterId - id of the filter the shown config links
  * @returns {Promise<boolean>} true when the text was written
  */
-async function fillFilterCard() {
+async function fillFilterCard(filterId) {
   try {
-    const doc = await fetchJsonApi(
-      buildApiUrl('library_filters?filter[is_active]=true'),
-    );
-    const [active] = unwrapResourceList(doc).resources;
-    const name = active?.attributes?.name || null;
+    const doc = await fetchJsonApi(buildApiUrl(`library_filters/${filterId}`));
+    const name = unwrapResource(doc)?.attributes?.name;
+    if (!name) throw new Error('Filter missing');
     document.getElementById('setup-card-filter-line').textContent =
-      `Active filter: ${name ?? 'none'}`;
-    document.getElementById('setup-card-filter-step').textContent = name
-      ? `Settings → Filters → edit or turn off ${name}`
-      : 'Settings → Filters → turn off Filtering';
+      `Active filter: ${name}`;
+    document.getElementById('setup-card-filter-step').textContent =
+      `Settings → Filters → edit or turn off ${name}`;
     return true;
   } catch (error) {
     reportError(error, {
@@ -1290,6 +1296,39 @@ export async function loadConfig() {
   }
 }
 
+/**
+ * Reads a config's filter choice as it is now, for a save to send back
+ * unchanged. A config PUT or POST must always carry it, and the Filters tab
+ * may have changed it since the form loaded.
+ *
+ * @param {string} configId - the config being saved
+ * @returns {Promise<{enabled: boolean, relationships: object}>}
+ */
+async function readFilterChoice(configId) {
+  const resource = unwrapResource(
+    await fetchJsonApi(buildApiUrl(`configs/${configId}`)),
+  );
+  if (!resource) throw new Error('Config not found');
+  return {
+    enabled: Boolean(resource.attributes?.library_filter_enabled),
+    relationships: configRelationships(resource),
+  };
+}
+
+/**
+ * A config resource's relationships, to send back on a full PUT.
+ *
+ * @param {object} resource - a configs resource from a GET
+ * @returns {object} its library_filter relationship
+ */
+function configRelationships(resource) {
+  return {
+    library_filter: {
+      data: resource.relationships?.library_filter?.data ?? null,
+    },
+  };
+}
+
 export async function saveConfig() {
   const modal = document.getElementById('settings-modal');
   let configId = modal.dataset.configId;
@@ -1330,6 +1369,9 @@ export async function saveConfig() {
   };
 
   try {
+    const filterChoice = await readFilterChoice(configId);
+    configAttributes.library_filter_enabled = filterChoice.enabled;
+
     // If active config is system-managed, create new custom config via POST
     if (configName && configName.startsWith('smplFrm ')) {
       // POST to create new config with is_active=true
@@ -1337,10 +1379,12 @@ export async function saveConfig() {
         method: 'POST',
         headers: { 'Content-Type': 'application/vnd.api+json' },
         body: JSON.stringify(
-          buildResourceDocument('configs', null, {
-            ...configAttributes,
-            is_active: true,
-          }),
+          buildResourceDocument(
+            'configs',
+            null,
+            { ...configAttributes, is_active: true },
+            filterChoice.relationships,
+          ),
         ),
       });
       const newConfig = unwrapResource(createDoc);
@@ -1364,7 +1408,12 @@ export async function saveConfig() {
     await fetchJsonApi(buildApiUrl(`configs/${configId}`), {
       method: 'PUT',
       body: JSON.stringify(
-        buildResourceDocument('configs', configId, configAttributes),
+        buildResourceDocument(
+          'configs',
+          configId,
+          configAttributes,
+          filterChoice.relationships,
+        ),
       ),
     });
 
@@ -2006,7 +2055,14 @@ export async function loadPresets(page = 1) {
           delete config.is_active;
           await fetchJsonApi(buildApiUrl(`configs/${id}`), {
             method: 'PUT',
-            body: JSON.stringify(buildResourceDocument('configs', id, config)),
+            body: JSON.stringify(
+              buildResourceDocument(
+                'configs',
+                id,
+                config,
+                configRelationships(resource),
+              ),
+            ),
           });
           cell.dataset.original = value;
         } catch (error) {
@@ -2042,10 +2098,12 @@ export async function loadPresets(page = 1) {
           await fetchJsonApi(buildApiUrl(`configs/${configId}`), {
             method: 'PUT',
             body: JSON.stringify(
-              buildResourceDocument('configs', configId, {
-                ...attrs,
-                is_active: true,
-              }),
+              buildResourceDocument(
+                'configs',
+                configId,
+                { ...attrs, is_active: true },
+                configRelationships(resource),
+              ),
             ),
           });
           location.reload();

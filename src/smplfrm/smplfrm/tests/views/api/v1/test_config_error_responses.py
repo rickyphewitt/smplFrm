@@ -26,7 +26,8 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
-                "attributes": {"display_date": True},
+                "relationships": {"library_filter": {"data": None}},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -59,7 +60,8 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
-                "attributes": {"display_date": True},
+                "relationships": {"library_filter": {"data": None}},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -76,7 +78,8 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
-                "attributes": {"display_date": True},
+                "relationships": {"library_filter": {"data": None}},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -104,7 +107,8 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
-                "attributes": {"display_date": True},
+                "relationships": {"library_filter": {"data": None}},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -128,7 +132,8 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
-                "attributes": {"display_date": True},
+                "relationships": {"library_filter": {"data": None}},
+                "attributes": {"display_date": True, "library_filter_enabled": False},
             }
         }
 
@@ -156,7 +161,12 @@ class TestConfigCreateErrorResponses(TestCase):
         create_data = {
             "data": {
                 "type": "configs",
-                "attributes": {"display_date": True, "is_active": True},
+                "relationships": {"library_filter": {"data": None}},
+                "attributes": {
+                    "display_date": True,
+                    "is_active": True,
+                    "library_filter_enabled": False,
+                },
             }
         }
 

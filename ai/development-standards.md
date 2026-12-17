@@ -83,6 +83,7 @@
 - When fields are added or removed from the `Config` model, update all preset JSON files to include the new fields
 - Each preset JSON must define every configurable field on the `Config` model (excluding `name`, `description`, and `is_active`)
 - Presets are synced to the database on startup via `ConfigService.sync_presets()`
+- Exempt: `library_filter` and `library_filter_enabled` are the user's filter choice, so preset JSON files never define them; a sync on every start would reset that choice
 
 ## Quality Assurance
 > All items below are mandatory requirements, not suggestions.

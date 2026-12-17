@@ -66,18 +66,27 @@ class CacheService(TaskReportingService):
             raise
         logger.info("Cache Cleared")
 
-    def get_image_cache_key(self, external_id: str, height: int, width: int) -> str:
+    def get_image_cache_key(
+        self,
+        external_id: str,
+        height: int,
+        width: int,
+        fill_mode: Optional[str] = None,
+    ) -> str:
         """Generate cache key for an image with specific dimensions.
 
         Args:
             external_id: External ID of the image
             height: Image height
             width: Image width
+            fill_mode: The shown config's ``image_fill_mode``; None means the
+                active config's
 
         Returns:
             Formatted cache key string
         """
-        from smplfrm.services.config_service import ConfigService
+        if fill_mode is None:
+            from smplfrm.services.config_service import ConfigService
 
-        fill_mode = ConfigService().load_config().image_fill_mode
+            fill_mode = ConfigService().load_config().image_fill_mode
         return f"{external_id}:{fill_mode}:{height}:{width}"

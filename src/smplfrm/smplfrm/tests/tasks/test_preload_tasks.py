@@ -6,8 +6,9 @@ import numpy as np
 from django.test import TestCase
 
 from smplfrm.celery import app
-from smplfrm.models import Image, Task
+from smplfrm.models import Config, Image, Task
 from smplfrm.models.task import TaskType, Status
+from smplfrm.services.config_service import ConfigService
 from smplfrm.tasks.preload_tasks import preload_image_cache
 
 
@@ -334,3 +335,51 @@ class TestPreloadImageCache(TestCase):
             self.assertIn("Task execution error", call_args[0][0])
             self.assertIsInstance(call_args[0][1], RuntimeError)
             self.assertTrue(call_args[1].get("exc_info"))
+
+
+class TestPreloadUsesTheFramesConfig(TestCase):
+    """A preload renders with the config named in its payload, so a frame
+    showing another config gets its own fill mode and filter."""
+
+    def setUp(self):
+        self.image = Image.objects.create(
+            name="img", file_path="/test/img.jpg", file_name="img.jpg"
+        )
+        self.config = Config.objects.create(
+            name="custom-zoom", image_fill_mode="zoom_to_fill"
+        )
+
+    def run_task(self, payload):
+        task = Task.objects.create(
+            task_type=TaskType.PRELOAD_IMAGE_CACHE,
+            payload={
+                "width": 100,
+                "height": 100,
+                "image_ids": [self.image.external_id],
+                "fingerprint": "fp",
+                **payload,
+            },
+        )
+        with (
+            patch("smplfrm.tasks.preload_tasks.CacheService") as cache_cls,
+            patch("smplfrm.tasks.preload_tasks.ImageManipulationService") as img_cls,
+            patch("smplfrm.tasks.preload_tasks.ImageService") as lookup_cls,
+        ):
+            cache_cls.return_value.read.return_value = None
+            img_cls.return_value.display.return_value = np.zeros((1, 1, 3))
+            lookup_cls.return_value.read.return_value = self.image
+            preload_image_cache(task.external_id)
+        return lookup_cls.return_value.read, img_cls.return_value.display
+
+    def test_named_config_gives_the_filter_and_fill_mode(self):
+        read, display = self.run_task({"config": self.config.external_id})
+
+        self.assertEqual(read.call_args.kwargs["config"], self.config)
+        self.assertEqual(display.call_args.args[3], "zoom_to_fill")
+
+    def test_no_or_unknown_config_uses_the_active_one(self):
+        active = ConfigService().load_config()
+        for payload in ({}, {"config": "unknownConfig001"}):
+            with self.subTest(payload=payload):
+                read, _ = self.run_task(payload)
+                self.assertEqual(read.call_args.kwargs["config"], active)

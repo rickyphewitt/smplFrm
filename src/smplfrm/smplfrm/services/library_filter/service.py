@@ -5,10 +5,15 @@ from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, QuerySet
 from django.utils import timezone
 
-from smplfrm.models import LibraryFilter, LibraryFilterRule
+from smplfrm.models import Config, LibraryFilter, LibraryFilterRule
 from smplfrm.services.base_service import BaseService
 
-from .exceptions import RuleRequired, UniqueName
+from .exceptions import (
+    LibraryFilterInUse,
+    LibraryFilterInvalid,
+    RuleRequired,
+    UniqueName,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -16,11 +21,16 @@ logger = logging.getLogger(__name__)
 class LibraryFilterService(BaseService):
     """Service for library filters.
 
+    A config links a filter (``Config.library_filter``) and uses it while
+    its filtering switch is on. "Active" here means linked by the active
+    config: activating a filter links it there, and deactivating it unlinks
+    it, which shows every photo. Neither changes the switch.
+
     Invariants kept here:
-    - At most one filter is active; activating one deactivates the others.
-    - A filter needs at least one live rule to be active.
+    - A filter needs at least one live rule to be activated.
     - Live filter names are unique.
-    - Deleting a filter deactivates it and soft-deletes its rules.
+    - A filter that any config links cannot be deleted.
+    - Deleting a filter soft-deletes its rules.
     """
 
     def create(self, data: Dict[str, Any]) -> LibraryFilter:
@@ -45,11 +55,23 @@ class LibraryFilterService(BaseService):
                 return LibraryFilter.objects.create(
                     name=name,
                     description=data.get("description", ""),
-                    is_active=False,
                 )
         except IntegrityError:
             # A concurrent request took the name after the pre-check.
             raise UniqueName()
+
+    def read_live(self, ext_id: str) -> LibraryFilter:
+        """Return the live filter with this external id.
+
+        Raises:
+            LibraryFilterInvalid: no live filter has this id
+        """
+        library_filter = LibraryFilter.objects.filter(
+            external_id=ext_id, deleted=False
+        ).first()
+        if library_filter is None:
+            raise LibraryFilterInvalid()
+        return library_filter
 
     def read(self, ext_id: str, deleted: bool = False) -> LibraryFilter:
         """Retrieve a library filter by external ID.
@@ -76,18 +98,27 @@ class LibraryFilterService(BaseService):
             return LibraryFilter.objects.filter(**kwargs)
         return LibraryFilter.objects.all()
 
-    def list_for_api(self, is_active: Optional[bool] = None) -> QuerySet[LibraryFilter]:
+    def list_for_api(
+        self, is_active: Optional[bool] = None, active_filter_id: Optional[int] = None
+    ) -> QuerySet[LibraryFilter]:
         """List live filters ordered by name, with their live rules prefetched.
 
         Args:
-            is_active: Optional exact match on is_active
+            is_active: Optional match on whether the active config links it
+            active_filter_id: The filter the active config links, from
+                ``active_filter_id()``; read here when not given
 
         Returns:
             QuerySet of LibraryFilter instances
         """
         queryset = LibraryFilter.objects.filter(deleted=False)
         if is_active is not None:
-            queryset = queryset.filter(is_active=is_active)
+            if active_filter_id is None:
+                active_filter_id = self.active_filter_id()
+            if is_active:
+                queryset = queryset.filter(pk=active_filter_id)
+            else:
+                queryset = queryset.exclude(pk=active_filter_id)
         live_rules = LibraryFilterRule.objects.filter(deleted=False).order_by("id")
         return queryset.prefetch_related(
             Prefetch("rules", queryset=live_rules)
@@ -111,8 +142,8 @@ class LibraryFilterService(BaseService):
         """Replace a filter's attributes (full update).
 
         Omitted ``description`` becomes "" and omitted ``is_active`` becomes
-        false. Activating deactivates any other active filter in the same
-        transaction.
+        false. ``is_active`` true links the filter to the active config;
+        false unlinks it when the active config links it.
 
         Args:
             library_filter: Filter to replace
@@ -132,20 +163,21 @@ class LibraryFilterService(BaseService):
             raise RuleRequired()
 
         with transaction.atomic():
-            if is_active:
-                self._deactivate_others(library_filter)
             library_filter.name = name
             library_filter.description = data.get("description", "")
-            library_filter.is_active = is_active
             try:
                 with transaction.atomic():
                     library_filter.save()
             except IntegrityError:
                 raise UniqueName()
+            if is_active:
+                self._link_to_active_config(library_filter)
+            else:
+                self._unlink_from_active_config(library_filter)
         return library_filter
 
     def activate(self, ext_id: str) -> LibraryFilter:
-        """Make a filter the active one.
+        """Link a filter to the active config.
 
         Args:
             ext_id: External identifier of a live filter
@@ -160,17 +192,17 @@ class LibraryFilterService(BaseService):
         library_filter = self.read(ext_id)
         if not self.has_live_rules(library_filter):
             raise RuleRequired()
-        with transaction.atomic():
-            self._deactivate_others(library_filter)
-            library_filter.is_active = True
-            library_filter.save()
+        self._link_to_active_config(library_filter)
         return library_filter
 
     def delete(self, ext_id: str) -> None:
-        """Soft delete a filter and its rules; an active filter is deactivated.
+        """Soft delete a filter and its rules.
 
         Args:
             ext_id: External identifier
+
+        Raises:
+            LibraryFilterInUse: a config links the filter
         """
         try:
             library_filter = LibraryFilter.objects.get(
@@ -180,10 +212,14 @@ class LibraryFilterService(BaseService):
             return
 
         with transaction.atomic():
+            users = Config.objects.filter(library_filter=library_filter).order_by(
+                "name"
+            )
+            if users.exists():
+                raise LibraryFilterInUse(config.name for config in users)
             LibraryFilterRule.objects.filter(
                 library_filter=library_filter, deleted=False
             ).update(deleted=True, updated=timezone.now())
-            library_filter.is_active = False
             library_filter.deleted = True
             library_filter.save()
         logger.info("Deleted library filter %s", library_filter.external_id)
@@ -202,16 +238,16 @@ class LibraryFilterService(BaseService):
             library_filter=library_filter, deleted=False
         ).exists()
 
-    def active_rules(self) -> List[LibraryFilterRule]:
-        """Return the live rules of the live active filter, in one query.
+    def live_rules(self, library_filter_pk: int) -> List[LibraryFilterRule]:
+        """Return the live rules of a live filter, in one query.
 
         Rule relations are loaded with the rules, so callers can read them
-        without further queries. Empty when no filter is active.
+        without further queries. Empty when the filter is deleted.
         """
         return list(
             LibraryFilterRule.objects.filter(
                 deleted=False,
-                library_filter__is_active=True,
+                library_filter_id=library_filter_pk,
                 library_filter__deleted=False,
             )
             .select_related("tag")
@@ -219,10 +255,29 @@ class LibraryFilterService(BaseService):
         )
 
     @staticmethod
-    def _deactivate_others(library_filter: LibraryFilter) -> None:
-        LibraryFilter.objects.filter(is_active=True).exclude(
-            pk=library_filter.pk
-        ).update(is_active=False, updated=timezone.now())
+    def active_filter_id() -> Optional[int]:
+        """Primary key of the filter the active config links, or None."""
+        from smplfrm.services.config_service import ConfigService
+
+        return ConfigService().load_config().library_filter_id
+
+    @staticmethod
+    def _link_to_active_config(library_filter: LibraryFilter) -> None:
+        from smplfrm.services.config_service import ConfigService
+
+        config = ConfigService().load_config()
+        config.library_filter = library_filter
+        config.save()
+
+    @staticmethod
+    def _unlink_from_active_config(library_filter: LibraryFilter) -> None:
+        from smplfrm.services.config_service import ConfigService
+
+        config = ConfigService().load_config()
+        if config.library_filter_id != library_filter.pk:
+            return
+        config.library_filter = None
+        config.save()
 
     @staticmethod
     def _ensure_name_free(name: str, exclude_pk: Optional[int] = None) -> None:

@@ -1,7 +1,12 @@
 from django.test import TestCase
 
 from smplfrm.models import LibraryFilter, LibraryFilterRule, Tag
-from smplfrm.services.library_filter.exceptions import RuleRequired, UniqueName
+from smplfrm.services.config_service import ConfigService
+from smplfrm.services.library_filter.exceptions import (
+    LibraryFilterInUse,
+    RuleRequired,
+    UniqueName,
+)
 from smplfrm.services.library_filter.service import LibraryFilterService
 
 
@@ -11,16 +16,22 @@ class LibraryFilterServiceTestBase(TestCase):
         self.tag = Tag.objects.create(value="frame", display_value="Frame")
 
     def make_filter(self, name, is_active=False, rules=0, deleted=False):
-        library_filter = LibraryFilter.objects.create(
-            name=name, is_active=is_active, deleted=deleted
-        )
+        library_filter = LibraryFilter.objects.create(name=name, deleted=deleted)
         for i in range(rules):
             tag = Tag.objects.create(value=f"{name}-{i}")
             LibraryFilterRule.objects.create(library_filter=library_filter, tag=tag)
+        if is_active:
+            config = ConfigService().load_config()
+            config.library_filter = library_filter
+            config.save()
         return library_filter
 
     def refresh(self, library_filter):
         return LibraryFilter.objects.get(pk=library_filter.pk)
+
+    def is_linked(self, library_filter):
+        """Whether the active config links the filter: "active" in the API."""
+        return ConfigService().load_config().library_filter_id == library_filter.pk
 
 
 class TestCreate(LibraryFilterServiceTestBase):
@@ -28,7 +39,7 @@ class TestCreate(LibraryFilterServiceTestBase):
         library_filter = self.service.create({"name": "frame"})
 
         self.assertEqual(library_filter.description, "")
-        self.assertFalse(library_filter.is_active)
+        self.assertFalse(self.is_linked(library_filter))
 
     def test_create_active_is_rejected_because_it_has_no_rules(self):
         with self.assertRaises(RuleRequired):
@@ -51,6 +62,18 @@ class TestCreate(LibraryFilterServiceTestBase):
 
 
 class TestReplace(LibraryFilterServiceTestBase):
+    def test_deactivating_unlinks_and_leaves_the_switch(self):
+        library_filter = self.make_filter("frame", is_active=True, rules=1)
+        config = ConfigService().load_config()
+        config.library_filter_enabled = True
+        config.save()
+
+        self.service.replace(library_filter, {"name": "frame", "is_active": False})
+
+        config = ConfigService().load_config()
+        self.assertIsNone(config.library_filter)
+        self.assertTrue(config.library_filter_enabled)
+
     def test_replace_resets_omitted_fields(self):
         library_filter = self.make_filter("frame", is_active=True, rules=1)
         library_filter.description = "x"
@@ -60,7 +83,7 @@ class TestReplace(LibraryFilterServiceTestBase):
 
         stored = self.refresh(library_filter)
         self.assertEqual(stored.description, "")
-        self.assertFalse(stored.is_active)
+        self.assertFalse(self.is_linked(stored))
 
     def test_activation_deactivates_the_previous_active_filter(self):
         previous = self.make_filter("previous", is_active=True, rules=1)
@@ -68,8 +91,8 @@ class TestReplace(LibraryFilterServiceTestBase):
 
         self.service.replace(library_filter, {"name": "frame", "is_active": True})
 
-        self.assertTrue(self.refresh(library_filter).is_active)
-        self.assertFalse(self.refresh(previous).is_active)
+        self.assertTrue(self.is_linked(library_filter))
+        self.assertFalse(self.is_linked(previous))
 
     def test_activation_without_live_rules_is_rejected(self):
         previous = self.make_filter("previous", is_active=True, rules=1)
@@ -81,8 +104,8 @@ class TestReplace(LibraryFilterServiceTestBase):
         with self.assertRaises(RuleRequired):
             self.service.replace(library_filter, {"name": "frame", "is_active": True})
 
-        self.assertFalse(self.refresh(library_filter).is_active)
-        self.assertTrue(self.refresh(previous).is_active)
+        self.assertFalse(self.is_linked(library_filter))
+        self.assertTrue(self.is_linked(previous))
 
     def test_replace_keeps_an_already_active_filter_active(self):
         library_filter = self.make_filter("frame", is_active=True, rules=1)
@@ -90,7 +113,7 @@ class TestReplace(LibraryFilterServiceTestBase):
         self.service.replace(library_filter, {"name": "renamed", "is_active": True})
 
         stored = self.refresh(library_filter)
-        self.assertTrue(stored.is_active)
+        self.assertTrue(self.is_linked(stored))
         self.assertEqual(stored.name, "renamed")
 
     def test_rename_to_a_taken_name_is_rejected(self):
@@ -114,7 +137,7 @@ class TestActivate(LibraryFilterServiceTestBase):
 
         self.service.activate(library_filter.external_id)
 
-        self.assertTrue(self.refresh(library_filter).is_active)
+        self.assertTrue(self.is_linked(library_filter))
 
     def test_activate_without_rules_is_rejected(self):
         library_filter = self.make_filter("frame")
@@ -124,14 +147,25 @@ class TestActivate(LibraryFilterServiceTestBase):
 
 
 class TestDelete(LibraryFilterServiceTestBase):
-    def test_delete_active_filter_deactivates_and_cascades_to_rules(self):
+    def test_delete_of_a_linked_filter_is_refused(self):
+        library_filter = self.make_filter("frame", is_active=True, rules=1)
+
+        with self.assertRaises(LibraryFilterInUse):
+            self.service.delete(library_filter.external_id)
+
+        self.assertFalse(self.refresh(library_filter).deleted)
+        self.assertTrue(self.is_linked(library_filter))
+
+    def test_delete_cascades_to_rules(self):
         library_filter = self.make_filter("frame", is_active=True, rules=2)
+        config = ConfigService().load_config()
+        config.library_filter = None
+        config.save()
 
         self.service.delete(library_filter.external_id)
 
         stored = self.refresh(library_filter)
         self.assertTrue(stored.deleted)
-        self.assertFalse(stored.is_active)
         self.assertFalse(
             LibraryFilterRule.objects.filter(
                 library_filter=library_filter, deleted=False

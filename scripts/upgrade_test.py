@@ -23,7 +23,8 @@ Runs one upgrade on this machine with Docker, the same way CI does:
    the theme is kept while GET /api/v1/themes on the candidate still lists
    it, and is gallery once it does not (a retired theme); an active
    built-in preset ends on gallery; the seeded plugin settings and the
-   active filter are kept; GET /api/v1/images lists the same photos, with
+   active filter are kept, and the active config links that filter when the
+   candidate has config filters; GET /api/v1/images lists the same photos, with
    the filter on and with it off; the startup scan task is completed;
    GET /health and GET /ready answer 200, Docker reports the web container
    healthy, and every candidate container is still running.
@@ -805,6 +806,17 @@ class UpgradeTest:
                 )
             if not self.filter_settings(api)["attributes"]["enabled"]:
                 problems.append("library filtering is off, want on")
+            # Releases where the config links its filter must link the seeded
+            # filter from the active config.
+            link = (
+                configs.get(want_active, {})
+                .get("relationships", {})
+                .get("library_filter")
+            )
+            if link is not None and (link["data"] or {}).get("id") != flt["id"]:
+                problems.append(
+                    f"active config links filter {link['data']}, want {flt['id']}"
+                )
 
         images = self.image_names(api)
         if images != self.seeded["images"]:

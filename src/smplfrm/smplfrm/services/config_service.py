@@ -31,6 +31,10 @@ PRESET_PREFIX = "smplFrm "
 CONFIG_LIMIT = 10
 
 
+# Marks "leave the library filter as it is", since None means "no filter".
+_KEEP = object()
+
+
 class ConfigLimitExceeded(Exception):
     """Raised when creating a config would exceed CONFIG_LIMIT."""
 
@@ -41,7 +45,10 @@ class ConfigLimitExceeded(Exception):
     )
 
 
-# Fields to copy when applying a preset
+# Fields to copy when applying a preset.
+# library_filter and library_filter_enabled are copied here but never synced
+# from the preset JSON files: a sync runs on every start and would reset the
+# user's filter choice each time.
 _PRESET_FIELDS = [
     "display_date",
     "display_clock",
@@ -55,7 +62,13 @@ _PRESET_FIELDS = [
     "timezone",
     "plugins",
     "theme",
+    "library_filter",
+    "library_filter_enabled",
 ]
+
+# Fields a read-only preset may change without being copied: which config
+# is active, and which photos it shows. Neither is a display setting.
+_PRESET_WRITABLE = ("is_active", "library_filter_enabled")
 
 
 class ConfigService(BaseService):
@@ -68,7 +81,8 @@ class ConfigService(BaseService):
         If is_active=True, deactivates the current active config.
 
         Args:
-            data: Config attributes (name is ignored/overwritten)
+            data: Config attributes (name is ignored/overwritten), and
+                ``library_filter``: a LibraryFilter or None
 
         Returns:
             The new Config instance
@@ -106,12 +120,15 @@ class ConfigService(BaseService):
         Returns:
             Config instance
         """
-        return Config.objects.get(external_id=ext_id, deleted=deleted)
+        return Config.objects.select_related("library_filter").get(
+            external_id=ext_id, deleted=deleted
+        )
 
     def list(self, **kwargs) -> QuerySet:
         """Return all non-deleted configs: active first, then managed, then custom."""
         return (
             Config.objects.filter(deleted=False)
+            .select_related("library_filter")
             .annotate(
                 sort_order=Case(
                     When(name__startswith=PRESET_PREFIX, then=Value(0)),
@@ -122,15 +139,24 @@ class ConfigService(BaseService):
             .order_by("-is_active", "sort_order", "name")
         )
 
-    def update(self, config: Config, validated_data: Dict[str, Any] = None) -> Config:
+    def update(
+        self,
+        config: Config,
+        validated_data: Dict[str, Any] = None,
+        library_filter: Any = _KEEP,
+    ) -> Config:
         """Update an existing Config record.
 
-        For system-managed configs (smplFrm prefix), only activation is allowed.
-        For custom configs, all fields can be updated.
+        For system-managed configs (smplFrm prefix), only activation, the
+        library filter and the filtering switch can change; they choose
+        photos, not display settings, so changing them makes no copy. For
+        custom configs, all fields can be updated.
 
         Args:
             config: Config instance to update
             validated_data: Validated data from serializer. If None, saves config as-is.
+            library_filter: The LibraryFilter to link, or None for every
+                photo; left as it is when not given
 
         Returns:
             Updated Config instance
@@ -147,15 +173,21 @@ class ConfigService(BaseService):
 
         request_is_active = validated_data.get("is_active")
 
-        # System-managed configs: only allow activation changes
+        if library_filter is not _KEEP:
+            config.library_filter = library_filter
+
+        # System-managed configs: only allow activation and filter changes
         if config.name.startswith(PRESET_PREFIX):
-            # Check if any fields other than is_active differ
+            # Check if any fields other than the writable ones differ
             for field, value in validated_data.items():
-                if field == "is_active":
+                if field in _PRESET_WRITABLE:
                     continue
                 if getattr(config, field) != value:
                     raise PermissionDenied("System-managed configs cannot be modified")
 
+            if "library_filter_enabled" in validated_data:
+                config.library_filter_enabled = validated_data["library_filter_enabled"]
+            config.save()
             # Handle activation only
             if request_is_active is True and not config.is_active:
                 return self.activate(config.external_id)

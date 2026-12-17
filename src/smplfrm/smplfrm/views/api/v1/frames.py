@@ -13,7 +13,7 @@ from rest_framework import mixins, viewsets
 from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
 from smplfrm.jsonapi.exceptions import BadRequestError, InvalidQueryParameterError
 from smplfrm.models import FrameState
-from smplfrm.services.config_service import ConfigService
+from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 from smplfrm.services.frame_service import FrameService
 from smplfrm.views.serializers.v1.frame_serializer import (
     FrameSerializer,
@@ -93,10 +93,13 @@ class FrameStatusViewSet(
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
-        # shortcut: every frame uses the active config until frame groups
-        # ship; then each frame's own config gives its refresh interval.
-        config = ConfigService().load_config()
-        context["refresh_interval_ms"] = config.image_refresh_interval
+        # Each frame's health uses the refresh interval of the config it
+        # shows. One resolver serves the whole page, so frames that show the
+        # same config read it once.
+        resolver = FrameSettingsResolver()
+        context["refresh_interval_ms"] = lambda frame: (
+            resolver.for_frame(frame).image_refresh_interval
+        )
         return context
 
 

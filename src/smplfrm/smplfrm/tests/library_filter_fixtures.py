@@ -8,9 +8,9 @@ from smplfrm.models import (
     ImageTag,
     LibraryFilter,
     LibraryFilterRule,
-    LibraryFilterSettings,
     Tag,
 )
+from smplfrm.services.config_service import ConfigService
 
 
 def get_tag(value: str) -> Tag:
@@ -32,18 +32,25 @@ def make_image(
     return image
 
 
-def set_filtering(enabled: bool) -> LibraryFilterSettings:
-    settings = LibraryFilterSettings.objects.get()
-    settings.enabled = enabled
-    settings.save()
-    return settings
+def set_filtering(enabled: bool) -> None:
+    """Turn filtering on or off for the active config, as the switch does.
+
+    The config keeps its linked filter either way.
+    """
+    config = ConfigService().load_config()
+    config.library_filter_enabled = enabled
+    config.save()
 
 
 def activate_filter(*tag_values: str, name: str = "frame") -> LibraryFilter:
-    """Create the active filter with one tag rule per value."""
-    library_filter = LibraryFilter.objects.create(name=name, is_active=True)
+    """Create a filter with one tag rule per value and link it to the
+    active config. The filtering switch is left as it is."""
+    library_filter = LibraryFilter.objects.create(name=name)
     for value in tag_values:
         LibraryFilterRule.objects.create(
             library_filter=library_filter, tag=get_tag(value)
         )
+    config = ConfigService().load_config()
+    config.library_filter = library_filter
+    config.save()
     return library_filter

@@ -33,6 +33,26 @@ class JsonApiRenderer(PackageJSONRenderer):
         return super().render(data, accepted_media_type, renderer_context)
 
     @classmethod
+    def extract_relationships(cls, fields, resource, resource_instance):
+        """Relationships with ``data`` only.
+
+        The package adds ``"meta": {"count": n}`` to every to-many
+        relationship. That count is not part of the JSON:API spec, and
+        callers can count ``data`` themselves, so it is dropped here. It can
+        be added back later without breaking callers. Top-level and
+        resource ``meta`` are left alone.
+        """
+        relationships = super().extract_relationships(
+            fields, resource, resource_instance
+        )
+        # The package returns None when a resource has no relationships.
+        if relationships:
+            for relationship in relationships.values():
+                if isinstance(relationship, dict):
+                    relationship.pop("meta", None)
+        return relationships
+
+    @classmethod
     def build_json_resource_obj(
         cls,
         fields,

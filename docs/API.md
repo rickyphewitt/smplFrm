@@ -91,11 +91,17 @@ Content-Type: application/vnd.api+json
       "description": "Custom settings",
       "display_date": true,
       "display_clock": true,
+      "library_filter_enabled": false,
       ...
+    },
+    "relationships": {
+      "library_filter": { "data": null }
     }
   }
 }
 ```
+
+Writable relationships are part of the complete representation too: a config `PUT` or `POST` without `library_filter_enabled` or `library_filter` is refused (see [Config library filter](#config-library-filter)).
 
 ## Media Negotiation
 
@@ -136,6 +142,7 @@ Related resources are expressed as identifier-only linkage objects:
 - No `included` compound documents (never emitted)
 - No inline embedding of related objects
 - Related data is never duplicated under `attributes`
+- Relationship objects carry `data` only, with no `meta`; count a to-many relationship's `data` yourself
 
 ## Error Handling
 
@@ -946,6 +953,29 @@ Returns a single resource with the same shape as a list item.
 - A tag stays listed after the last image using it loses the keyword; its `usage_count` drops to `0`
 
 
+### Config library filter
+
+A config links one library filter and has its own filtering switch:
+
+```json
+"attributes": { "library_filter_enabled": true, ... },
+"relationships": {
+  "library_filter": { "data": { "type": "library_filters", "id": "Fq2W8eRt5yUi7oP1" } }
+}
+```
+
+| `library_filter_enabled` | `library_filter` | Photos shown |
+|--------------------------|------------------|--------------|
+| `false` | any | All |
+| `true` | `null` | All |
+| `true` | a filter | Those matching any of its rules (none when it has no live rules) |
+
+- Turning the switch off keeps the link, so turning it on again needs nothing else.
+- `PUT` and `POST /api/v1/configs` must send both. A missing or non-boolean `library_filter_enabled` answers `400 validation_error`. A missing `library_filter` answers `400 library_filter_required`; an unknown or deleted filter, or another type, answers `400 library_filter_invalid`. Send `"data": null` for no filter.
+- A built-in preset (`smplFrm ` names) may change both without being copied, like `is_active`. Any other change to a preset is still refused.
+- Every frame shows the active config, so its filter choice decides what `/api/v1/images`, `/api/v1/images_metadata`, image display and preloading serve.
+- `library_filters` `is_active` reads and writes the active config's `library_filter`; `library_filter_settings` `enabled` reads and writes its `library_filter_enabled` (below).
+
 ### Library Filters
 
 A library filter is a named set of rules. At most one filter is active at a time. Filters are managed here; their rules are managed through [Library Filter Rules](#library-filter-rules). The active filter only takes effect while [Library Filter Settings](#library-filter-settings) has `enabled: true`.
@@ -974,7 +1004,6 @@ Accept: application/vnd.api+json
     },
     "relationships": {
       "rules": {
-        "meta": { "count": 1 },
         "data": [
           { "type": "tag_library_filter_rules", "id": "Zx9Yw8Vu7Ts6Rq5P" }
         ]
@@ -1021,7 +1050,19 @@ Content-Type: application/vnd.api+json
 
 #### Delete Library Filter (DELETE)
 
-`DELETE /api/v1/library_filters/{id}` returns `204 No Content`. The filter and its rules are soft-deleted; an active filter is deactivated first.
+`DELETE /api/v1/library_filters/{id}` returns `204 No Content`. The filter and its rules are soft-deleted. A filter that any config links answers `409 library_filter_in_use` and is kept. Turning a config's filtering off does not release it: remove the filter from every configuration that uses it first (`PUT` each with `"library_filter": {"data": null}`). The error's `detail` names them:
+
+```json
+{
+  "errors": [
+    {
+      "status": "409",
+      "code": "library_filter_in_use",
+      "detail": "A configuration uses this library filter. Remove it from these configurations first: custom-20261216120000, smplFrm Default"
+    }
+  ]
+}
+```
 
 #### Library Filter Attributes
 
@@ -1029,7 +1070,7 @@ Content-Type: application/vnd.api+json
 |-----------|------|--------------|
 | `name` | string | Required, max 100 characters, unique among filters that are not deleted |
 | `description` | string | Optional, max 200 characters |
-| `is_active` | boolean | Whether this is the active filter |
+| `is_active` | boolean | Whether the active config links this filter. `true` on `PUT` links it to the active config; photos are filtered only while filtering is on. `false` unlinks it when it is linked, which shows every photo |
 | `created` | datetime | Creation time |
 | `updated` | datetime | Last change |
 
@@ -1046,6 +1087,7 @@ Content-Type: application/vnd.api+json
 | `400` | `rule_required` | `is_active: true` on a filter with no live rules |
 | `403` | `forbidden` | Unknown or deleted filter id |
 | `405` | `method_not_allowed` | `PATCH` |
+| `409` | `library_filter_in_use` | `DELETE` of a filter that a config links; `detail` names those configs |
 
 #### Notes
 
@@ -1137,12 +1179,13 @@ Returns live rules in creation order. Approved query parameters: `page[number]`,
 
 ### Library Filter Settings
 
-A single settings row turns library filtering on or off. It is created on install with `enabled: false` and addressed by its own id.
+A single settings row turns library filtering on or off for the active config. It is created on install and addressed by its own id. `enabled` is the active config's `library_filter_enabled`: a `PUT` sets it and never changes the linked filter.
 
-| `enabled` | Active filter | Images served |
-|-----------|---------------|---------------|
+| `enabled` | Active config's filter | Images served |
+|-----------|------------------------|---------------|
 | `false` | any | All images |
-| `true` | none | None |
+| `true` | none | All images |
+| `true` | one with no live rules | None |
 | `true` | set | Images matching any of its rules |
 
 "Served" covers `/api/v1/images` (list, detail, display), `/api/v1/images_metadata`, image caching, and preloading. The library scan always ingests every image and its tags, whatever the setting. A change takes effect on the next request; no rescan is needed.

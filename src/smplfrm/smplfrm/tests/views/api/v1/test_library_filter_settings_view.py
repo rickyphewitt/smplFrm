@@ -5,6 +5,8 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from smplfrm.models import LibraryFilterSettings, Task
+from smplfrm.services.config_service import ConfigService
+from smplfrm.tests.library_filter_fixtures import activate_filter, set_filtering
 
 URI = "/api/v1/library_filter_settings"
 JSONAPI = "application/vnd.api+json"
@@ -25,6 +27,9 @@ class TestLibraryFilterSettingsView(TestCase):
             }
         }
         return self.client.put(self.detail, body, content_type=JSONAPI)
+
+    def enabled(self):
+        return ConfigService().load_config().library_filter_enabled
 
     def assert_error(self, response, status_code, code):
         self.assertEqual(response.status_code, status_code)
@@ -52,23 +57,34 @@ class TestLibraryFilterSettingsView(TestCase):
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_put_enables_without_starting_a_task(self):
+        activate_filter("frame")
+        set_filtering(False)
         tasks_before = Task.objects.count()
         with mock.patch("smplfrm.celery.app.send_task") as send_task:
             response = self.put({"enabled": True})
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertTrue(response.json()["data"]["attributes"]["enabled"])
-        self.assertTrue(LibraryFilterSettings.objects.get().enabled)
+        self.assertTrue(self.enabled())
         self.assertEqual(Task.objects.count(), tasks_before)
         send_task.assert_not_called()
 
-    def test_put_can_disable_again(self):
-        self.put({"enabled": True})
+    def test_put_can_disable_again_and_keeps_the_link(self):
+        library_filter = activate_filter("frame")
+        set_filtering(True)
 
         response = self.put({"enabled": False})
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertFalse(LibraryFilterSettings.objects.get().enabled)
+        self.assertFalse(response.json()["data"]["attributes"]["enabled"])
+        self.assertFalse(self.enabled())
+        self.assertEqual(ConfigService().load_config().library_filter, library_filter)
+
+    def test_put_enabled_with_no_filter_is_accepted(self):
+        response = self.put({"enabled": True})
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(self.enabled())
 
     def test_put_without_enabled_is_rejected(self):
         self.assert_error(self.put({}), status.HTTP_400_BAD_REQUEST, "validation_error")
@@ -94,7 +110,7 @@ class TestLibraryFilterSettingsView(TestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
-        self.assertFalse(LibraryFilterSettings.objects.get().enabled)
+        self.assertFalse(self.enabled())
 
     def test_other_methods_return_405(self):
         body = {"data": {"type": "library_filter_settings", "attributes": {}}}

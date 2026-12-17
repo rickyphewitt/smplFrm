@@ -6,12 +6,6 @@ from smplfrm.models import LibraryFilter, LibraryFilterRule, LibraryFilterSettin
 
 
 class TestLibraryFilterConstraints(TestCase):
-    def test_only_one_filter_can_be_active(self):
-        LibraryFilter.objects.create(name="a", is_active=True)
-
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            LibraryFilter.objects.create(name="b", is_active=True)
-
     def test_many_filters_can_be_inactive(self):
         LibraryFilter.objects.create(name="a")
         LibraryFilter.objects.create(name="b")
@@ -85,9 +79,8 @@ class TestLibraryFilterRuleConstraints(TestCase):
 
 
 class TestLibraryFilterSettingsSeed(TestCase):
-    def test_migration_seeds_one_disabled_row(self):
+    def test_migration_seeds_one_row(self):
         rows = list(LibraryFilterSettings.objects.all())
 
         self.assertEqual(len(rows), 1)
-        self.assertFalse(rows[0].enabled)
         self.assertEqual(len(rows[0].external_id), 16)

@@ -2,7 +2,7 @@ from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from smplfrm.models import LibraryFilter
+from smplfrm.models import LibraryFilterRule
 from smplfrm.tests.library_filter_fixtures import (
     activate_filter,
     make_image,
@@ -88,8 +88,8 @@ class TestImagesVisibility(TestCase):
             status.HTTP_403_FORBIDDEN,
         )
 
-    def test_filtering_on_without_active_filter_serves_nothing(self):
-        LibraryFilter.objects.update(is_active=False)
+    def test_filter_without_live_rules_serves_nothing(self):
+        LibraryFilterRule.objects.update(deleted=True)
 
         self.assertEqual(self.ids("/api/v1/images"), [])
         self.assertEqual(self.ids("/api/v1/images_metadata"), [])
@@ -109,3 +109,29 @@ class TestImagesVisibility(TestCase):
             self.client.get(f"/api/v1/images/{self.hidden.external_id}").status_code,
             status.HTTP_200_OK,
         )
+
+
+class TestImageListQueryCost(TestCase):
+    """The image list reads the shown config once, plus its filter's rules
+    when it links one: the same count as when filtering was a separate
+    switch row."""
+
+    def setUp(self):
+        make_image("framed.jpg", tags=["frame"])
+        make_image("plain.jpg")
+        self.client = APIClient()
+
+    def test_no_filter(self):
+        set_filtering(False)
+
+        # Config, count, page.
+        with self.assertNumQueries(3):
+            self.client.get("/api/v1/images?sort=display_priority")
+
+    def test_with_a_filter(self):
+        activate_filter("frame")
+        set_filtering(True)
+
+        # Config, the filter's rules, count, page.
+        with self.assertNumQueries(4):
+            self.client.get("/api/v1/images?sort=display_priority")
