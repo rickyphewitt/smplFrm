@@ -24,9 +24,11 @@ class JsonApiError(APIException):
     default_code = "error"
     default_detail = "An error occurred"
 
-    def __init__(self, detail: str = None, code: str = None):
+    def __init__(self, detail: str = None, code: str = None, meta: dict = None):
         super().__init__(detail=detail or self.default_detail)
         self.code = code or self.default_code
+        # Extra facts the caller needs to act on the error, sent as "meta".
+        self.meta = meta
 
 
 class WeatherUnavailableError(JsonApiError):
@@ -81,6 +83,7 @@ def format_jsonapi_error(
     code: str,
     detail: str,
     source: dict = None,
+    meta: dict = None,
 ) -> dict:
     """Format a single error object per JSON:API spec.
 
@@ -89,6 +92,7 @@ def format_jsonapi_error(
         code: Stable application-specific error code.
         detail: Human-readable error description.
         source: Optional dict with pointer or parameter field.
+        meta: Optional dict of extra facts about the error.
 
     Returns:
         Dict conforming to JSON:API error object structure.
@@ -100,6 +104,8 @@ def format_jsonapi_error(
     }
     if source:
         error["source"] = source
+    if meta:
+        error["meta"] = meta
     return error
 
 
@@ -131,6 +137,7 @@ def jsonapi_exception_handler(exc: Exception, context: dict) -> Response | None:
             status_code=exc.status_code,
             code=exc.code,
             detail=str(exc.detail),
+            meta=exc.meta,
         )
         return Response(
             format_jsonapi_errors_response([error]),

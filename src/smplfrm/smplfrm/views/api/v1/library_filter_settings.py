@@ -1,9 +1,9 @@
 """Library filter settings API views.
 
-A single settings row turns library filtering on or off for the active
-config: on links the filter the config last used, off unlinks it. The row is
-created by a migration and addressed by its own id; it can be read and
-replaced with PUT but never created or deleted.
+A single settings row turns the active config's filtering switch on or off;
+the config's linked filter is kept either way. The row is created by a
+migration and addressed by its own id; it can be read and replaced with PUT
+but never created or deleted.
 """
 
 from django.core.exceptions import PermissionDenied
@@ -15,8 +15,6 @@ from rest_framework.response import Response
 from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
 from smplfrm.jsonapi.exceptions import InvalidQueryParameterError
 from smplfrm.services import LibraryFilterSettingsService
-from smplfrm.services.library_filter.exceptions import LibraryFilterError
-from smplfrm.views.api.v1.library_filter_errors import to_api_error
 from smplfrm.views.serializers.v1.library_filter_settings_serializer import (
     LibraryFilterSettingsSerializer,
 )
@@ -74,10 +72,7 @@ class LibraryFilterSettingsViewSet(
         settings = self.get_object()
         serializer = self.get_serializer(settings, data=request.data)
         serializer.is_valid(raise_exception=True)
-        try:
-            updated = self.service.set_enabled(
-                settings, serializer.validated_data["enabled"]
-            )
-        except LibraryFilterError as e:
-            raise to_api_error(e) from e
+        updated = self.service.set_enabled(
+            settings, serializer.validated_data["enabled"]
+        )
         return Response(self.get_serializer(updated).data)

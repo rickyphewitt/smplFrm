@@ -17,12 +17,15 @@ from smplfrm.jsonapi.exceptions import (
     format_jsonapi_error,
     format_jsonapi_errors_response,
 )
-from smplfrm.models import Config, LibraryFilter
+from smplfrm.models import Config
+from smplfrm.services import LibraryFilterService
 from smplfrm.services.config_service import (
     ConfigLimitExceeded,
     ConfigService,
     PRESET_PREFIX,
 )
+from smplfrm.services.library_filter.exceptions import LibraryFilterError
+from smplfrm.views.api.v1.library_filter_errors import to_api_error
 from smplfrm.views.serializers.v1.config_serializer import (
     ConfigSerializer,
 )
@@ -157,15 +160,10 @@ class ConfigViewSet(viewsets.ModelViewSet):
                 detail="library_filter must name a library_filters resource",
                 code="library_filter_invalid",
             )
-        library_filter = LibraryFilter.objects.filter(
-            external_id=ext_id, deleted=False
-        ).first()
-        if library_filter is None:
-            raise BadRequestError(
-                detail="library_filter names no library filter",
-                code="library_filter_invalid",
-            )
-        return library_filter
+        try:
+            return LibraryFilterService().read_live(ext_id)
+        except LibraryFilterError as e:
+            raise to_api_error(e) from e
 
     def list(self, request, *args, **kwargs):
         queryset = self.service.list()

@@ -45,7 +45,10 @@ class ConfigLimitExceeded(Exception):
     )
 
 
-# Fields to copy when applying a preset
+# Fields to copy when applying a preset.
+# library_filter and library_filter_enabled are copied here but never synced
+# from the preset JSON files: a sync runs on every start and would reset the
+# user's filter choice each time.
 _PRESET_FIELDS = [
     "display_date",
     "display_clock",

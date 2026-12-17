@@ -133,7 +133,7 @@ The Filters tab chooses which photos the frame shows, using the keyword tags emb
 | Description | An optional description. |
 | Rules | How many rules the filter has. |
 | Status | "Active" badge for the active filter, or an "Activate" button. Activate is disabled until the filter has at least one rule. |
-| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. A filter that a config still uses can't be deleted. |
+| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. A filter that any config uses can't be deleted, even with Filtering off there: remove it from every configuration that uses it first. The error names those configs. |
 
 Use **+ New Filter** to create one. Paginated with 5 per page.
 
@@ -180,6 +180,7 @@ The Presets tab displays all configuration presets and custom configs. It allows
 ### Behavior
 
 - **Activating a config** reloads the page with the new config applied.
+- **Each config keeps its own filter and Filtering switch.** Activating a config changes which photos are shown, as well as how they look.
 - **Editing settings** (Display, Images, Library tabs) while a system-managed config is active automatically creates a custom copy. The original preset is never modified.
 - **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
 - **Custom configs** can be renamed, have their description edited, and be deleted (if not active).

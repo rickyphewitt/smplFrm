@@ -21,5 +21,7 @@ def to_api_error(exc: LibraryFilterError) -> APIException:
     if isinstance(exc, LibraryFilterNotFound):
         return PermissionDenied("Access denied")
     if isinstance(exc, LibraryFilterInUse):
-        return ConflictError(detail=exc.detail, code=exc.code)
+        return ConflictError(
+            detail=exc.detail, code=exc.code, meta={"configs": exc.configs}
+        )
     return BadRequestError(detail=exc.detail, code=exc.code)

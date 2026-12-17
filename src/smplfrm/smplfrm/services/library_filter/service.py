@@ -8,7 +8,12 @@ from django.utils import timezone
 from smplfrm.models import Config, LibraryFilter, LibraryFilterRule
 from smplfrm.services.base_service import BaseService
 
-from .exceptions import LibraryFilterInUse, RuleRequired, UniqueName
+from .exceptions import (
+    LibraryFilterInUse,
+    LibraryFilterInvalid,
+    RuleRequired,
+    UniqueName,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +59,19 @@ class LibraryFilterService(BaseService):
         except IntegrityError:
             # A concurrent request took the name after the pre-check.
             raise UniqueName()
+
+    def read_live(self, ext_id: str) -> LibraryFilter:
+        """Return the live filter with this external id.
+
+        Raises:
+            LibraryFilterInvalid: no live filter has this id
+        """
+        library_filter = LibraryFilter.objects.filter(
+            external_id=ext_id, deleted=False
+        ).first()
+        if library_filter is None:
+            raise LibraryFilterInvalid()
+        return library_filter
 
     def read(self, ext_id: str, deleted: bool = False) -> LibraryFilter:
         """Retrieve a library filter by external ID.
@@ -194,8 +212,13 @@ class LibraryFilterService(BaseService):
             return
 
         with transaction.atomic():
-            if Config.objects.filter(library_filter=library_filter).exists():
-                raise LibraryFilterInUse()
+            users = Config.objects.filter(library_filter=library_filter).order_by(
+                "name"
+            )
+            if users.exists():
+                raise LibraryFilterInUse(
+                    {"id": config.external_id, "name": config.name} for config in users
+                )
             LibraryFilterRule.objects.filter(
                 library_filter=library_filter, deleted=False
             ).update(deleted=True, updated=timezone.now())

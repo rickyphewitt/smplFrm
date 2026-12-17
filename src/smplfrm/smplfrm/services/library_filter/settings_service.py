@@ -38,10 +38,10 @@ class LibraryFilterSettingsService(BaseService):
     def set_enabled(
         self, settings: LibraryFilterSettings, enabled: bool
     ) -> LibraryFilterSettings:
-        """Turn library filtering on or off for the active config.
+        """Turn the active config's filtering switch on or off.
 
-        The config keeps its linked filter either way, so turning filtering
-        on again needs nothing else.
+        The link to its filter is kept, so turning filtering on again needs
+        no other call.
 
         Args:
             settings: The settings row

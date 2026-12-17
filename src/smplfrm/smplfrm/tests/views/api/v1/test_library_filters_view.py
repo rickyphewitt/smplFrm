@@ -6,7 +6,7 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from smplfrm.models import LibraryFilter, LibraryFilterRule, Tag, Task
+from smplfrm.models import Config, LibraryFilter, LibraryFilterRule, Tag, Task
 from smplfrm.services.config_service import ConfigService
 
 URI = "/api/v1/library_filters"
@@ -315,17 +315,33 @@ class TestRead(LibraryFiltersViewTestBase):
 class TestDelete(LibraryFiltersViewTestBase):
     def test_delete_of_a_filter_a_config_uses_returns_409(self):
         library_filter = self.make_filter("frame", is_active=True, rules=1)
+        config = ConfigService().load_config()
+        # A second config links it with its switch off: that still holds it.
+        other = Config.objects.create(
+            name="custom-1", library_filter=library_filter, library_filter_enabled=False
+        )
 
-        self.assert_error(
-            self.client.delete(f"{URI}/{library_filter.external_id}"),
-            status.HTTP_409_CONFLICT,
-            "library_filter_in_use",
+        response = self.client.delete(f"{URI}/{library_filter.external_id}")
+
+        self.assert_error(response, status.HTTP_409_CONFLICT, "library_filter_in_use")
+        error = response.json()["errors"][0]
+        self.assertEqual(
+            error["detail"],
+            "A configuration uses this library filter. Remove the filter from "
+            "every configuration that uses it first.",
+        )
+        self.assertEqual(
+            error["meta"],
+            {
+                "configs": [
+                    {"id": other.external_id, "name": "custom-1"},
+                    {"id": config.external_id, "name": config.name},
+                ]
+            },
         )
         self.assertFalse(LibraryFilter.objects.get(pk=library_filter.pk).deleted)
 
-        config = ConfigService().load_config()
-        config.library_filter = None
-        config.save()
+        Config.objects.filter(library_filter=library_filter).update(library_filter=None)
         response = self.client.delete(f"{URI}/{library_filter.external_id}")
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
 

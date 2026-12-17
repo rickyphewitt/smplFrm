@@ -37,11 +37,24 @@ class UniqueName(LibraryFilterError):
 
 
 class LibraryFilterInUse(LibraryFilterError):
+    """A filter cannot be deleted while a config links it. Turning that
+    config's filtering switch off does not release it: the link is kept."""
+
     code = "library_filter_in_use"
     default_detail = (
-        "A configuration uses this library filter. Turn the filter off in "
-        "that configuration first."
+        "A configuration uses this library filter. Remove the filter from "
+        "every configuration that uses it first."
     )
+
+    def __init__(self, configs=(), detail: str = None):
+        super().__init__(detail)
+        # The configs that link the filter: dicts of "id" and "name".
+        self.configs = list(configs)
+
+
+class LibraryFilterInvalid(LibraryFilterError):
+    code = "library_filter_invalid"
+    default_detail = "library_filter names no library filter"
 
 
 class RuleRequired(LibraryFilterError):

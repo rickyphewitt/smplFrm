@@ -1050,7 +1050,20 @@ Content-Type: application/vnd.api+json
 
 #### Delete Library Filter (DELETE)
 
-`DELETE /api/v1/library_filters/{id}` returns `204 No Content`. The filter and its rules are soft-deleted. A filter that any config links answers `409 library_filter_in_use` and is kept: turn it off in that config first.
+`DELETE /api/v1/library_filters/{id}` returns `204 No Content`. The filter and its rules are soft-deleted. A filter that any config links answers `409 library_filter_in_use` and is kept. Turning a config's filtering off does not release it: remove the filter from every configuration that uses it first (`PUT` each with `"library_filter": {"data": null}`). The error's `meta.configs` lists them:
+
+```json
+{
+  "errors": [
+    {
+      "status": "409",
+      "code": "library_filter_in_use",
+      "detail": "A configuration uses this library filter. Remove the filter from every configuration that uses it first.",
+      "meta": { "configs": [{ "id": "Zx1Cv3Bn5Mm7Kk9J", "name": "smplFrm Default" }] }
+    }
+  ]
+}
+```
 
 #### Library Filter Attributes
 
@@ -1058,7 +1071,7 @@ Content-Type: application/vnd.api+json
 |-----------|------|--------------|
 | `name` | string | Required, max 100 characters, unique among filters that are not deleted |
 | `description` | string | Optional, max 200 characters |
-| `is_active` | boolean | Whether the active config links this filter. `true` on `PUT` links it there, which turns filtering on; `false` unlinks it when it is linked, which shows every photo |
+| `is_active` | boolean | Whether the active config links this filter. `true` on `PUT` links it to the active config; photos are filtered only while filtering is on. `false` unlinks it when it is linked, which shows every photo |
 | `created` | datetime | Creation time |
 | `updated` | datetime | Last change |
 
@@ -1075,7 +1088,7 @@ Content-Type: application/vnd.api+json
 | `400` | `rule_required` | `is_active: true` on a filter with no live rules |
 | `403` | `forbidden` | Unknown or deleted filter id |
 | `405` | `method_not_allowed` | `PATCH` |
-| `409` | `library_filter_in_use` | `DELETE` of a filter that a config links |
+| `409` | `library_filter_in_use` | `DELETE` of a filter that a config links; `meta.configs` lists each config's `id` and `name` |
 
 #### Notes
 
