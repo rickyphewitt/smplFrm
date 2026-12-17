@@ -41,15 +41,17 @@ class LibraryFilterInUse(LibraryFilterError):
     config's filtering switch off does not release it: the link is kept."""
 
     code = "library_filter_in_use"
-    default_detail = (
-        "A configuration uses this library filter. Remove the filter from "
-        "every configuration that uses it first."
-    )
+    default_detail = "A configuration uses this library filter."
 
-    def __init__(self, configs=(), detail: str = None):
-        super().__init__(detail)
-        # The configs that link the filter: dicts of "id" and "name".
-        self.configs = list(configs)
+    def __init__(self, config_names=()):
+        # The detail names the configs that link the filter, so the caller
+        # knows which ones to change.
+        names = ", ".join(config_names)
+        super().__init__(
+            f"{self.default_detail} Remove it from these configurations first: {names}"
+            if names
+            else None
+        )
 
 
 class LibraryFilterInvalid(LibraryFilterError):

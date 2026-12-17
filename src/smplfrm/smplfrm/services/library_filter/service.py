@@ -216,9 +216,7 @@ class LibraryFilterService(BaseService):
                 "name"
             )
             if users.exists():
-                raise LibraryFilterInUse(
-                    {"id": config.external_id, "name": config.name} for config in users
-                )
+                raise LibraryFilterInUse(config.name for config in users)
             LibraryFilterRule.objects.filter(
                 library_filter=library_filter, deleted=False
             ).update(deleted=True, updated=timezone.now())

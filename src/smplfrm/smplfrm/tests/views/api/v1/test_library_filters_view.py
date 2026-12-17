@@ -317,7 +317,7 @@ class TestDelete(LibraryFiltersViewTestBase):
         library_filter = self.make_filter("frame", is_active=True, rules=1)
         config = ConfigService().load_config()
         # A second config links it with its switch off: that still holds it.
-        other = Config.objects.create(
+        Config.objects.create(
             name="custom-1", library_filter=library_filter, library_filter_enabled=False
         )
 
@@ -327,18 +327,10 @@ class TestDelete(LibraryFiltersViewTestBase):
         error = response.json()["errors"][0]
         self.assertEqual(
             error["detail"],
-            "A configuration uses this library filter. Remove the filter from "
-            "every configuration that uses it first.",
+            "A configuration uses this library filter. Remove it from these "
+            f"configurations first: custom-1, {config.name}",
         )
-        self.assertEqual(
-            error["meta"],
-            {
-                "configs": [
-                    {"id": other.external_id, "name": "custom-1"},
-                    {"id": config.external_id, "name": config.name},
-                ]
-            },
-        )
+        self.assertNotIn("meta", error)
         self.assertFalse(LibraryFilter.objects.get(pk=library_filter.pk).deleted)
 
         Config.objects.filter(library_filter=library_filter).update(library_filter=None)
