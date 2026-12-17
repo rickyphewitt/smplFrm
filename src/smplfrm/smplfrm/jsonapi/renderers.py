@@ -45,9 +45,11 @@ class JsonApiRenderer(PackageJSONRenderer):
         relationships = super().extract_relationships(
             fields, resource, resource_instance
         )
-        for relationship in relationships.values():
-            if isinstance(relationship, dict):
-                relationship.pop("meta", None)
+        # The package returns None when a resource has no relationships.
+        if relationships:
+            for relationship in relationships.values():
+                if isinstance(relationship, dict):
+                    relationship.pop("meta", None)
         return relationships
 
     @classmethod

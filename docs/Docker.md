@@ -193,6 +193,7 @@ If you mount a host folder, copy the file back into that folder instead, while s
 - **The library filter moves onto the config.** New migration `0020` moves the active filter and the Filtering switch onto the active config, even when that config is a built-in preset. Your frame keeps showing the same photos. Other configs start with no filter and Filtering off: set a filter on each config you use.
 - **Filtering on with no active filter now shows every photo.** Before, that setting showed no photos. After the upgrade the frame shows the whole library; activate a filter to narrow it again.
 - **API: `PUT` and `POST /api/v1/configs` now need `library_filter_enabled` and the `library_filter` relationship.** Send `"library_filter_enabled": false` and `"relationships": {"library_filter": {"data": null}}` for every photo, or name a filter. A request without them answers `400 validation_error` or `400 library_filter_required`. The settings screen already sends it. `DELETE /api/v1/library_filters/{id}` answers `409 library_filter_in_use` while a config uses the filter. See [Config library filter](API#config-library-filter).
+- **API: `library_filters` no longer sends `meta.count` on `rules`; count `data` instead.** Every relationship now carries `data` only.
 
 #### 0.7.0
 

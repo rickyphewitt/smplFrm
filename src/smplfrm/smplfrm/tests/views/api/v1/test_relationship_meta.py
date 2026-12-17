@@ -105,3 +105,17 @@ class TestRelationshipMeta(TestCase):
                         self.assertNotIn("meta", relationship, f"{name}: {field}")
         # Guards against a walk that silently reads nothing.
         self.assertGreater(checked, 0)
+
+
+class TestRendererWithoutRelationships(TestCase):
+    def test_none_from_the_package_is_passed_through(self):
+        from unittest import mock
+
+        from rest_framework_json_api.renderers import JSONRenderer
+
+        from smplfrm.jsonapi.renderers import JsonApiRenderer
+
+        with mock.patch.object(
+            JSONRenderer, "extract_relationships", return_value=None
+        ):
+            self.assertIsNone(JsonApiRenderer.extract_relationships({}, {}, None))

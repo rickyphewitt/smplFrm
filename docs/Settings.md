@@ -133,7 +133,7 @@ The Filters tab chooses which photos the frame shows, using the keyword tags emb
 | Description | An optional description. |
 | Rules | How many rules the filter has. |
 | Status | "Active" badge for the active filter, or an "Activate" button. Activate is disabled until the filter has at least one rule. |
-| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. A filter that any config uses can't be deleted, even with Filtering off there: remove it from every configuration that uses it first. The error message names those configs. |
+| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. A filter that any config uses can't be deleted, even with Filtering off there: remove it from every configuration that uses it first. The error message names those configs. To free it from one: activate that config on the Presets tab, open the filter here, clear **Active**, and **Save**. |
 
 Use **+ New Filter** to create one. Paginated with 5 per page.
 
