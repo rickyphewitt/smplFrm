@@ -1,6 +1,6 @@
 # Both stages share this base, so the virtual environment built in `builder`
 # links to the same /usr/local/bin/python3.14 in the runtime image.
-FROM python:3.14-slim AS base
+FROM python:3.15-slim AS base
 
 # Builder: uv resolves uv.lock into /app/.venv. Nothing from this stage but
 # the environment reaches the runtime image.
