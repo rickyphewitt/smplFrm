@@ -86,9 +86,7 @@ class IndexView(TemplateView):
         from zoneinfo import available_timezones
 
         frame = self.request.frame
-        resolver = FrameSettingsResolver()
-        config = resolver.for_frame(frame)
-        version = VersionService().get_version()
+        config = FrameSettingsResolver().for_frame(frame)
         theme = resolve(config.theme)
 
         context = {
@@ -96,13 +94,6 @@ class IndexView(TemplateView):
             # HttpOnly cookie. Empty when registration was throttled.
             "frame_id": frame.external_id if frame else "",
             "keep_awake": str(frame.keep_awake if frame else True).lower(),
-            # Passed to main.js; no touch behaviour reads it yet.
-            "touch_enabled": str(frame.touch_enabled if frame else True).lower(),
-            # The frame compares this with its state's settings_version to
-            # learn that the page is out of date. Empty without a frame.
-            "settings_version": (
-                resolver.settings_version(frame, app_version=version) if frame else ""
-            ),
             "host": f"{settings.SMPL_FRM_PROTOCOL}{SMPL_FRM_HOST}",
             "port": SMPL_FRM_EXTERNAL_PORT,
             "config_id": config.external_id,
@@ -115,7 +106,7 @@ class IndexView(TemplateView):
             "image_transition_type": config.image_transition_type,
             "plugins": config.plugins,
             "timezones": sorted(available_timezones()),
-            "version": version,
+            "version": VersionService().get_version(),
             "theme_stylesheet": theme.stylesheet,
             "theme_preload_fonts": theme.preload_fonts,
             # Shown on the empty-library card. Rendered server-side so library

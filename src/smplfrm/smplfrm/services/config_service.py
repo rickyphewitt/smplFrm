@@ -24,6 +24,7 @@ from smplfrm.settings import (
 from smplfrm.themes import DEFAULT_THEME_ID, get_theme_map
 
 from .base_service import BaseService
+from .exceptions import InUse, Invalid, LimitExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,7 @@ PRESET_PREFIX = "smplFrm "
 CONFIG_LIMIT = 10
 
 
-class ConfigInUse(Exception):
+class ConfigInUse(InUse):
     """A config cannot be deleted while a frame group shows it."""
 
     code = "config_in_use"
@@ -45,14 +46,13 @@ class ConfigInUse(Exception):
         names = ", ".join(group_names[: self.MAX_NAMES])
         if len(group_names) > self.MAX_NAMES:
             names += f" and {len(group_names) - self.MAX_NAMES} more"
-        self.detail = (
+        super().__init__(
             "A frame group shows this configuration. Point these groups at "
             f"another configuration first: {names}"
         )
-        super().__init__(self.detail)
 
 
-class SourceConfigInvalid(Exception):
+class SourceConfigInvalid(Invalid):
     """``source_config`` must name a built-in preset."""
 
     code = "config_invalid"
@@ -63,7 +63,7 @@ class SourceConfigInvalid(Exception):
 _KEEP = object()
 
 
-class ConfigLimitExceeded(Exception):
+class ConfigLimitExceeded(LimitExceeded):
     """Raised when creating a config would exceed CONFIG_LIMIT."""
 
     code = "config_limit_exceeded"

@@ -188,6 +188,52 @@ class TestFrameGroups(GroupTestBase):
         )
 
 
+class TestServiceInterface(GroupTestBase):
+    """Both services follow the common service interface."""
+
+    def test_group_delete_is_destroy(self):
+        service = FrameGroupService()
+        group = self.make_group("G", self.active)
+        frame, _ = self.make_frame()
+        Frame.objects.filter(pk=frame.pk).update(group=group)
+
+        service.delete(group.external_id)
+        service.delete(group.external_id)  # an unknown id does nothing
+
+        self.assertFalse(FrameGroup.objects.exists())
+        frame.refresh_from_db()
+        self.assertIsNone(frame.group)
+        self.assertEqual(list(service.list()), [])
+
+    def test_group_read_and_list(self):
+        service = FrameGroupService()
+        b = self.make_group("B", self.active)
+        a = self.make_group("A", self.other)
+
+        self.assertEqual(service.read(a.external_id), a)
+        self.assertIsNone(service.read("AAAAAAAAAAAAAAAA"))
+        self.assertEqual(list(service.list()), [a, b])
+        self.assertEqual(list(service.list(config=self.active)), [b])
+
+    def test_frame_read_list_delete_and_destroy(self):
+        service = FrameService()
+        kept, _ = self.make_frame("Kept")
+        gone, credential = self.make_frame("Gone")
+        self.frame_client(credential).get("/api/v1/images")  # caches it
+
+        self.assertEqual(service.read(kept.external_id), kept)
+        service.delete(gone.external_id)
+
+        self.assertEqual(list(service.list()), [kept])
+        self.assertEqual(service.read(gone.external_id, deleted=True), gone)
+        self.assertIsNone(cache.get(f"frame:{gone.credential_hash}"))
+        self.assertIsNone(service.from_credential(credential))
+        service.destroy(gone.external_id)
+        self.assertFalse(Frame.objects.filter(pk=gone.pk).exists())
+        with self.assertRaises(NotImplementedError):
+            service.create({})
+
+
 class TestFrameEdit(GroupTestBase):
     def test_put_changes_details_flags_and_group(self):
         frame, _ = self.make_frame()
@@ -284,7 +330,7 @@ class TestFrameEdit(GroupTestBase):
         failure = IntegrityError("FOREIGN KEY constraint failed")
         with mock.patch.object(FrameGroup.objects, "create", side_effect=failure):
             with self.assertRaises(IntegrityError):
-                service.create("H", self.active)
+                service.create({"name": "H", "config": self.active})
         with mock.patch.object(FrameGroup, "save", side_effect=failure):
             with self.assertRaises(IntegrityError):
                 service.replace(group, "H", self.active)
@@ -628,12 +674,15 @@ class TestSettingsVersion(GroupTestBase):
         frame, credential = self.make_frame(state=FrameState.STATE_BLOCKED)
         self.assertIsNone(self.version(frame, credential))
 
-    def test_the_page_carries_the_version_and_the_touch_flag(self):
+    def test_the_page_carries_only_the_frame_id_and_keep_awake(self):
+        # The frame reads its settings version and touch flag from the API;
+        # the page holds only what it needs before its first call.
         frame, credential = self.make_frame()
         html = self.frame_client(credential).get("/").content.decode()
-        expected = FrameSettingsResolver().settings_version(frame)
-        self.assertIn(f'data-settings-version="{expected}"', html)
-        self.assertIn('data-touch-enabled="true"', html)
+        self.assertIn(f'data-frame-id="{frame.external_id}"', html)
+        self.assertIn('data-keep-awake="true"', html)
+        self.assertNotIn("data-settings-version", html)
+        self.assertNotIn("data-touch-enabled", html)
 
 
 # Leaves a relationship out of the request body.

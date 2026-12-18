@@ -1302,7 +1302,7 @@ Pending frames come first, then frames by name. `filter[state]` takes `pending`,
 | `phone`, `tablet`, `desktop`, `unknown` | on | on |
 | `tv` | on | off |
 
-Frames registered before this keep their flags. The page passes the flags to the frame as `data-keep-awake` and `data-touch-enabled`; nothing reads `data-touch-enabled` yet.
+Frames registered before this keep their flags. The page passes `keep_awake` to the frame as `data-keep-awake`; nothing on the frame reads `touch_enabled` yet.
 
 #### Edit a Frame (PUT)
 
@@ -1456,7 +1456,7 @@ The states of one frame. A state has its own id, separate from the frame's. A st
 - `GET /api/v1/frame_states/{id}` returns one state. An unknown id answers `403`.
 - `filter[frame]` is the only query parameter, and it is accepted on the collection only; on `GET /api/v1/frame_states/{id}` any query parameter answers `400` with code `invalid_query_parameter`. The list is not paged. The response is sent with `Cache-Control: no-store`. `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
 - `state` is `pending`, `active` or `blocked`; `approved_at` is when that state approved the frame, or `null`. Name and flags are on the frame and in the page, not here. `pairing_code` and `pairing_expires_at` are always `null` for now.
-- `settings_version` is 16 hex characters for a `pending` or `active` state, and `null` for `blocked`. It changes when the config the frame shows is switched or saved, when the frame changes group, when one of its flags is flipped, or when the server is upgraded. The page carries the value it was built with in `<body data-settings-version="...">`, so a frame that reads a different value knows its page is out of date. It is not a secret.
+- `settings_version` is 16 hex characters for a `pending` or `active` state, and `null` for `blocked`. It changes when the config the frame shows is switched or saved, when the frame changes group, when one of its flags is flipped, or when the server is upgraded. A frame compares the value it read at page load with later reads to learn that its page is out of date. It is not a secret.
 
 #### Access
 

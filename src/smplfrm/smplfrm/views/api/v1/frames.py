@@ -119,7 +119,7 @@ class FrameViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewS
                     detail="group names no frame group", code="frame_group_invalid"
                 )
         try:
-            frame = self.service.update(frame, serializer.validated_data, group)
+            frame = self.service.replace(frame, serializer.validated_data, group)
         except FrameNameTaken as e:
             raise BadRequestError(detail=e.detail, code=e.code) from e
         return Response(self.get_serializer(self.get_object()).data)
@@ -182,7 +182,9 @@ class FrameGroupViewSet(
         serializer.is_valid(raise_exception=True)
         config = self._config(request)
         try:
-            group = self.group_service.create(serializer.validated_data["name"], config)
+            group = self.group_service.create(
+                {"name": serializer.validated_data["name"], "config": config}
+            )
         except FrameGroupNameTaken as e:
             raise BadRequestError(detail=e.detail, code=e.code) from e
         return Response(self.get_serializer(group).data, status=status.HTTP_201_CREATED)
@@ -201,7 +203,7 @@ class FrameGroupViewSet(
         return Response(self.get_serializer(group).data)
 
     def destroy(self, request, *args, **kwargs):
-        self.group_service.delete(self.get_object())
+        self.group_service.delete(self.get_object().external_id)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

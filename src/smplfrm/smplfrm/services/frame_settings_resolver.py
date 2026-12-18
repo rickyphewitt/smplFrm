@@ -72,7 +72,7 @@ class FrameSettingsResolver:
             )
         return config or self.for_frame(None)
 
-    def settings_version(self, frame: Frame, app_version: Optional[str] = None) -> str:
+    def settings_version(self, frame: Frame) -> str:
         """A 16-hex fingerprint of what the frame page bakes in when it loads.
 
         It changes when the frame's resolved config is switched or saved,
@@ -101,7 +101,7 @@ class FrameSettingsResolver:
             group_ext_id,
             str(frame.keep_awake),
             str(frame.touch_enabled),
-            app_version or VersionService().get_version(),
+            VersionService().get_version(),
         ]
         return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 

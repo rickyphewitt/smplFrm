@@ -32,7 +32,9 @@ from django.db.models import (
 from django.utils import timezone
 
 from smplfrm.models import Frame, FrameState, FrameStatus
+from smplfrm.services.base_service import BaseService
 from smplfrm.services.display_status_header import parse_display_status
+from smplfrm.services.exceptions import NameTaken
 from smplfrm.services.frame_device_type import (
     browser_name,
     device_type_from_user_agent,
@@ -134,13 +136,70 @@ def _ordered(queryset: QuerySet, prefix: str = "") -> QuerySet:
     ).order_by("_pending_last", f"{prefix}name", f"{prefix}external_id")
 
 
-class FrameNameTaken(Exception):
+class FrameNameTaken(NameTaken):
     code = "frame_name_taken"
     detail = "Another frame already uses this name"
 
 
-class FrameService:
-    """Register frames, look them up by credential, and track their status."""
+class FrameService(BaseService):
+    """Register frames, look them up by credential, and track their status.
+
+    A frame is created only by ``register``, which also hands back the
+    credential for the cookie, so ``create`` is not supported.
+    """
+
+    def create(self, data: dict) -> Frame:
+        raise NotImplementedError(
+            "Frames are created by register(), which returns the credential"
+        )
+
+    def read(self, ext_id: str, deleted: bool = False) -> Frame:
+        """The frame with this external id.
+
+        Raises:
+            Frame.DoesNotExist: no frame matches
+        """
+        return Frame.objects.get(external_id=ext_id, deleted=deleted)
+
+    def list(self, **kwargs) -> QuerySet[Frame]:
+        """Live frames matching ``kwargs``, by name."""
+        return Frame.objects.filter(deleted=False, **kwargs).order_by("name", "pk")
+
+    def update(self, entity: Frame) -> Frame:
+        """Save a frame as it is and drop its cached copy.
+
+        Raises:
+            FrameNameTaken: another live frame has this name
+        """
+        try:
+            with transaction.atomic():
+                entity.save()
+        except IntegrityError as e:
+            # A concurrent request took the name after the check. Any other
+            # constraint (a group deleted meanwhile) is not a name problem.
+            # The message is SQLite's, the only database smplFrm supports.
+            if "uniq_frame_name" in str(e) or "frame.name" in str(e):
+                raise FrameNameTaken()
+            raise
+        self.forget(entity)
+        return entity
+
+    def delete(self, ext_id: str) -> None:
+        """Soft-delete a frame: its credential stops working at once."""
+        frame = Frame.objects.filter(external_id=ext_id, deleted=False).first()
+        if frame is None:
+            return
+        frame.deleted = True
+        frame.save(update_fields=["deleted", "updated"])
+        self.forget(frame)
+
+    def destroy(self, ext_id: str) -> None:
+        """Permanently delete a frame with its status and states."""
+        frame = Frame.objects.filter(external_id=ext_id).first()
+        if frame is None:
+            return
+        frame.delete()
+        self.forget(frame)
 
     def register(self, user_agent: str, ip: str) -> tuple[Frame, str]:
         """Creates a pending frame with its status row and its state row.
@@ -210,7 +269,7 @@ class FrameService:
                     logger.debug("Frame cache unavailable", exc_info=True)
         return frame
 
-    def update(self, frame: Frame, data: dict, group) -> Frame:
+    def replace(self, frame: Frame, data: dict, group) -> Frame:
         """Replace a frame's details, flags and group (complete PUT).
 
         The flags are stored as sent: a new device type does not reset them.
@@ -241,18 +300,7 @@ class FrameService:
         ):
             setattr(frame, field, data[field])
         frame.group = group
-        try:
-            with transaction.atomic():
-                frame.save()
-        except IntegrityError as e:
-            # A concurrent request took the name after the check. Any other
-            # constraint (a group deleted meanwhile) is not a name problem.
-            # The message is SQLite's, the only database smplFrm supports.
-            if "uniq_frame_name" in str(e) or "frame.name" in str(e):
-                raise FrameNameTaken()
-            raise
-        self.forget(frame)
-        return frame
+        return self.update(frame)
 
     @staticmethod
     def forget(frame: Frame) -> None:
