@@ -6,9 +6,10 @@ smplFrm is a Django application that serves a digital photo frame UI. It uses Ce
 ## Directory Structure
 ```
 src/smplfrm/smplfrm/
-  models/          # Django models (Config, Image, Task, Frame, FrameStatus, FrameState, etc.);
+  models/          # Django models (Config, Image, Task, Frame, FrameGroup, FrameStatus, FrameState, etc.);
                    # a frame's current state is its newest live FrameState row
-  services/        # Core business logic (ImageService, CacheService, etc.)
+  services/        # Core business logic (ImageService, CacheService, etc.);
+                   # services/exceptions.py is the base for service errors
   middleware/      # Request middleware (frame from its cookie, display status log)
   views/           # Django views and DRF viewsets
     api/v1/        # REST API endpoints
@@ -63,7 +64,7 @@ Core code (`celery.py`, `tasks/`) never directly imports plugin internals. The r
 - `ConfigService` manages CRUD, preset sync, and copy-on-write for system-managed configs
 - Environment variables seed the initial config on first creation only
 - `Config.library_filter` links a config's filter and `Config.library_filter_enabled` is its filtering switch; the filter applies only when both are set, otherwise every photo is shown. The switch never unlinks the filter. The old filtering-switch route and a filter's "active" flag read and write these two fields on the active config
-- `FrameSettingsResolver.for_frame(frame)` is the single place that decides which config a frame shows; every display path (frame page, image list, image binary, image metadata, preload, plugin enabled check, frame health) asks it instead of calling `ConfigService.load_config()`. A caller with no frame gets the active config. `image_cache_timeout` and `force_date_from_path` stay install-wide and read the active config
+- `FrameSettingsResolver.for_frame(frame)` is the single place that decides which config a frame shows: its `FrameGroup`'s config, else the active config; every display path (frame page, image list, image binary, image metadata, preload, frame health) asks it instead of calling `ConfigService.load_config()`. A caller with no frame gets the active config. Plugin settings load for the active config only (`BasePlugin.is_enabled` has no frame), so a group whose config enables a plugin the active config does not shows its widget without server-side settings; slice 2C resolves it. A background job (preload, `cache_images`) runs with no request, so the request records the external id of the asking frame's config and the job resolves it with `for_config_id`. `settings_version(frame)` fingerprints what the frame page bakes in (resolved config id and `updated`, group, flags, app version) and is worked out on read, never stored. `image_cache_timeout` and `force_date_from_path` stay install-wide and read the active config
 
 ## Theme System
 - A theme is a named stylesheet selected per config; themes have no database row and no migration

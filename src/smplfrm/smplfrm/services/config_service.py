@@ -2,11 +2,12 @@ import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
-from django.db.models import Case, When, Value, IntegerField, QuerySet
+from django.db import transaction
+from django.db.models import Case, When, Value, IntegerField, ProtectedError, QuerySet
 
-from smplfrm.models import Config
+from smplfrm.models import Config, FrameGroup
 from smplfrm.settings import (
     SMPL_FRM_DISPLAY_CLOCK,
     SMPL_FRM_DISPLAY_DATE,
@@ -23,6 +24,7 @@ from smplfrm.settings import (
 from smplfrm.themes import DEFAULT_THEME_ID, get_theme_map
 
 from .base_service import BaseService
+from .exceptions import InUse, Invalid, LimitExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -31,11 +33,37 @@ PRESET_PREFIX = "smplFrm "
 CONFIG_LIMIT = 10
 
 
+class ConfigInUse(InUse):
+    """A config cannot be deleted while a frame group shows it."""
+
+    code = "config_in_use"
+
+    # The detail names this many groups at most, so it stays short.
+    MAX_NAMES = 5
+
+    def __init__(self, group_names=()):
+        group_names = list(group_names)
+        names = ", ".join(group_names[: self.MAX_NAMES])
+        if len(group_names) > self.MAX_NAMES:
+            names += f" and {len(group_names) - self.MAX_NAMES} more"
+        super().__init__(
+            "A frame group shows this configuration. Point these groups at "
+            f"another configuration first: {names}"
+        )
+
+
+class SourceConfigInvalid(Invalid):
+    """``source_config`` must name a built-in preset."""
+
+    code = "config_invalid"
+    detail = "source_config must name a built-in preset configuration"
+
+
 # Marks "leave the library filter as it is", since None means "no filter".
 _KEEP = object()
 
 
-class ConfigLimitExceeded(Exception):
+class ConfigLimitExceeded(LimitExceeded):
     """Raised when creating a config would exceed CONFIG_LIMIT."""
 
     code = "config_limit_exceeded"
@@ -74,22 +102,32 @@ _PRESET_WRITABLE = ("is_active", "library_filter_enabled")
 class ConfigService(BaseService):
     """Service for managing SmplFrm Settings."""
 
-    def create(self, data: Dict[str, Any]) -> Config:
+    def create(self, data: Dict[str, Any], source: Optional[Config] = None) -> Config:
         """Create a new custom config.
 
         Name is always generated server-side as custom-{timestamp}.
         If is_active=True, deactivates the current active config.
 
+        With ``source``, the new config is the saved copy of that read-only
+        preset: it takes the preset's ``is_active`` (the request's is
+        ignored), and every frame group showing the preset moves to the
+        copy, all in one transaction. So every frame that showed the preset
+        shows the edit.
+
         Args:
             data: Config attributes (name is ignored/overwritten), and
                 ``library_filter``: a LibraryFilter or None
+            source: The preset being copied, or None
 
         Returns:
             The new Config instance
 
         Raises:
-            ConfigLimitExceeded: If config limit exceeded
+            ConfigLimitExceeded: If config limit exceeded; nothing changes
+            SourceConfigInvalid: ``source`` is not a preset
         """
+        if source is not None and not source.name.startswith(PRESET_PREFIX):
+            raise SourceConfigInvalid()
         if Config.objects.filter(deleted=False).count() >= CONFIG_LIMIT:
             raise ConfigLimitExceeded()
 
@@ -97,16 +135,21 @@ class ConfigService(BaseService):
         data.pop("name", None)
         name = f"custom-{datetime.now().strftime('%Y%m%d%H%M%S')}"
 
-        # Handle activation
         request_is_active = data.pop("is_active", False)
-        if request_is_active:
-            active = Config.objects.filter(is_active=True).first()
-            if active:
-                active.is_active = False
-                active.save()
+        if source is not None:
+            request_is_active = source.is_active
 
-        config = Config(name=name, is_active=request_is_active, **data)
-        config.save()
+        with transaction.atomic():
+            if request_is_active:
+                active = Config.objects.filter(is_active=True).first()
+                if active:
+                    active.is_active = False
+                    active.save()
+
+            config = Config(name=name, is_active=request_is_active, **data)
+            config.save()
+            if source is not None:
+                FrameGroup.objects.filter(config=source).update(config=config)
         logger.info(f"Created custom config: {name}")
         return config
 
@@ -207,9 +250,28 @@ class ConfigService(BaseService):
         return config
 
     def delete(self, ext_id: str) -> None:
-        """Hard-delete a config by external ID."""
+        """Hard-delete a config by external ID.
+
+        Raises:
+            ConfigInUse: a frame group shows the config
+        """
         config = Config.objects.get(external_id=ext_id)
-        config.delete()
+        groups = self._group_names(config)
+        if groups:
+            raise ConfigInUse(groups)
+        try:
+            config.delete()
+        except ProtectedError:
+            # A group was created after the check; the database refused.
+            raise ConfigInUse(self._group_names(config))
+
+    @staticmethod
+    def _group_names(config: Config) -> list:
+        return list(
+            FrameGroup.objects.filter(config=config)
+            .order_by("name")
+            .values_list("name", flat=True)
+        )
 
     def destroy(self, ext_id: str) -> None:
         """Not supported for Config."""

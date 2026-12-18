@@ -7,6 +7,7 @@ from django.test.utils import CaptureQueriesContext
 
 from smplfrm.models import Config, Frame, FrameState, FrameStatus
 from smplfrm.services.frame_service import COOKIE_NAME, FrameService
+from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 
 JSONAPI = "application/vnd.api+json"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15"
@@ -134,7 +135,6 @@ class TestFrames(FrameApiTestBase):
         self.assert_error(
             Client().post("/api/v1/frames", {}, content_type=JSONAPI), 405
         )
-        self.assert_error(Client().put(detail, {}, content_type=JSONAPI), 405)
         self.assert_error(Client().patch(detail, {}, content_type=JSONAPI), 405)
         self.assert_error(Client().delete(detail), 405)
 
@@ -230,7 +230,7 @@ class TestFrameStates(FrameApiTestBase):
                 "approved_at": None,
                 "pairing_code": None,
                 "pairing_expires_at": None,
-                "settings_version": None,
+                "settings_version": FrameSettingsResolver().settings_version(frame),
             },
         )
         self.assertEqual(

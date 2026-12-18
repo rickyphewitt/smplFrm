@@ -19,6 +19,20 @@ class JsonApiParser(JsonApiPackageParser):
     a get_accepted_types method.
     """
 
+    @staticmethod
+    def parse_relationships(data):
+        """Relationships by name, keeping malformed ``data`` values.
+
+        The package drops a relationship whose ``data`` is neither an
+        object, a list nor null, so a view cannot tell it from one that was
+        never sent. Kept as sent, a view can answer 400 for it instead.
+        """
+        parsed = JsonApiPackageParser.parse_relationships(data)
+        for name, value in (data.get("relationships") or {}).items():
+            if name not in parsed and isinstance(value, dict) and "data" in value:
+                parsed[name] = value["data"]
+        return parsed
+
     def parse_data(self, result, parser_context):
         """Override to support polymorphic types.
 

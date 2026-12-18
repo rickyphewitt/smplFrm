@@ -14,15 +14,18 @@ from rest_framework.response import Response
 from smplfrm.jsonapi import jsonapi_exception_handler
 from smplfrm.jsonapi.exceptions import (
     BadRequestError,
+    ConflictError,
     format_jsonapi_error,
     format_jsonapi_errors_response,
 )
 from smplfrm.models import Config
 from smplfrm.services import LibraryFilterService
 from smplfrm.services.config_service import (
+    ConfigInUse,
     ConfigLimitExceeded,
     ConfigService,
     PRESET_PREFIX,
+    SourceConfigInvalid,
 )
 from smplfrm.services.library_filter.exceptions import LibraryFilterError
 from smplfrm.views.api.v1.library_filter_errors import to_api_error
@@ -34,6 +37,16 @@ from smplfrm.views.serializers.v1.library_filter_rules.relationships import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+# Config fields a POST may set. The name is made by the server, and the
+# library filter is read from its relationship.
+_CREATE_FIELDS = {
+    field.name
+    for field in Config._meta.concrete_fields
+    if field.name
+    not in {"id", "external_id", "created", "updated", "deleted", "library_filter"}
+}
 
 
 class ConfigViewSet(viewsets.ModelViewSet):
@@ -48,7 +61,12 @@ class ConfigViewSet(viewsets.ModelViewSet):
     POST and PUT must send the ``library_filter_enabled`` switch and name the
     config's ``library_filter`` relationship, with ``data: null`` for none
     (complete PUT).
-    - DELETE /configs/{external_id} - delete custom config
+    - DELETE /configs/{external_id} - delete custom config; 409
+      config_in_use while a frame group shows it
+
+    A POST may name the preset it copies in an optional ``source_config``
+    relationship: the copy then takes the preset's is_active, and every
+    frame group on the preset moves to the copy.
 
     Forbidden:
     - PATCH (partial update)
@@ -83,12 +101,14 @@ class ConfigViewSet(viewsets.ModelViewSet):
         Name is always generated server-side as custom-{timestamp}.
         If is_active=true, deactivates the current active config.
         """
-        # JSON:API parser flattens data.attributes into request.data
-        data = dict(request.data)
-        # Remove fields that shouldn't be in create data
-        data.pop("id", None)
-        data.pop("type", None)
+        # JSON:API parser flattens data.attributes and relationships into
+        # request.data. Only config fields go on to the service; unknown
+        # members are ignored, as on the other routes.
+        data = {
+            key: value for key, value in request.data.items() if key in _CREATE_FIELDS
+        }
         data["library_filter"] = self._library_filter(request)
+        source = self._source_config(request.data.get("source_config"))
         # The serializer checks this on PUT; POST skips the serializer.
         if not isinstance(data.get("library_filter_enabled"), bool):
             raise BadRequestError(
@@ -97,7 +117,9 @@ class ConfigViewSet(viewsets.ModelViewSet):
             )
 
         try:
-            config = self.service.create(data)
+            config = self.service.create(data, source=source)
+        except SourceConfigInvalid as e:
+            raise BadRequestError(detail=e.detail, code=e.code) from e
         except ConfigLimitExceeded as e:
             logger.warning("Config create rejected: %s", e)
             return Response(
@@ -165,6 +187,27 @@ class ConfigViewSet(viewsets.ModelViewSet):
         except LibraryFilterError as e:
             raise to_api_error(e) from e
 
+    @staticmethod
+    def _source_config(value):
+        """The preset a POST copies, from its optional ``source_config``
+        relationship, or None. A config that is not a live preset answers
+        400 ``config_invalid``."""
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise BadRequestError(
+                detail=SourceConfigInvalid.detail, code=SourceConfigInvalid.code
+            )
+        ext_id = value.get("id")
+        source = None
+        if value.get("type") == "configs" and isinstance(ext_id, str):
+            source = Config.objects.filter(external_id=ext_id, deleted=False).first()
+        if source is None or not source.name.startswith(PRESET_PREFIX):
+            raise BadRequestError(
+                detail=SourceConfigInvalid.detail, code=SourceConfigInvalid.code
+            )
+        return source
+
     def list(self, request, *args, **kwargs):
         queryset = self.service.list()
         page = self.paginate_queryset(queryset)
@@ -184,5 +227,8 @@ class ConfigViewSet(viewsets.ModelViewSet):
         if config.name.startswith(PRESET_PREFIX):
             raise PermissionDenied("System-managed configs cannot be deleted")
 
-        self.service.delete(config.external_id)
+        try:
+            self.service.delete(config.external_id)
+        except ConfigInUse as e:
+            raise ConflictError(detail=e.detail, code=e.code) from e
         return Response(status=status.HTTP_204_NO_CONTENT)

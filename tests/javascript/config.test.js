@@ -749,7 +749,12 @@ describe('Settings load failure and save guard', () => {
       const [, init] = global.fetch.mock.calls[2];
       expect(init.method).toBe(name === 'custom-test' ? 'PUT' : 'POST');
       const sent = JSON.parse(init.body).data;
-      expect(sent.relationships).toEqual({ library_filter: { data: link } });
+      const expected = { library_filter: { data: link } };
+      // A preset copy also names the preset it copies.
+      if (name !== 'custom-test') {
+        expected.source_config = { data: { type: 'configs', id: 'cfg1' } };
+      }
+      expect(sent.relationships).toEqual(expected);
       expect(sent.attributes.library_filter_enabled).toBe(true);
     }
   });

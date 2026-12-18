@@ -32,7 +32,9 @@ from django.db.models import (
 from django.utils import timezone
 
 from smplfrm.models import Frame, FrameState, FrameStatus
+from smplfrm.services.base_service import BaseService
 from smplfrm.services.display_status_header import parse_display_status
+from smplfrm.services.exceptions import NameTaken
 from smplfrm.services.frame_device_type import (
     browser_name,
     device_type_from_user_agent,
@@ -80,6 +82,18 @@ HEALTH_ASLEEP = "asleep"
 
 MAX_USER_AGENT_LENGTH = 512
 
+# (keep_awake, touch_enabled) a new frame starts with, by device type.
+# Desktop is on/on because iPad Safari sends a Mac User-Agent and reads as
+# desktop, and an iPad frame needs both. A TV has no touch screen. The owner
+# can change both flags per frame; frames registered earlier keep theirs.
+FLAG_DEFAULTS = {
+    Frame.DEVICE_PHONE: (True, True),
+    Frame.DEVICE_TABLET: (True, True),
+    Frame.DEVICE_DESKTOP: (True, True),
+    Frame.DEVICE_TV: (True, False),
+    Frame.DEVICE_UNKNOWN: (True, True),
+}
+
 _FRAME_CACHE_PREFIX = "frame:"
 # Short, so a frame changed by hand in the database is picked up soon.
 _FRAME_CACHE_SECONDS = 300
@@ -122,8 +136,70 @@ def _ordered(queryset: QuerySet, prefix: str = "") -> QuerySet:
     ).order_by("_pending_last", f"{prefix}name", f"{prefix}external_id")
 
 
-class FrameService:
-    """Register frames, look them up by credential, and track their status."""
+class FrameNameTaken(NameTaken):
+    code = "frame_name_taken"
+    detail = "Another frame already uses this name"
+
+
+class FrameService(BaseService):
+    """Register frames, look them up by credential, and track their status.
+
+    A frame is created only by ``register``, which also hands back the
+    credential for the cookie, so ``create`` is not supported.
+    """
+
+    def create(self, data: dict) -> Frame:
+        raise NotImplementedError(
+            "Frames are created by register(), which returns the credential"
+        )
+
+    def read(self, ext_id: str, deleted: bool = False) -> Frame:
+        """The frame with this external id.
+
+        Raises:
+            Frame.DoesNotExist: no frame matches
+        """
+        return Frame.objects.get(external_id=ext_id, deleted=deleted)
+
+    def list(self, **kwargs) -> QuerySet[Frame]:
+        """Live frames matching ``kwargs``, by name."""
+        return Frame.objects.filter(deleted=False, **kwargs).order_by("name", "pk")
+
+    def update(self, entity: Frame) -> Frame:
+        """Save a frame as it is and drop its cached copy.
+
+        Raises:
+            FrameNameTaken: another live frame has this name
+        """
+        try:
+            with transaction.atomic():
+                entity.save()
+        except IntegrityError as e:
+            # A concurrent request took the name after the check. Any other
+            # constraint (a group deleted meanwhile) is not a name problem.
+            # The message is SQLite's, the only database smplFrm supports.
+            if "uniq_frame_name" in str(e) or "frame.name" in str(e):
+                raise FrameNameTaken()
+            raise
+        self.forget(entity)
+        return entity
+
+    def delete(self, ext_id: str) -> None:
+        """Soft-delete a frame: its credential stops working at once."""
+        frame = Frame.objects.filter(external_id=ext_id, deleted=False).first()
+        if frame is None:
+            return
+        frame.deleted = True
+        frame.save(update_fields=["deleted", "updated"])
+        self.forget(frame)
+
+    def destroy(self, ext_id: str) -> None:
+        """Permanently delete a frame with its status and states."""
+        frame = Frame.objects.filter(external_id=ext_id).first()
+        if frame is None:
+            return
+        frame.delete()
+        self.forget(frame)
 
     def register(self, user_agent: str, ip: str) -> tuple[Frame, str]:
         """Creates a pending frame with its status row and its state row.
@@ -134,6 +210,7 @@ class FrameService:
         user_agent = (user_agent or "")[:MAX_USER_AGENT_LENGTH]
         device_type = device_type_from_user_agent(user_agent)
         label = dict(Frame.DEVICE_TYPE_CHOICES)[device_type]
+        keep_awake, touch_enabled = FLAG_DEFAULTS[device_type]
         base_name = f"{label} ({browser_name(user_agent)})"
         credential = secrets.token_urlsafe(32)
         now = timezone.now()
@@ -145,12 +222,8 @@ class FrameService:
                     frame = Frame.objects.create(
                         name=f"{base_name} {_name_suffix()}",
                         device_type=device_type,
-                        # Every new frame keeps the screen awake and takes
-                        # touch, as the frame page did before frames existed.
-                        # shortcut: one default for all device types, until
-                        # the owner can change the flags per frame.
-                        keep_awake=True,
-                        touch_enabled=True,
+                        keep_awake=keep_awake,
+                        touch_enabled=touch_enabled,
                         credential_hash=hash_credential(credential),
                     )
                     FrameStatus.objects.create(
@@ -195,6 +268,48 @@ class FrameService:
                 except Exception:
                     logger.debug("Frame cache unavailable", exc_info=True)
         return frame
+
+    def replace(self, frame: Frame, data: dict, group) -> Frame:
+        """Replace a frame's details, flags and group (complete PUT).
+
+        The flags are stored as sent: a new device type does not reset them.
+        The frame's cached copy is dropped, so its next request sees the
+        change.
+
+        Args:
+            frame: The frame to change
+            data: ``name``, ``description``, ``device_type``, ``keep_awake``,
+                ``touch_enabled``
+            group: The FrameGroup to join, or None for no group
+
+        Raises:
+            FrameNameTaken: another live frame has this name
+        """
+        if (
+            Frame.objects.filter(name=data["name"], deleted=False)
+            .exclude(pk=frame.pk)
+            .exists()
+        ):
+            raise FrameNameTaken()
+        for field in (
+            "name",
+            "description",
+            "device_type",
+            "keep_awake",
+            "touch_enabled",
+        ):
+            setattr(frame, field, data[field])
+        frame.group = group
+        return self.update(frame)
+
+    @staticmethod
+    def forget(frame: Frame) -> None:
+        """Drop the cached copy of a frame, so its next request reads it
+        again. The cache keeps a frame for a few minutes by its credential."""
+        try:
+            cache.delete(f"{_FRAME_CACHE_PREFIX}{frame.credential_hash}")
+        except Exception:
+            logger.debug("Frame cache unavailable", exc_info=True)
 
     @staticmethod
     def stored_status(frame: Frame, raw: Optional[str]) -> Optional[dict]:
@@ -273,13 +388,18 @@ class FrameService:
             fields = None
         return {"seen": row["last_seen"], "fields": fields}
 
-    def list_for_api(self, state: Optional[str] = None) -> QuerySet[Frame]:
+    def list_for_api(
+        self, state: Optional[str] = None, group: Optional[str] = None
+    ) -> QuerySet[Frame]:
         """Live frames, pending first, then by name, with current states.
 
-        ``state`` keeps frames whose current state has that value.
+        ``state`` keeps frames whose current state has that value. ``group``
+        keeps the frames of the group with that external id, or the frames
+        with no group when it is ``"none"``.
         """
         queryset = _with_current_state(
-            Frame.objects.filter(deleted=False).select_related("status"), "pk"
+            Frame.objects.filter(deleted=False).select_related("status", "group"),
+            "pk",
         ).prefetch_related(
             Prefetch(
                 "states",
@@ -289,6 +409,10 @@ class FrameService:
         )
         if state is not None:
             queryset = queryset.filter(_current_state_value=state)
+        if group == "none":
+            queryset = queryset.filter(group__isnull=True)
+        elif group is not None:
+            queryset = queryset.filter(group__external_id=group)
         return _ordered(queryset)
 
     def list_states_for_api(
@@ -299,7 +423,7 @@ class FrameService:
         queryset = FrameState.objects.filter(frame__deleted=False)
         if frame_ext_id is not None:
             queryset = queryset.filter(frame__external_id=frame_ext_id)
-        return queryset.newest_first().select_related("frame")
+        return queryset.newest_first().select_related("frame__group__config")
 
     def list_statuses_for_api(
         self, frame_ext_id: Optional[str] = None
@@ -307,7 +431,7 @@ class FrameService:
         """Statuses of live frames, in the same order as ``list_for_api``."""
         queryset = FrameStatus.objects.filter(
             frame__deleted=False, deleted=False
-        ).select_related("frame")
+        ).select_related("frame__group__config")
         if frame_ext_id is not None:
             queryset = queryset.filter(frame__external_id=frame_ext_id)
         return _ordered(_with_current_state(queryset, "frame_id"), prefix="frame__")

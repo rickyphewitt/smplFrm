@@ -973,8 +973,13 @@ A config links one library filter and has its own filtering switch:
 - Turning the switch off keeps the link, so turning it on again needs nothing else.
 - `PUT` and `POST /api/v1/configs` must send both. A missing or non-boolean `library_filter_enabled` answers `400 validation_error`. A missing `library_filter` answers `400 library_filter_required`; an unknown or deleted filter, or another type, answers `400 library_filter_invalid`. Send `"data": null` for no filter.
 - A built-in preset (`smplFrm ` names) may change both without being copied, like `is_active`. Any other change to a preset is still refused.
-- Every frame shows the active config, so its filter choice decides what `/api/v1/images`, `/api/v1/images_metadata`, image display and preloading serve.
+- A frame shows its frame group's config, or the active config when it has no group; that config's filter choice decides what `/api/v1/images`, `/api/v1/images_metadata`, image display and preloading serve to the frame. A caller with no frame cookie gets the active config.
 - `library_filters` `is_active` reads and writes the active config's `library_filter`; `library_filter_settings` `enabled` reads and writes its `library_filter_enabled` (below).
+
+### Config copies and deletes
+
+- **Saving a preset.** A built-in preset (`smplFrm ` names) cannot be edited, so saving one creates a custom copy with `POST /api/v1/configs`. Name the preset in the optional `source_config` relationship (`{"data": {"type": "configs", "id": "..."}}`). The copy then takes the preset's `is_active` (the request's is ignored), and every frame group on the preset moves to the copy in the same step, so every frame that showed the preset shows the edit. A `source_config` that is not a preset answers `400 config_invalid`. At the config limit the request answers `400 config_limit_exceeded` and no group moves.
+- **Deleting a config.** `DELETE /api/v1/configs/{id}` answers `409 config_in_use` while a frame group shows the config; the `detail` names those groups, the first 5 and then "and N more". Point them at another config first.
 
 ### Library Filters
 
@@ -1253,7 +1258,7 @@ Registration runs the shared anonymous rate limit (`SMPL_FRM_THROTTLE_ANON_RATE`
 
 The page puts the frame's id (not a secret) in `<body data-frame-id="...">`. On plain http the cookie can be read by anyone sniffing the network; use https where that matters.
 
-These routes are read-only for now: `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
+`PUT /api/v1/frames/{id}` edits a frame (below). `POST`, `PATCH` and `DELETE` answer `405`.
 
 #### List Frames (GET)
 
@@ -1279,6 +1284,7 @@ Accept: application/vnd.api+json
         "updated": "2026-12-12T18:01:10Z"
       },
       "relationships": {
+        "group": { "data": { "type": "frame_groups", "id": "Qw2Er4Ty6Ui8Op0A" } },
         "status": { "data": { "type": "frame_statuses", "id": "Hs7Jk8Lm9Np0Qr1S" } },
         "state": { "data": { "type": "frame_states", "id": "Zt4Yu6Io8Pa0Sd2F" } }
       }
@@ -1287,9 +1293,87 @@ Accept: application/vnd.api+json
 }
 ```
 
-Pending frames come first, then frames by name. `filter[state]` takes `pending`, `active` or `blocked` and matches the frame's current state. `GET /api/v1/frames/{id}` returns one frame. The `state` relationship points at the frame's current state (see Frame States); the state values are not repeated here. A value lives on one of `frames`, `frame_states` and `frame_statuses`, never on two.
+Pending frames come first, then frames by name. `filter[state]` takes `pending`, `active` or `blocked` and matches the frame's current state. `filter[group]` takes a group id, or `none` for frames with no group. `GET /api/v1/frames/{id}` returns one frame. The `state` relationship points at the frame's current state (see Frame States); the state values are not repeated here. A value lives on one of `frames`, `frame_states` and `frame_statuses`, never on two.
 
-`device_type` is read from the User-Agent at registration: `phone`, `tablet`, `desktop`, `tv` or `unknown`. iPad Safari sends a Mac User-Agent by default, so an iPad reads as `desktop`. Every new frame gets `keep_awake` and `touch_enabled` on, whatever its device type, so the frame page keeps the screen awake as before.
+`device_type` is read from the User-Agent at registration: `phone`, `tablet`, `desktop`, `tv` or `unknown`. iPad Safari sends a Mac User-Agent by default, so an iPad reads as `desktop`. A new frame's flags come from its device type:
+
+| `device_type` | `keep_awake` | `touch_enabled` |
+|---------------|--------------|-----------------|
+| `phone`, `tablet`, `desktop`, `unknown` | on | on |
+| `tv` | on | off |
+
+Frames registered before this keep their flags. The page passes `keep_awake` to the frame as `data-keep-awake`; nothing on the frame reads `touch_enabled` yet.
+
+#### Edit a Frame (PUT)
+
+```http
+PUT /api/v1/frames/aB3dE5fG7hJ9kL1m
+Content-Type: application/vnd.api+json
+
+{
+  "data": {
+    "type": "frames",
+    "id": "aB3dE5fG7hJ9kL1m",
+    "attributes": {
+      "name": "Kitchen",
+      "description": "By the window",
+      "device_type": "tablet",
+      "keep_awake": true,
+      "touch_enabled": true
+    },
+    "relationships": {
+      "group": { "data": { "type": "frame_groups", "id": "Qw2Er4Ty6Ui8Op0A" } }
+    }
+  }
+}
+```
+
+A complete PUT: every attribute above and the `group` relationship are required; send `"data": null` for no group. `name` is 1-100 characters and unique among frames; `description` is up to 200. The flags are stored as sent: a new `device_type` does not reset them. A frame picks up the change on its next request. `status` and `state` are read-only.
+
+| Status | Code | When |
+|--------|------|------|
+| `400` | `validation_error` | an attribute is missing, too long or of the wrong type |
+| `400` | `frame_name_taken` | another frame uses the name |
+| `400` | `frame_group_invalid` | `group` is missing or names no group |
+| `403` | | unknown frame id |
+
+### Frame Groups
+
+A frame group names a set of frames that all show one config. A frame is in at most one group; a frame with no group shows the active config. Several groups may share a config, and a group may show the active config.
+
+```http
+GET /api/v1/frame_groups?page[number]=1
+GET /api/v1/frame_groups/Qw2Er4Ty6Ui8Op0A
+POST /api/v1/frame_groups
+PUT /api/v1/frame_groups/Qw2Er4Ty6Ui8Op0A
+DELETE /api/v1/frame_groups/Qw2Er4Ty6Ui8Op0A
+```
+
+```json
+{
+  "data": {
+    "type": "frame_groups",
+    "id": "Qw2Er4Ty6Ui8Op0A",
+    "attributes": { "name": "Downstairs", "created": "...", "updated": "..." },
+    "relationships": {
+      "config": { "data": { "type": "configs", "id": "Zx1Cv3Bn5Mm7Kk9J" } },
+      "frames": { "data": [{ "type": "frames", "id": "aB3dE5fG7hJ9kL1m" }] }
+    }
+  }
+}
+```
+
+- `POST` and `PUT` need `name` (1-100 characters, unique) and the `config` relationship (not null).
+- `frames` is read-only, and is ignored if sent on `POST` or `PUT`. A frame joins or leaves a group through its own `group` (Edit a Frame).
+- `DELETE` answers `204`. The group is removed for good, and its frames become ungrouped, so they show the active config.
+- The list is ordered by name. It takes no `filter[...]` parameter; one answers `400 invalid_query_parameter`. `PATCH` answers `405`.
+- There is no limit on the number of groups for now.
+
+| Status | Code | When |
+|--------|------|------|
+| `400` | `config_invalid` | `config` is missing, null or names no config |
+| `400` | `frame_group_name_taken` | another group uses the name |
+| `403` | | unknown group id |
 
 #### Frame Statuses (GET)
 
@@ -1358,7 +1442,7 @@ The states of one frame. A state has its own id, separate from the frame's. A st
         "approved_at": null,
         "pairing_code": null,
         "pairing_expires_at": null,
-        "settings_version": null
+        "settings_version": "3f9a1c07b2e45d68"
       },
       "relationships": {
         "frame": { "data": { "type": "frames", "id": "aB3dE5fG7hJ9kL1m" } }
@@ -1371,7 +1455,8 @@ The states of one frame. A state has its own id, separate from the frame's. A st
 - `filter[frame]` is required on the collection. A missing filter answers `400` with code `filter_required`. An unknown frame id gives an empty list.
 - `GET /api/v1/frame_states/{id}` returns one state. An unknown id answers `403`.
 - `filter[frame]` is the only query parameter, and it is accepted on the collection only; on `GET /api/v1/frame_states/{id}` any query parameter answers `400` with code `invalid_query_parameter`. The list is not paged. The response is sent with `Cache-Control: no-store`. `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
-- `state` is `pending`, `active` or `blocked`; `approved_at` is when that state approved the frame, or `null`. Name and flags are on the frame and in the page, not here. `pairing_code`, `pairing_expires_at` and `settings_version` are always `null` for now.
+- `state` is `pending`, `active` or `blocked`; `approved_at` is when that state approved the frame, or `null`. Name and flags are on the frame and in the page, not here. `pairing_code` and `pairing_expires_at` are always `null` for now.
+- `settings_version` is 16 hex characters for a `pending` or `active` state, and `null` for `blocked`. It changes when the config the frame shows is switched or saved, when the frame changes group, when one of its flags is flipped, or when the server is upgraded. A frame compares the value it read at page load with later reads to learn that its page is out of date. It is not a secret.
 
 #### Access
 
