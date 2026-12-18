@@ -247,6 +247,7 @@ class FrameService:
         except IntegrityError as e:
             # A concurrent request took the name after the check. Any other
             # constraint (a group deleted meanwhile) is not a name problem.
+            # The message is SQLite's, the only database smplFrm supports.
             if "uniq_frame_name" in str(e) or "frame.name" in str(e):
                 raise FrameNameTaken()
             raise

@@ -27,7 +27,6 @@ class FrameSettingsResolver:
         self._active: Optional[Config] = None
         self._by_group: Dict[int, Optional[Config]] = {}
         self._group_ext_ids: Dict[int, str] = {}
-        self._versions: Dict[int, str] = {}
 
     def for_frame(self, frame: Optional[Frame]) -> Config:
         """The config ``frame`` shows.
@@ -82,8 +81,6 @@ class FrameSettingsResolver:
         value reloads at its next photo change. It is worked out on read and
         never stored; it says only "same" or "different".
         """
-        if frame.pk in self._versions:
-            return self._versions[frame.pk]
         config = self.for_frame(frame)
         group_ext_id = "none"
         if frame.group_id is not None:
@@ -106,16 +103,16 @@ class FrameSettingsResolver:
             str(frame.touch_enabled),
             app_version or VersionService().get_version(),
         ]
-        version = hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
-        self._versions[frame.pk] = version
-        return version
+        return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
 
 def _loaded_group(frame: Frame) -> Optional[FrameGroup]:
     """The frame's group with its config, when a query already loaded both
     (``select_related("group__config")``); None otherwise, so nothing is
     read here."""
-    group = frame._state.fields_cache.get("group")
-    if group is None or "config" not in group._state.fields_cache:
+    if not Frame.group.is_cached(frame):
+        return None
+    group = frame.group
+    if group is None or not FrameGroup.config.is_cached(group):
         return None
     return group

@@ -9,7 +9,7 @@ preset moves to.
 from unittest import mock
 
 from django.core.cache import cache
-from django.db import connection
+from django.db import IntegrityError, connection
 from django.test import Client, TestCase
 from django.test.utils import CaptureQueriesContext
 
@@ -21,7 +21,8 @@ from smplfrm.models import (
     LibraryFilter,
     LibraryFilterRule,
 )
-from smplfrm.services.config_service import CONFIG_LIMIT
+from smplfrm.services.config_service import CONFIG_LIMIT, ConfigService
+from smplfrm.services.frame_group_service import FrameGroupService
 from smplfrm.services.frame_service import COOKIE_NAME, FrameService
 from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 from smplfrm.tests.library_filter_fixtures import get_tag, make_image
@@ -267,6 +268,27 @@ class TestFrameEdit(GroupTestBase):
             with self.subTest(code=code):
                 self.assert_error(response, 400, code)
 
+    def test_another_constraint_failure_is_not_reported_as_a_name_clash(self):
+        frame, _ = self.make_frame()
+        with mock.patch.object(
+            Frame, "save", side_effect=IntegrityError("FOREIGN KEY constraint failed")
+        ):
+            response = self.put_frame(frame, None, name="Hall")
+
+        self.assertEqual(response.status_code, 500)
+        self.assertNotEqual(response.json()["errors"][0]["code"], "frame_name_taken")
+
+    def test_group_saves_raise_other_constraint_failures(self):
+        service = FrameGroupService()
+        group = self.make_group("G", self.active)
+        failure = IntegrityError("FOREIGN KEY constraint failed")
+        with mock.patch.object(FrameGroup.objects, "create", side_effect=failure):
+            with self.assertRaises(IntegrityError):
+                service.create("H", self.active)
+        with mock.patch.object(FrameGroup, "save", side_effect=failure):
+            with self.assertRaises(IntegrityError):
+                service.replace(group, "H", self.active)
+
     def test_a_put_reaches_the_frames_next_request_through_the_cache(self):
         flt = LibraryFilter.objects.create(name="frame")
         LibraryFilterRule.objects.create(library_filter=flt, tag=get_tag("frame"))
@@ -385,6 +407,29 @@ class TestPresetCopy(GroupTestBase):
         self.assertTrue(self.active.display_clock)
         self.assertFalse(self.active.is_active)
 
+    def test_an_unknown_relationship_is_ignored(self):
+        for value in ("abc", {"type": "things", "id": "x"}, []):
+            with self.subTest(value=value):
+                response = self.client.post(
+                    CONFIGS,
+                    {
+                        "data": {
+                            "type": "configs",
+                            "attributes": {"library_filter_enabled": False},
+                            "relationships": {
+                                "library_filter": {"data": None},
+                                "foo": {"data": value},
+                            },
+                        }
+                    },
+                    content_type=JSONAPI,
+                )
+                self.assertEqual(response.status_code, 201, response.content)
+                self.assertNotIn("foo", response.json()["data"]["relationships"])
+                Config.objects.filter(
+                    external_id=response.json()["data"]["id"]
+                ).delete()
+
     def test_source_must_be_a_preset(self):
         self.assert_error(self.post_copy(self.other), 400, "config_invalid")
 
@@ -469,26 +514,23 @@ class TestConfigDelete(GroupTestBase):
     def test_a_group_added_after_the_check_still_answers_409(self):
         # A group created between the check and the delete is caught by the
         # database, which refuses to delete a config a group shows.
-        from smplfrm.services.config_service import ConfigService
+        real = ConfigService._group_names
+        calls = []
 
-        real = ConfigService.delete
-
-        def delete_with_a_late_group(service, ext_id):
-            with mock.patch.object(
-                Config, "frame_groups", new_callable=mock.PropertyMock
-            ) as groups:
-                empty = mock.MagicMock()
-                empty.order_by.return_value.values_list.return_value = []
-                groups.return_value = empty
+        def late_group(config):
+            calls.append(config)
+            if len(calls) == 1:
                 self.make_group("Late", self.other)
-                return real(service, ext_id)
+                return []
+            return real(config)
 
-        with mock.patch.object(ConfigService, "delete", delete_with_a_late_group):
+        with mock.patch.object(ConfigService, "_group_names", staticmethod(late_group)):
             response = self.client.delete(f"{CONFIGS}/{self.other.external_id}")
 
         self.assert_error(response, 409, "config_in_use")
         self.assertIn("Late", response.json()["errors"][0]["detail"])
         self.assertTrue(Config.objects.filter(pk=self.other.pk).exists())
+        self.assertEqual(len(calls), 2)
 
 
 class TestCollectionQueries(GroupTestBase):
@@ -508,6 +550,24 @@ class TestCollectionQueries(GroupTestBase):
             FrameState.objects.create(frame=frame, state=FrameState.STATE_ACTIVE)
 
         self.assertEqual(self.count(client, url), one)
+
+    def test_states_of_grouped_frames_cost_one_query(self):
+        # The states list loads each state's frame, group and config with the
+        # rows, so fingerprinting a grouped frame reads nothing more. Two
+        # frames in two groups, so no group is already known to the resolver.
+        costs = {}
+        for name in ("A", "B"):
+            frame, credential = self.make_frame(name)
+            Frame.objects.filter(pk=frame.pk).update(
+                group=self.make_group(name, self.other)
+            )
+            FrameState.objects.create(frame=frame, state=FrameState.STATE_ACTIVE)
+            client = self.frame_client(credential)
+            url = f"/api/v1/frame_states?filter[frame]={frame.external_id}"
+            client.get(url)  # warms the frame and status cache
+            costs[name] = self.count(client, url)
+
+        self.assertEqual(costs, {"A": 1, "B": 1})
 
     def test_statuses_of_grouped_frames_cost_the_same_for_one_or_many(self):
         group = self.make_group("G", self.other)

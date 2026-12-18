@@ -39,6 +39,16 @@ from smplfrm.views.serializers.v1.library_filter_rules.relationships import (
 logger = logging.getLogger(__name__)
 
 
+# Config fields a POST may set. The name is made by the server, and the
+# library filter is read from its relationship.
+_CREATE_FIELDS = {
+    field.name
+    for field in Config._meta.concrete_fields
+    if field.name
+    not in {"id", "external_id", "created", "updated", "deleted", "library_filter"}
+}
+
+
 class ConfigViewSet(viewsets.ModelViewSet):
     """JSON:API Config endpoint.
 
@@ -91,13 +101,14 @@ class ConfigViewSet(viewsets.ModelViewSet):
         Name is always generated server-side as custom-{timestamp}.
         If is_active=true, deactivates the current active config.
         """
-        # JSON:API parser flattens data.attributes into request.data
-        data = dict(request.data)
-        # Remove fields that shouldn't be in create data
-        data.pop("id", None)
-        data.pop("type", None)
+        # JSON:API parser flattens data.attributes and relationships into
+        # request.data. Only config fields go on to the service; unknown
+        # members are ignored, as on the other routes.
+        data = {
+            key: value for key, value in request.data.items() if key in _CREATE_FIELDS
+        }
         data["library_filter"] = self._library_filter(request)
-        source = self._source_config(data.pop("source_config", None))
+        source = self._source_config(request.data.get("source_config"))
         # The serializer checks this on PUT; POST skips the serializer.
         if not isinstance(data.get("library_filter_enabled"), bool):
             raise BadRequestError(

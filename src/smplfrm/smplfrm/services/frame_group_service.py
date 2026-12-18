@@ -22,7 +22,8 @@ class FrameGroupNameTaken(Exception):
 
 def _is_name_clash(error: IntegrityError) -> bool:
     """Whether a save failed on the unique group name, not on another
-    constraint such as a config deleted meanwhile."""
+    constraint such as a config deleted meanwhile. The message is
+    SQLite's, the only database smplFrm supports."""
     return "frame_group.name" in str(error)
 
 
