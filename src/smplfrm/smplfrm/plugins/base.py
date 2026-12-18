@@ -7,9 +7,12 @@ logger = logging.getLogger(__name__)
 class BasePlugin:
     """Base class for all smplFrm plugins."""
 
-    def __init__(self, name: str, description: str):
+    def __init__(self, name: str, description: str, frame=None):
+        """``frame`` is the frame the request came from, or None for a
+        caller with no frame (a background job, a throttled page)."""
         self.name = name
         self.description = description
+        self.frame = frame
         self._configured = False
 
     def configure(self):
@@ -42,17 +45,15 @@ class BasePlugin:
         return overrides
 
     def is_enabled(self) -> bool:
-        """Check if this plugin is enabled in the config a caller with no
-        frame shows, which is the active config.
+        """Check if this plugin is on in the config this plugin's frame
+        shows: its group's config, else the active config.
 
-        shortcut: plugin settings load for the active config only, so a
-        frame group whose config enables a plugin that the active config
-        does not gets the widget without its settings. Pass the frame's
-        resolved config here when plugins read settings per frame.
+        Only the on/off choice follows the frame. The plugin's settings
+        (credentials, place) are one row for the whole install.
         """
         from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 
-        return self.name in FrameSettingsResolver().for_frame(None).plugins
+        return self.name in FrameSettingsResolver().for_frame(self.frame).plugins
 
     def get_plugin_settings(self) -> dict:
         """Load this plugin's settings from the database."""

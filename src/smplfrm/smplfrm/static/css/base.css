@@ -528,6 +528,16 @@ img {
     margin: 0;
 }
 
+/* Shown while a newer version of this frame's settings waits for the
+ * settings window to close. */
+#settings-changed-notice:not([hidden]) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
 .close-btn {
     background: none;
     border: none;

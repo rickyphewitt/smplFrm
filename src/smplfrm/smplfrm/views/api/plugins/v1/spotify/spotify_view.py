@@ -27,6 +27,12 @@ logger = logging.getLogger(__name__)
 SPOTIFY_OAUTH_STATE_SESSION_KEY = "spotify_oauth_state"
 
 
+def _frame(request):
+    """The frame the request came from, so Spotify is on or off by that
+    frame's config; None when no frame cookie came with it."""
+    return getattr(request, "frame", None)
+
+
 class SpotifyView(viewsets.ViewSet):
     def get_exception_handler(self):
         """Use consolidated JSON:API exception handler."""
@@ -46,7 +52,7 @@ class SpotifyView(viewsets.ViewSet):
         Returns JSON:API formatted spotify_auth resource with auth_url attribute.
         """
         try:
-            auth_result = SpotifyPlugin().auth()
+            auth_result = SpotifyPlugin(frame=_frame(request)).auth()
         except Exception:
             logger.error("Failed to create Spotify authorization URL", exc_info=True)
             return Response(
@@ -102,7 +108,7 @@ class SpotifyView(viewsets.ViewSet):
         Returns configured: false when plugin is not configured (200 OK).
         Returns 401 when configured but authorization is required.
         """
-        plugin = SpotifyPlugin()
+        plugin = SpotifyPlugin(frame=_frame(request))
 
         # Check if plugin is configured before making any API calls
         if not plugin.is_ready:
@@ -190,7 +196,7 @@ class SpotifyView(viewsets.ViewSet):
             )
 
         try:
-            callback_result = SpotifyPlugin().callback(code)
+            callback_result = SpotifyPlugin(frame=_frame(request)).callback(code)
         except Exception:
             logger.error("Spotify callback failed", exc_info=True)
             return render(

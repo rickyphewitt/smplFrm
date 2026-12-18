@@ -664,6 +664,16 @@ input:checked + .slider:before {
     border-top: 1px solid var(--line);
 }
 
+#settings-changed-notice:not([hidden]) {
+    flex: none;
+    margin: 0 36px 20px;
+    padding: 11px 13px;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--raised);
+    border-left: 2px solid var(--accent);
+}
+
 /* Form error band. Collapsed to nothing while hidden so it never reserves an
  * empty strip at the bottom of the panel. */
 .error-message {

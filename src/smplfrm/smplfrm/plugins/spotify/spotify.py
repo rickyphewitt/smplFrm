@@ -42,8 +42,8 @@ class SpotifyCacheHandler(CacheFileHandler):
 class SpotifyPlugin(BasePlugin):
     """Spotify integration plugin for displaying now playing information."""
 
-    def __init__(self):
-        super().__init__(name="spotify", description="Now playing display")
+    def __init__(self, frame=None):
+        super().__init__(name="spotify", description="Now playing display", frame=frame)
         self.sp = None
         self._ready = False
 

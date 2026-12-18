@@ -19,6 +19,7 @@ import {
 } from './uiErrors.js';
 import { initFullscreenButton, initKeepAwake } from './keepAwake.js';
 import { displayStatusHeaders, initDisplayStatus } from './displayStatus.js';
+import { startLiveSettings } from './liveSettings.js';
 
 const IMAGE_ID_ATTR = 'image-id';
 const CLOCK_REFRESH_MS = 1000;
@@ -58,6 +59,78 @@ let currentPage = 1;
  * @type {number|null}
  */
 let totalPages = null;
+
+/**
+ * The live settings check (liveSettings.js), or null when the page has no
+ * frame id (registration was throttled).
+ */
+let liveSettings = null;
+
+/** Closes the settings window; set by initSettingsModal(). */
+let closeSettingsWindow = () => {};
+
+/**
+ * This frame's device traits read from the API at load. touch_enabled
+ * changes no behaviour yet; it is kept for the touch features that will
+ * read it. On until the read answers, like a new frame.
+ */
+export const frameTraits = { touchEnabled: true };
+
+/**
+ * Reads this frame's touch_enabled flag from its frames record.
+ *
+ * @param {string} frameId - the page's data-frame-id
+ */
+export async function loadFrameTraits(frameId) {
+  try {
+    const frame = unwrapResource(
+      await fetchJsonApi(buildApiUrl(`frames/${encodeURIComponent(frameId)}`)),
+    );
+    if (frame?.attributes) {
+      frameTraits.touchEnabled = frame.attributes.touch_enabled !== false;
+    }
+  } catch {
+    // Keep the default; nothing uses the flag yet.
+  }
+}
+
+/**
+ * Reads this frame's settings_version from its newest frame state.
+ *
+ * @param {string} frameId - the page's data-frame-id
+ * @returns {Promise<string|null|undefined>} the version; null when the
+ *   frame has no states (it was removed); undefined when the read failed
+ */
+export async function readSettingsVersion(frameId) {
+  try {
+    const { resources } = unwrapResourceList(
+      await fetchJsonApi(
+        buildApiUrl(
+          `frame_states?filter[frame]=${encodeURIComponent(frameId)}`,
+        ),
+      ),
+    );
+    if (resources.length === 0) return null;
+    return resources[0].attributes?.settings_version ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Starts the live settings check and reads the frame's traits. A page
+ * without a frame id has no frame to ask about, so it does neither.
+ */
+export function initFrameLink() {
+  const frameId = document.body.dataset.frameId;
+  if (!frameId) return;
+  liveSettings = startLiveSettings({
+    readVersion: () => readSettingsVersion(frameId),
+    modal: document.getElementById('settings-modal'),
+    closeWindow: () => closeSettingsWindow(),
+  });
+  loadFrameTraits(frameId);
+}
 
 export function getWindowDimensions() {
   return {
@@ -710,6 +783,9 @@ async function loadNext(currentImage) {
       imageContainer.appendChild(newImage);
 
       setTimeout(() => {
+        // Settings changed since the page loaded: reload instead of showing
+        // the next photo, so the current one is never cut short.
+        if (liveSettings?.reloadAtPhotoChange()) return;
         fadeInImage(newImage, () => {
           imageContainer.removeChild(currentImage);
         });
@@ -1050,6 +1126,7 @@ export function init() {
   }
   initDisplayStatus({ keepAwake });
   initFullscreenButton();
+  initFrameLink();
   startImages();
 
   if (config.displayClock) {
@@ -2930,6 +3007,7 @@ function initSettingsModal() {
   logoIcon.addEventListener('click', async () => {
     modal.classList.add('open');
     modal.dataset.changesSaved = 'false';
+    liveSettings?.windowOpened();
     cancelBtn.textContent = 'Cancel';
     cancelBtn.classList.remove('btn-primary');
     cancelBtn.classList.add('btn-secondary');
@@ -2975,10 +3053,12 @@ function initSettingsModal() {
       location.reload();
     } else {
       modal.classList.remove('open');
+      liveSettings?.windowClosed();
       // Focus returns to the control that opened the modal.
       logoIcon.focus();
     }
   };
+  closeSettingsWindow = closeModal;
 
   closeBtn.addEventListener('click', closeModal);
   cancelBtn.addEventListener('click', closeModal);

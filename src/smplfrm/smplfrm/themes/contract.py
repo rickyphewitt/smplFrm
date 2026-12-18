@@ -43,6 +43,8 @@ IDS = [
     "fullscreen-btn",
     "settings-modal",
     "close-modal",
+    "settings-changed-notice",
+    "settings-reload-now",
     "cancel-settings",
     "save-settings",
     "error-message",

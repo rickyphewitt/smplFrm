@@ -183,6 +183,7 @@ The Presets tab displays all configuration presets and custom configs. It allows
 - **Each config keeps its own filter and Filtering switch.** Activating a config changes which photos are shown, as well as how they look.
 - **Editing settings** (Display, Images, Library tabs) while a system-managed config is active automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
 - **Deleting a config** that a frame group shows is refused until the group shows another config. Groups have no screen yet; they are managed through the API (`/api/v1/frame_groups`).
+- **Other frames pick up a change by themselves.** Each frame checks about once a minute whether the config it shows, its group or its flags changed, and reloads at its next photo change. If the settings window is open on that frame, it waits and shows **Settings changed elsewhere** with a **Reload now** button. It reloads at the next photo after the window closes. A settings window left untouched for 10 minutes closes by itself so the frame can reload.
 - **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
 - **Custom configs** can be renamed, have their description edited, and be deleted (if not active).
 - A maximum of 10 configs can exist at a time.
@@ -198,7 +199,7 @@ The Plugins tab shows all registered plugins with enable/disable toggles and per
 | Name | The plugin name. |
 | Description | Brief description of the plugin. |
 | Configure | Opens the plugin's settings form. |
-| Enabled | Toggle to enable or disable the plugin. Saved with the main Save button. |
+| Enabled | Toggle to enable or disable the plugin. Saved with the main Save button, on the config being edited. A frame in a group uses its group's config, so a plugin can be on for some frames and off for others. The plugin's own settings below are shared by every frame. |
 
 ### Configure
 
