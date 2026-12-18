@@ -16,7 +16,7 @@ dependencies = [
     "djangorestframework-jsonapi==9.0.0",
     "celery~=5.6.3",
     "django-celery-beat~=2.9.0",
-    "redis~=8.2.0",
+    "redis~=8.2.1",
     "open-meteo~=1.0.1",
     "django-redis~=7.0.0",
     "spotipy~=2.26.0",
