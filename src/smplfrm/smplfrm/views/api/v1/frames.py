@@ -113,7 +113,7 @@ class FrameViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewS
         group_id = _to_one(request, "group", "frame_groups", "frame_group_invalid")
         group = None
         if group_id is not None:
-            group = FrameGroupService().read_live(group_id)
+            group = FrameGroupService().read(group_id)
             if group is None:
                 raise BadRequestError(
                     detail="group names no frame group", code="frame_group_invalid"
@@ -149,6 +149,19 @@ class FrameGroupViewSet(
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.group_service = FrameGroupService()
+
+    def _validate_query_params(self, request):
+        """Reject any filter[...] parameter.
+
+        StrictQueryMixin passes filter[field] through unless allowed_filters
+        restricts it, which suits routes with at least one approved filter.
+        Frame groups approve none, so every filter[...] parameter is
+        rejected the same way an unknown parameter would be.
+        """
+        for param in request.query_params:
+            if param.startswith("filter[") and param.endswith("]"):
+                raise InvalidQueryParameterError(param)
+        super()._validate_query_params(request)
 
     def get_queryset(self):
         return self.group_service.list_for_api()

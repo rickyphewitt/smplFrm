@@ -26,6 +26,8 @@ class FrameSettingsResolver:
     def __init__(self):
         self._active: Optional[Config] = None
         self._by_group: Dict[int, Optional[Config]] = {}
+        self._group_ext_ids: Dict[int, str] = {}
+        self._versions: Dict[int, str] = {}
 
     def for_frame(self, frame: Optional[Frame]) -> Config:
         """The config ``frame`` shows.
@@ -37,6 +39,11 @@ class FrameSettingsResolver:
         """
         group_id = frame.group_id if frame is not None else None
         if group_id is not None:
+            group = _loaded_group(frame)
+            if group is not None and group_id not in self._by_group:
+                # A list that loaded the group with its config costs nothing.
+                self._by_group[group_id] = group.config
+                self._group_ext_ids[group_id] = group.external_id
             if group_id not in self._by_group:
                 self._by_group[group_id] = (
                     Config.objects.select_related("library_filter")
@@ -75,15 +82,22 @@ class FrameSettingsResolver:
         value reloads at its next photo change. It is worked out on read and
         never stored; it says only "same" or "different".
         """
+        if frame.pk in self._versions:
+            return self._versions[frame.pk]
         config = self.for_frame(frame)
         group_ext_id = "none"
         if frame.group_id is not None:
-            group_ext_id = (
-                FrameGroup.objects.filter(pk=frame.group_id)
-                .values_list("external_id", flat=True)
-                .first()
-                or "none"
-            )
+            if frame.group_id not in self._group_ext_ids:
+                group = _loaded_group(frame)
+                self._group_ext_ids[frame.group_id] = (
+                    group.external_id
+                    if group is not None
+                    else FrameGroup.objects.filter(pk=frame.group_id)
+                    .values_list("external_id", flat=True)
+                    .first()
+                    or "none"
+                )
+            group_ext_id = self._group_ext_ids[frame.group_id]
         parts = [
             config.external_id,
             config.updated.isoformat() if config.updated else "",
@@ -92,4 +106,16 @@ class FrameSettingsResolver:
             str(frame.touch_enabled),
             app_version or VersionService().get_version(),
         ]
-        return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+        version = hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+        self._versions[frame.pk] = version
+        return version
+
+
+def _loaded_group(frame: Frame) -> Optional[FrameGroup]:
+    """The frame's group with its config, when a query already loaded both
+    (``select_related("group__config")``); None otherwise, so nothing is
+    read here."""
+    group = frame._state.fields_cache.get("group")
+    if group is None or "config" not in group._state.fields_cache:
+        return None
+    return group

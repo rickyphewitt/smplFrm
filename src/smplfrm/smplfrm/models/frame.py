@@ -8,7 +8,8 @@ class FrameGroup(ModelBase):
 
     A frame belongs to at most one group; a frame with no group shows the
     active config. Several groups may share a config. Groups are removed
-    with a hard delete, and their frames become ungrouped.
+    with a hard delete, and their frames become ungrouped, so the
+    ``deleted`` column from ``ModelBase`` is never set.
     """
 
     name = models.CharField(max_length=100, unique=True)

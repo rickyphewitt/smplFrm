@@ -244,9 +244,12 @@ class FrameService:
         try:
             with transaction.atomic():
                 frame.save()
-        except IntegrityError:
-            # A concurrent request took the name after the check.
-            raise FrameNameTaken()
+        except IntegrityError as e:
+            # A concurrent request took the name after the check. Any other
+            # constraint (a group deleted meanwhile) is not a name problem.
+            if "uniq_frame_name" in str(e) or "frame.name" in str(e):
+                raise FrameNameTaken()
+            raise
         self.forget(frame)
         return frame
 
@@ -371,7 +374,7 @@ class FrameService:
         queryset = FrameState.objects.filter(frame__deleted=False)
         if frame_ext_id is not None:
             queryset = queryset.filter(frame__external_id=frame_ext_id)
-        return queryset.newest_first().select_related("frame")
+        return queryset.newest_first().select_related("frame__group__config")
 
     def list_statuses_for_api(
         self, frame_ext_id: Optional[str] = None
@@ -379,7 +382,7 @@ class FrameService:
         """Statuses of live frames, in the same order as ``list_for_api``."""
         queryset = FrameStatus.objects.filter(
             frame__deleted=False, deleted=False
-        ).select_related("frame")
+        ).select_related("frame__group__config")
         if frame_ext_id is not None:
             queryset = queryset.filter(frame__external_id=frame_ext_id)
         return _ordered(_with_current_state(queryset, "frame_id"), prefix="frame__")

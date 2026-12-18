@@ -979,7 +979,7 @@ A config links one library filter and has its own filtering switch:
 ### Config copies and deletes
 
 - **Saving a preset.** A built-in preset (`smplFrm ` names) cannot be edited, so saving one creates a custom copy with `POST /api/v1/configs`. Name the preset in the optional `source_config` relationship (`{"data": {"type": "configs", "id": "..."}}`). The copy then takes the preset's `is_active` (the request's is ignored), and every frame group on the preset moves to the copy in the same step, so every frame that showed the preset shows the edit. A `source_config` that is not a preset answers `400 config_invalid`. At the config limit the request answers `400 config_limit_exceeded` and no group moves.
-- **Deleting a config.** `DELETE /api/v1/configs/{id}` answers `409 config_in_use` while a frame group shows the config; the `detail` names those groups. Point them at another config first.
+- **Deleting a config.** `DELETE /api/v1/configs/{id}` answers `409 config_in_use` while a frame group shows the config; the `detail` names those groups, the first 5 and then "and N more". Point them at another config first.
 
 ### Library Filters
 
@@ -1364,9 +1364,10 @@ DELETE /api/v1/frame_groups/Qw2Er4Ty6Ui8Op0A
 ```
 
 - `POST` and `PUT` need `name` (1-100 characters, unique) and the `config` relationship (not null).
-- `frames` is read-only. A frame joins or leaves a group through its own `group` (Edit a Frame).
+- `frames` is read-only, and is ignored if sent on `POST` or `PUT`. A frame joins or leaves a group through its own `group` (Edit a Frame).
 - `DELETE` answers `204`. The group is removed for good, and its frames become ungrouped, so they show the active config.
-- The list is ordered by name. `PATCH` answers `405`.
+- The list is ordered by name. It takes no `filter[...]` parameter; one answers `400 invalid_query_parameter`. `PATCH` answers `405`.
+- There is no limit on the number of groups for now.
 
 | Status | Code | When |
 |--------|------|------|

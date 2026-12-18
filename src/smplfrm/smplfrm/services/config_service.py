@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from django.db import transaction
-from django.db.models import Case, When, Value, IntegerField, QuerySet
+from django.db.models import Case, When, Value, IntegerField, ProtectedError, QuerySet
 
-from smplfrm.models import Config
+from smplfrm.models import Config, FrameGroup
 from smplfrm.settings import (
     SMPL_FRM_DISPLAY_CLOCK,
     SMPL_FRM_DISPLAY_DATE,
@@ -37,8 +37,14 @@ class ConfigInUse(Exception):
 
     code = "config_in_use"
 
+    # The detail names this many groups at most, so it stays short.
+    MAX_NAMES = 5
+
     def __init__(self, group_names=()):
-        names = ", ".join(group_names)
+        group_names = list(group_names)
+        names = ", ".join(group_names[: self.MAX_NAMES])
+        if len(group_names) > self.MAX_NAMES:
+            names += f" and {len(group_names) - self.MAX_NAMES} more"
         self.detail = (
             "A frame group shows this configuration. Point these groups at "
             f"another configuration first: {names}"
@@ -143,8 +149,6 @@ class ConfigService(BaseService):
             config = Config(name=name, is_active=request_is_active, **data)
             config.save()
             if source is not None:
-                from smplfrm.models import FrameGroup
-
                 FrameGroup.objects.filter(config=source).update(config=config)
         logger.info(f"Created custom config: {name}")
         return config
@@ -252,12 +256,22 @@ class ConfigService(BaseService):
             ConfigInUse: a frame group shows the config
         """
         config = Config.objects.get(external_id=ext_id)
-        groups = list(
-            config.frame_groups.order_by("name").values_list("name", flat=True)
-        )
+        groups = self._group_names(config)
         if groups:
             raise ConfigInUse(groups)
-        config.delete()
+        try:
+            config.delete()
+        except ProtectedError:
+            # A group was created after the check; the database refused.
+            raise ConfigInUse(self._group_names(config))
+
+    @staticmethod
+    def _group_names(config: Config) -> list:
+        return list(
+            FrameGroup.objects.filter(config=config)
+            .order_by("name")
+            .values_list("name", flat=True)
+        )
 
     def destroy(self, ext_id: str) -> None:
         """Not supported for Config."""

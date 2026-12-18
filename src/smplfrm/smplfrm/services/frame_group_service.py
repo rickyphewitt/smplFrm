@@ -20,6 +20,12 @@ class FrameGroupNameTaken(Exception):
     detail = "Another frame group already uses this name"
 
 
+def _is_name_clash(error: IntegrityError) -> bool:
+    """Whether a save failed on the unique group name, not on another
+    constraint such as a config deleted meanwhile."""
+    return "frame_group.name" in str(error)
+
+
 class FrameGroupService:
     def list_for_api(self) -> QuerySet[FrameGroup]:
         """Groups by name, with their config and live frames loaded."""
@@ -34,10 +40,10 @@ class FrameGroupService:
             .order_by("name", "pk")
         )
 
-    def read(self, ext_id: str) -> FrameGroup:
+    def _for_api(self, ext_id: str) -> FrameGroup:
         return self.list_for_api().get(external_id=ext_id)
 
-    def read_live(self, ext_id: Optional[str]) -> Optional[FrameGroup]:
+    def read(self, ext_id: Optional[str]) -> Optional[FrameGroup]:
         """The group with this external id, or None when there is none."""
         if not ext_id:
             return None
@@ -52,9 +58,11 @@ class FrameGroupService:
         try:
             with transaction.atomic():
                 group = FrameGroup.objects.create(name=name, config=config)
-        except IntegrityError:
-            raise FrameGroupNameTaken()
-        return self.read(group.external_id)
+        except IntegrityError as e:
+            if _is_name_clash(e):
+                raise FrameGroupNameTaken()
+            raise
+        return self._for_api(group.external_id)
 
     def replace(self, group: FrameGroup, name: str, config: Config) -> FrameGroup:
         """Rename a group and set its config (complete PUT).
@@ -70,9 +78,11 @@ class FrameGroupService:
         try:
             with transaction.atomic():
                 group.save()
-        except IntegrityError:
-            raise FrameGroupNameTaken()
-        return self.read(group.external_id)
+        except IntegrityError as e:
+            if _is_name_clash(e):
+                raise FrameGroupNameTaken()
+            raise
+        return self._for_api(group.external_id)
 
     def delete(self, group: FrameGroup) -> None:
         """Hard-delete a group; its frames become ungrouped first, in the

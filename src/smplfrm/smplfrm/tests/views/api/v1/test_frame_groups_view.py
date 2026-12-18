@@ -8,6 +8,7 @@ preset moves to.
 
 from unittest import mock
 
+from django.core.cache import cache
 from django.db import connection
 from django.test import Client, TestCase
 from django.test.utils import CaptureQueriesContext
@@ -155,6 +156,25 @@ class TestFrameGroups(GroupTestBase):
         frame.refresh_from_db()
         self.assertIsNone(frame.group)
         self.assertEqual(FrameSettingsResolver().for_frame(frame), self.active)
+
+    def test_delete_drops_the_cached_copy_of_its_frames(self):
+        group = self.make_group("G", self.other)
+        frame, credential = self.make_frame()
+        Frame.objects.filter(pk=frame.pk).update(group=group)
+        FrameService.forget(frame)
+        key = f"frame:{frame.credential_hash}"
+        self.frame_client(credential).get("/api/v1/images")
+        self.assertEqual(cache.get(key).group_id, group.pk)
+
+        self.client.delete(f"{GROUPS}/{group.external_id}")
+
+        self.assertIsNone(cache.get(key))
+
+    def test_filters_are_rejected_on_the_group_list(self):
+        self.make_group("G", self.active)
+        self.assert_error(
+            self.client.get(f"{GROUPS}?filter[name]=G"), 400, "invalid_query_parameter"
+        )
 
     def test_unknown_group_answers_403_and_patch_is_not_routed(self):
         group = self.make_group("G", self.active)
@@ -368,6 +388,30 @@ class TestPresetCopy(GroupTestBase):
     def test_source_must_be_a_preset(self):
         self.assert_error(self.post_copy(self.other), 400, "config_invalid")
 
+    def test_a_source_that_is_not_an_identifier_object_is_rejected(self):
+        group = self.make_group("G", self.active)
+        count = Config.objects.count()
+        for value in ([], "abc"):
+            with self.subTest(value=value):
+                response = self.client.post(
+                    CONFIGS,
+                    {
+                        "data": {
+                            "type": "configs",
+                            "attributes": {"library_filter_enabled": False},
+                            "relationships": {
+                                "library_filter": {"data": None},
+                                "source_config": {"data": value},
+                            },
+                        }
+                    },
+                    content_type=JSONAPI,
+                )
+                self.assert_error(response, 400, "config_invalid")
+        self.assertEqual(Config.objects.count(), count)
+        group.refresh_from_db()
+        self.assertEqual(group.config, self.active)
+
     def test_at_the_limit_nothing_is_created_and_no_group_moves(self):
         group = self.make_group("G", self.active)
         for i in range(CONFIG_LIMIT - Config.objects.count()):
@@ -411,6 +455,72 @@ class TestConfigDelete(GroupTestBase):
         group.save()
         response = self.client.delete(f"{CONFIGS}/{self.other.external_id}")
         self.assertEqual(response.status_code, 204)
+
+    def test_the_detail_names_at_most_five_groups(self):
+        for i in range(7):
+            self.make_group(f"G{i}", self.other)
+
+        detail = self.client.delete(f"{CONFIGS}/{self.other.external_id}").json()[
+            "errors"
+        ][0]["detail"]
+
+        self.assertTrue(detail.endswith("G0, G1, G2, G3, G4 and 2 more"), detail)
+
+    def test_a_group_added_after_the_check_still_answers_409(self):
+        # A group created between the check and the delete is caught by the
+        # database, which refuses to delete a config a group shows.
+        from smplfrm.services.config_service import ConfigService
+
+        real = ConfigService.delete
+
+        def delete_with_a_late_group(service, ext_id):
+            with mock.patch.object(
+                Config, "frame_groups", new_callable=mock.PropertyMock
+            ) as groups:
+                empty = mock.MagicMock()
+                empty.order_by.return_value.values_list.return_value = []
+                groups.return_value = empty
+                self.make_group("Late", self.other)
+                return real(service, ext_id)
+
+        with mock.patch.object(ConfigService, "delete", delete_with_a_late_group):
+            response = self.client.delete(f"{CONFIGS}/{self.other.external_id}")
+
+        self.assert_error(response, 409, "config_in_use")
+        self.assertIn("Late", response.json()["errors"][0]["detail"])
+        self.assertTrue(Config.objects.filter(pk=self.other.pk).exists())
+
+
+class TestCollectionQueries(GroupTestBase):
+    def count(self, client, url):
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(client.get(url).status_code, 200)
+        return len(queries.captured_queries)
+
+    def test_states_of_a_grouped_frame_cost_the_same_for_one_or_many(self):
+        frame, credential = self.make_frame()
+        Frame.objects.filter(pk=frame.pk).update(group=self.make_group("G", self.other))
+        client = self.frame_client(credential)
+        url = f"/api/v1/frame_states?filter[frame]={frame.external_id}"
+        client.get(url)  # warms the frame and status cache
+        one = self.count(client, url)
+        for _ in range(4):
+            FrameState.objects.create(frame=frame, state=FrameState.STATE_ACTIVE)
+
+        self.assertEqual(self.count(client, url), one)
+
+    def test_statuses_of_grouped_frames_cost_the_same_for_one_or_many(self):
+        group = self.make_group("G", self.other)
+        frame, _ = self.make_frame("F0")
+        Frame.objects.filter(pk=frame.pk).update(group=group)
+        one = self.count(self.client, "/api/v1/frame_statuses")
+        for i in range(1, 5):
+            frame, _ = self.make_frame(f"F{i}")
+            Frame.objects.filter(pk=frame.pk).update(
+                group=self.make_group(f"G{i}", self.other)
+            )
+
+        self.assertEqual(self.count(self.client, "/api/v1/frame_statuses"), one)
 
 
 class TestSettingsVersion(GroupTestBase):

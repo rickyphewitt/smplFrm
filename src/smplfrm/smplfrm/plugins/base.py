@@ -43,7 +43,13 @@ class BasePlugin:
 
     def is_enabled(self) -> bool:
         """Check if this plugin is enabled in the config a caller with no
-        frame shows, which is the active config."""
+        frame shows, which is the active config.
+
+        shortcut: plugin settings load for the active config only, so a
+        frame group whose config enables a plugin that the active config
+        does not gets the widget without its settings. Pass the frame's
+        resolved config here when plugins read settings per frame.
+        """
         from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 
         return self.name in FrameSettingsResolver().for_frame(None).plugins

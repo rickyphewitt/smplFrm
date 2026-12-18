@@ -183,7 +183,11 @@ class ConfigViewSet(viewsets.ModelViewSet):
         400 ``config_invalid``."""
         if value is None:
             return None
-        ext_id = value.get("id") if isinstance(value, dict) else None
+        if not isinstance(value, dict):
+            raise BadRequestError(
+                detail=SourceConfigInvalid.detail, code=SourceConfigInvalid.code
+            )
+        ext_id = value.get("id")
         source = None
         if value.get("type") == "configs" and isinstance(ext_id, str):
             source = Config.objects.filter(external_id=ext_id, deleted=False).first()
