@@ -774,6 +774,7 @@ When a track is playing, the response includes the track resource:
 - Track ID is an opaque 16-character hex string derived from the Spotify URI
 - Spotify status is **read-only** — `POST`, `PUT`, `PATCH`, `DELETE` return `405 Method Not Allowed`
 - When `configured: false`, the frontend should not attempt OAuth authorization
+- `configured` is `false` when the config the asking frame shows does not turn Spotify on (its group's config, else the active config; the active config for a request with no frame cookie), or when the client id and secret are missing. The same rule gives `412` on `auth` and `callback`
 
 
 
@@ -804,7 +805,7 @@ Accept: application/vnd.api+json
 ```
 
 **Error Responses:**
-- `412 Precondition Failed` — Spotify plugin not configured
+- `412 Precondition Failed` — Spotify plugin not configured, or off in the asking frame's config
 - `500 Internal Server Error` — Failed to create authorization URL
 
 #### Notes
@@ -1479,5 +1480,5 @@ Handles OAuth2 callback from Spotify. Returns HTML page or redirect on success.
 **Error Responses:**
 - `400 Bad Request` — Missing authorization code (HTML error page)
 - `403 Forbidden` — Invalid state parameter (HTML error page)
-- `412 Precondition Failed` — Plugin not configured (HTML error page)
+- `412 Precondition Failed` — Plugin not configured, or off in the asking frame's config (HTML error page)
 - `500 Internal Server Error` — Token exchange failed (HTML error page)

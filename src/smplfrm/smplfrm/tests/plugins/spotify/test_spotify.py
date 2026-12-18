@@ -107,15 +107,16 @@ class TestSpotifyService(TestCase):
         ret_value = self.service.callback("foo")
         self.assertTrue(ret_value["success"])
 
-    def test_spotify_disabled_when_not_in_plugins(self):
-        from smplfrm.services.config_service import ConfigService
+    @patch("smplfrm.plugins.spotify.spotify.SpotifyOAuth")
+    def test_ready_whatever_the_configs_turn_on(self, _oauth):
+        # The plugin knows nothing of configs: with its settings in place it
+        # is ready even when no config turns it on. The routes decide per
+        # frame whether to use it.
+        from smplfrm.models import Config
 
-        config = ConfigService().load_config()
-        config.plugins = []
-        config.save()
+        Config.objects.update(plugins=[])
 
-        svc = SpotifyPlugin()
-        self.assertFalse(svc.is_ready)
+        self.assertTrue(SpotifyPlugin().is_ready)
 
     @patch.dict(
         "os.environ",

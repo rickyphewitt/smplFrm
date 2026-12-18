@@ -7,12 +7,9 @@ logger = logging.getLogger(__name__)
 class BasePlugin:
     """Base class for all smplFrm plugins."""
 
-    def __init__(self, name: str, description: str, frame=None):
-        """``frame`` is the frame the request came from, or None for a
-        caller with no frame (a background job, a throttled page)."""
+    def __init__(self, name: str, description: str):
         self.name = name
         self.description = description
-        self.frame = frame
         self._configured = False
 
     def configure(self):
@@ -45,15 +42,15 @@ class BasePlugin:
         return overrides
 
     def is_enabled(self) -> bool:
-        """Check if this plugin is on in the config this plugin's frame
-        shows: its group's config, else the active config.
+        """Check if this plugin is switched on for the whole install.
 
-        Only the on/off choice follows the frame. The plugin's settings
-        (credentials, place) are one row for the whole install.
+        A plugin knows nothing about frames or configs. Whether a frame
+        shows the plugin is its config's choice, which the plugin's routes
+        check before they use it. Nothing switches a plugin off for the
+        whole install today, so this is True; a plugin that needs such a
+        switch overrides it.
         """
-        from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
-
-        return self.name in FrameSettingsResolver().for_frame(self.frame).plugins
+        return True
 
     def get_plugin_settings(self) -> dict:
         """Load this plugin's settings from the database."""
