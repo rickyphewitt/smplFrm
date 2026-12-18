@@ -205,13 +205,24 @@ class TestServiceInterface(GroupTestBase):
         self.assertIsNone(frame.group)
         self.assertEqual(list(service.list()), [])
 
+    def test_frame_destroy_drops_the_cached_frame(self):
+        frame, credential = self.make_frame()
+        key = f"frame:{frame.credential_hash}"
+        self.frame_client(credential).get("/api/v1/images")  # caches it
+        self.assertIsNotNone(cache.get(key))
+
+        FrameService().destroy(frame.external_id)
+
+        self.assertIsNone(cache.get(key))
+
     def test_group_read_and_list(self):
         service = FrameGroupService()
         b = self.make_group("B", self.active)
         a = self.make_group("A", self.other)
 
         self.assertEqual(service.read(a.external_id), a)
-        self.assertIsNone(service.read("AAAAAAAAAAAAAAAA"))
+        with self.assertRaises(FrameGroup.DoesNotExist):
+            service.read("AAAAAAAAAAAAAAAA")
         self.assertEqual(list(service.list()), [a, b])
         self.assertEqual(list(service.list(config=self.active)), [b])
 
@@ -228,6 +239,8 @@ class TestServiceInterface(GroupTestBase):
         self.assertEqual(service.read(gone.external_id, deleted=True), gone)
         self.assertIsNone(cache.get(f"frame:{gone.credential_hash}"))
         self.assertIsNone(service.from_credential(credential))
+        with self.assertRaises(Frame.DoesNotExist):
+            service.read("AAAAAAAAAAAAAAAA")
         service.destroy(gone.external_id)
         self.assertFalse(Frame.objects.filter(pk=gone.pk).exists())
         with self.assertRaises(NotImplementedError):
@@ -313,6 +326,18 @@ class TestFrameEdit(GroupTestBase):
         for response, code in cases:
             with self.subTest(code=code):
                 self.assert_error(response, 400, code)
+
+    def test_a_name_clash_found_by_the_database_is_reported_as_one(self):
+        # Another request took the name between the check and the save.
+        frame, _ = self.make_frame()
+        with mock.patch.object(
+            Frame,
+            "save",
+            side_effect=IntegrityError("UNIQUE constraint failed: frame.name"),
+        ):
+            response = self.put_frame(frame, None, name="Hall")
+
+        self.assert_error(response, 400, "frame_name_taken")
 
     def test_another_constraint_failure_is_not_reported_as_a_name_clash(self):
         frame, _ = self.make_frame()
@@ -669,6 +694,23 @@ class TestSettingsVersion(GroupTestBase):
         ):
             seen.add(version())
         self.assertEqual(len(seen), 5)
+
+    def test_two_groups_on_one_config_give_different_versions(self):
+        # The group is part of the fingerprint: moving a frame between two
+        # groups that show the same config still reloads its page.
+        first, _ = self.make_frame("First")
+        second, _ = self.make_frame("Second")
+        Frame.objects.filter(pk=first.pk).update(group=self.make_group("A", self.other))
+        Frame.objects.filter(pk=second.pk).update(
+            group=self.make_group("B", self.other)
+        )
+        first = Frame.objects.get(pk=first.pk)
+        second = Frame.objects.get(pk=second.pk)
+
+        self.assertNotEqual(
+            FrameSettingsResolver().settings_version(first),
+            FrameSettingsResolver().settings_version(second),
+        )
 
     def test_a_blocked_frame_gets_none(self):
         frame, credential = self.make_frame(state=FrameState.STATE_BLOCKED)

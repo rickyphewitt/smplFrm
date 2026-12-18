@@ -14,7 +14,7 @@ from rest_framework.response import Response
 
 from smplfrm.jsonapi import jsonapi_exception_handler, StrictQueryMixin
 from smplfrm.jsonapi.exceptions import BadRequestError, InvalidQueryParameterError
-from smplfrm.models import Config, FrameState
+from smplfrm.models import Config, FrameGroup, FrameState
 from smplfrm.services.frame_group_service import (
     FrameGroupNameTaken,
     FrameGroupService,
@@ -113,8 +113,9 @@ class FrameViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, _FrameViewS
         group_id = _to_one(request, "group", "frame_groups", "frame_group_invalid")
         group = None
         if group_id is not None:
-            group = FrameGroupService().read(group_id)
-            if group is None:
+            try:
+                group = FrameGroupService().read(group_id)
+            except FrameGroup.DoesNotExist:
                 raise BadRequestError(
                     detail="group names no frame group", code="frame_group_invalid"
                 )

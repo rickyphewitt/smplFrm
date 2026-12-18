@@ -6,7 +6,7 @@ frames become ungrouped, and so show the active config, in the same
 transaction.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch, QuerySet
@@ -52,17 +52,16 @@ class FrameGroupService(BaseService):
     def _for_api(self, ext_id: str) -> FrameGroup:
         return self.list_for_api().get(external_id=ext_id)
 
-    def read(
-        self, ext_id: Optional[str], deleted: bool = False
-    ) -> Optional[FrameGroup]:
-        """The group with this external id, or None when there is none.
+    def read(self, ext_id: str, deleted: bool = False) -> FrameGroup:
+        """The group with this external id.
 
         ``deleted`` is accepted for the common service interface; groups are
         hard-deleted, so a removed group is never found.
+
+        Raises:
+            FrameGroup.DoesNotExist: no group has this id
         """
-        if not ext_id:
-            return None
-        return FrameGroup.objects.filter(external_id=ext_id).first()
+        return FrameGroup.objects.get(external_id=ext_id)
 
     def list(self, **kwargs) -> QuerySet[FrameGroup]:
         """Groups matching ``kwargs``, by name."""
@@ -125,8 +124,9 @@ class FrameGroupService(BaseService):
         """Hard-delete a group; its frames become ungrouped first, in the
         same transaction, and their cached copies are dropped. An unknown id
         does nothing."""
-        group = self.read(ext_id)
-        if group is None:
+        try:
+            group = self.read(ext_id)
+        except FrameGroup.DoesNotExist:
             return
         frames = list(Frame.objects.filter(group=group))
         with transaction.atomic():
