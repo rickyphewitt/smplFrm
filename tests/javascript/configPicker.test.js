@@ -168,7 +168,7 @@ function createFakeApi() {
 }
 
 describe('config picker', () => {
-  let window, document, api;
+  let window, document, api, mod;
 
   const $ = (id) => document.getElementById(id);
   const click = (el) =>
@@ -224,7 +224,8 @@ describe('config picker', () => {
 
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'log').mockImplementation(() => {});
-    const mod = await import(MAIN_PATH);
+    vi.spyOn(console, 'debug').mockImplementation(() => {});
+    mod = await import(MAIN_PATH);
     mod.init();
   });
 
@@ -342,5 +343,90 @@ describe('config picker', () => {
       expect($('settings-modal').dataset.configId).toMatch(/^cfgcopy/),
     );
     expect($('settings-modal').dataset.changesSaved).toBe('true');
+  });
+
+  describe('a failed config list read', () => {
+    const failingFetch = () =>
+      vi.fn(() => Promise.reject(new Error('network down')));
+
+    it('does nothing when the page has no picker', async () => {
+      $('setting-config-picker').remove();
+      global.fetch = failingFetch();
+
+      await expect(mod.loadConfigPicker()).resolves.toBeUndefined();
+    });
+
+    it('does not fail when the picker is gone before the read fails', async () => {
+      let rejectRead;
+      global.fetch = vi.fn(
+        () => new Promise((_, reject) => (rejectRead = reject)),
+      );
+
+      const loading = mod.loadConfigPicker();
+      $('setting-config-picker').remove();
+      rejectRead(new Error('network down'));
+
+      await expect(loading).resolves.toBeUndefined();
+    });
+
+    it('disables the picker when it is still there', async () => {
+      global.fetch = failingFetch();
+
+      await mod.loadConfigPicker();
+
+      expect($('setting-config-picker').disabled).toBe(true);
+    });
+  });
+
+  describe('settings only the active config sets', () => {
+    const fields = ['setting-cache-timeout', 'setting-force-date-path'];
+
+    it('are greyed out with a tooltip while another config is edited', async () => {
+      // This frame's config is not the active one.
+      await openWindow();
+
+      for (const id of fields) {
+        expect($(id).disabled).toBe(true);
+        expect($(id).parentElement.title).toBe(mod.ACTIVE_ONLY_TITLE);
+      }
+    });
+
+    it('can be changed and saved on the active config', async () => {
+      await openWindow();
+      pick(OTHER);
+      await vi.waitFor(() =>
+        expect($('setting-cache-timeout').disabled).toBe(false),
+      );
+      for (const id of fields) {
+        expect($(id).parentElement.hasAttribute('title')).toBe(false);
+      }
+
+      $('setting-cache-timeout').value = '999';
+      $('setting-force-date-path').checked = true;
+      click($('save-settings'));
+
+      await vi.waitFor(() => expect(api.writes()).toHaveLength(1));
+      expect(api.config(OTHER).attributes).toMatchObject({
+        image_cache_timeout: 999,
+        force_date_from_path: true,
+      });
+    });
+
+    it('are sent back unchanged when another config is saved', async () => {
+      api.config(FRAME).attributes.image_cache_timeout = 120;
+      await openWindow();
+      $('setting-date').checked = true;
+
+      click($('save-settings'));
+
+      await vi.waitFor(() => expect(api.writes()).toHaveLength(1));
+      const [put] = api.writes();
+      expect(put.path).toBe(`configs/${FRAME}`);
+      expect(put.body.data.attributes).toMatchObject({
+        image_cache_timeout: 120,
+        force_date_from_path: false,
+        display_date: true,
+      });
+    });
   });
 });

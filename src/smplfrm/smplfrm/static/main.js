@@ -101,7 +101,9 @@ export function editedConfigId() {
  */
 export async function loadConfigPicker() {
   const modal = document.getElementById('settings-modal');
-  const picker = document.getElementById('setting-config-picker');
+  // A page without the picker (or a window torn down while the list was
+  // loading) has nothing to fill.
+  if (!document.getElementById('setting-config-picker')) return;
   try {
     const configs = [];
     for (let page = 1; page <= CONFIG_PICKER_MAX_PAGES; page += 1) {
@@ -111,6 +113,8 @@ export async function loadConfigPicker() {
       configs.push(...resources);
       if (!links?.next || resources.length === 0) break;
     }
+    const picker = document.getElementById('setting-config-picker');
+    if (!picker) return;
     picker.replaceChildren(
       ...configs.map((config) => {
         const option = document.createElement('option');
@@ -125,12 +129,44 @@ export async function loadConfigPicker() {
     picker.value = editedConfigId();
     picker.disabled = false;
   } catch (error) {
-    picker.disabled = true;
+    const picker = document.getElementById('setting-config-picker');
+    if (picker) picker.disabled = true;
     reportError(error, {
       channel: 'silent',
       fallback: 'Config list failed.',
     });
   }
+}
+
+/**
+ * Settings every frame reads from the active config, whatever config it
+ * shows. They can be changed only while the active config is edited.
+ */
+const ACTIVE_ONLY_FIELDS = ['setting-cache-timeout', 'setting-force-date-path'];
+export const ACTIVE_ONLY_TITLE =
+  'Applies to the active config only. Pick the active config to change it.';
+
+/**
+ * Greys out the active-only settings while another config is edited. A
+ * disabled field keeps the value it loaded, so a save sends it back as it
+ * was.
+ *
+ * @param {boolean} editingActive - whether the form edits the active config
+ */
+function lockActiveOnlyFields(editingActive) {
+  ACTIVE_ONLY_FIELDS.forEach((id) => {
+    const input = document.getElementById(id);
+    if (!input) return;
+    input.disabled = !editingActive;
+    // The checkbox is hidden under its slider, so the tooltip sits on the
+    // control around the input, which is what the pointer reaches.
+    const control = input.parentElement;
+    if (editingActive) {
+      control.removeAttribute('title');
+    } else {
+      control.title = ACTIVE_ONLY_TITLE;
+    }
+  });
 }
 
 /** Shows the config picker only on tabs that edit one config. */
@@ -1437,6 +1473,7 @@ export async function loadConfig() {
     document.getElementById('setting-fill-mode').value = config.image_fill_mode;
     document.getElementById('setting-force-date-path').checked =
       config.force_date_from_path;
+    lockActiveOnlyFields(Boolean(config.is_active));
     _pendingStoredTheme = config.theme;
     applyPendingStoredTheme();
 

@@ -538,6 +538,14 @@ img {
     margin-bottom: 20px;
 }
 
+/* Settings that only the active config sets, greyed out while another
+ * config is edited. */
+#setting-cache-timeout:disabled,
+#setting-force-date-path:disabled + .slider {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
 /* The config picker above the tabs: which config the form edits. */
 #config-picker-item {
     margin-bottom: 20px;
