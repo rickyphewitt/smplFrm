@@ -2,6 +2,10 @@
 
 The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The modal contains tabs for Display, Images, Library, Filters, Presets, Plugins, Tasks, and About.
 
+### Which config you are editing
+
+The **Editing** picker above the tabs names the config the Display, Images, Library, Filters and Plugins tabs change. It opens on the config this frame shows, marked **(this frame)**; the active config is marked **(active)**. Pick another config to change it from this frame. Picking changes nothing by itself: this frame keeps showing its own config, and no frame group moves. To change which config ungrouped frames show, use **Activate** on the Presets tab. Picking another config drops edits you have not saved. Each time the window opens, the picker starts on this frame's config again. The picker is hidden on the Presets, Tasks and About tabs. **Cache Timeout** and **Date From File Path** apply to every frame and come from the active config, so they are greyed out while another config is picked; pick the active config to change them.
+
 The mouse cursor hides after 30 seconds without movement and comes back as soon as the mouse moves or clicks. It always stays visible while the settings modal is open.
 
 ## Error Messages
@@ -128,12 +132,12 @@ The Filters tab chooses which photos the frame shows, using the keyword tags emb
 
 | Control | Description |
 |---------|-------------|
-| Filtering | Turns filtering on or off. Off (the default) shows every photo. On shows only photos matching the active filter; with no active filter, every photo is shown. Turning it off keeps the active filter, so turning it on again filters right away. Takes effect immediately. |
+| Filtering | Turns filtering on or off for the config in the **Editing** picker. Off (the default) shows every photo. On shows only photos matching that config's filter; with no filter, every photo is shown. Turning it off keeps the filter, so turning it on again filters right away. Takes effect immediately, also on a built-in preset, with no copy. |
 | Name | The filter name. |
 | Description | An optional description. |
 | Rules | How many rules the filter has. |
-| Status | "Active" badge for the active filter, or an "Activate" button. Activate is disabled until the filter has at least one rule. |
-| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. A filter that any config uses can't be deleted, even with Filtering off there: remove it from every configuration that uses it first. The error message names those configs. To free it from one: activate that config on the Presets tab, open the filter here, clear **Active**, and **Save**. |
+| Status | "Active" badge for the filter the picked config uses, or an "Activate" button that makes the picked config use it. Activate is disabled until the filter has at least one rule. |
+| Actions | Edit opens the filter. Delete (×) removes it; the picked config's filter shows a lock icon instead. A filter that any config uses can't be deleted, even with Filtering off there: remove it from every configuration that uses it first. The error message names those configs. To free it from one: pick that config in **Editing**, open the filter here, clear **Active**, and **Save**. |
 
 Use **+ New Filter** to create one. Paginated with 5 per page.
 
@@ -145,7 +149,7 @@ Use **+ New Filter** to create one. Paginated with 5 per page.
 |---------|-------------|
 | Name | Required. Must be different from every other filter's name. |
 | Description | Optional. |
-| Active | Makes this the active filter, replacing the previous one. It is used while Filtering is on. Disabled until the filter has a rule. |
+| Active | Makes the picked config use this filter, replacing its previous one; clear it to make that config use none. It is used while Filtering is on. Disabled until the filter has a rule. |
 
 The Rules table lists the tags in the filter. A photo matches when it has **any** of them. Use Edit to change a rule's tag, × to remove it, and **+ Add Rule** to add one. Deleting the last rule of the active filter keeps it active, so the frame shows no photos until you add a rule or turn filtering off.
 

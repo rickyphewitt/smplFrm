@@ -45,6 +45,8 @@ IDS = [
     "close-modal",
     "settings-changed-notice",
     "settings-reload-now",
+    "config-picker-item",
+    "setting-config-picker",
     "cancel-settings",
     "save-settings",
     "error-message",

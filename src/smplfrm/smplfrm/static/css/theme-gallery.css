@@ -674,6 +674,11 @@ input:checked + .slider:before {
     border-left: 2px solid var(--accent);
 }
 
+#config-picker-item {
+    flex: none;
+    margin: 0 36px 20px;
+}
+
 /* Form error band. Collapsed to nothing while hidden so it never reserves an
  * empty strip at the bottom of the panel. */
 .error-message {
