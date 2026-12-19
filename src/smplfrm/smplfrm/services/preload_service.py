@@ -12,18 +12,22 @@ from smplfrm.celery import app
 from smplfrm.models import Config, Task
 from smplfrm.models.task import TaskType, Status
 from smplfrm.services.cache_service import CacheService
+from smplfrm.services.exceptions import Conflict
 from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 from smplfrm.services.image_service import ImageService
 
 logger = logging.getLogger(__name__)
 
 
-class PreloadConflict(Exception):
-    """Raised when preload request conflicts with existing work or capacity."""
+class PreloadConflict(Conflict):
+    """Raised when preload request conflicts with existing work or capacity.
+
+    Each raise names its own code, so one class covers both the duplicate
+    in-flight case and the full-capacity case.
+    """
 
     def __init__(self, code: str, detail: str):
         self.code = code
-        self.detail = detail
         super().__init__(detail)
 
 

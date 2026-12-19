@@ -52,3 +52,10 @@ class LimitExceeded(ServiceError):
 
     code = "limit_exceeded"
     detail = "A limit was reached"
+
+
+class Conflict(ServiceError):
+    """The request clashes with work that is already under way."""
+
+    code = "conflict"
+    detail = "The request conflicts with work already under way"
