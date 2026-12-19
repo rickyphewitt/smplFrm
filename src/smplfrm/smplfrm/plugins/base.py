@@ -42,17 +42,15 @@ class BasePlugin:
         return overrides
 
     def is_enabled(self) -> bool:
-        """Check if this plugin is enabled in the config a caller with no
-        frame shows, which is the active config.
+        """Check if this plugin is switched on for the whole install.
 
-        shortcut: plugin settings load for the active config only, so a
-        frame group whose config enables a plugin that the active config
-        does not gets the widget without its settings. Pass the frame's
-        resolved config here when plugins read settings per frame.
+        A plugin knows nothing about frames or configs. Whether a frame
+        shows the plugin is its config's choice, which the plugin's routes
+        check before they use it. Nothing switches a plugin off for the
+        whole install today, so this is True; a plugin that needs such a
+        switch overrides it.
         """
-        from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
-
-        return self.name in FrameSettingsResolver().for_frame(None).plugins
+        return True
 
     def get_plugin_settings(self) -> dict:
         """Load this plugin's settings from the database."""

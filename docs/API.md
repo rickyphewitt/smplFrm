@@ -774,6 +774,7 @@ When a track is playing, the response includes the track resource:
 - Track ID is an opaque 16-character hex string derived from the Spotify URI
 - Spotify status is **read-only** — `POST`, `PUT`, `PATCH`, `DELETE` return `405 Method Not Allowed`
 - When `configured: false`, the frontend should not attempt OAuth authorization
+- `configured` is `false` when the config the asking frame shows does not turn Spotify on (its group's config, else the active config; the active config for a request with no frame cookie), or when the client id and secret are missing. The same rule gives `412` on `auth` and `callback`
 
 
 
@@ -804,7 +805,7 @@ Accept: application/vnd.api+json
 ```
 
 **Error Responses:**
-- `412 Precondition Failed` — Spotify plugin not configured
+- `412 Precondition Failed` — Spotify plugin not configured, or off in the asking frame's config
 - `500 Internal Server Error` — Failed to create authorization URL
 
 #### Notes
@@ -1456,7 +1457,7 @@ The states of one frame. A state has its own id, separate from the frame's. A st
 - `GET /api/v1/frame_states/{id}` returns one state. An unknown id answers `403`.
 - `filter[frame]` is the only query parameter, and it is accepted on the collection only; on `GET /api/v1/frame_states/{id}` any query parameter answers `400` with code `invalid_query_parameter`. The list is not paged. The response is sent with `Cache-Control: no-store`. `POST`, `PUT`, `PATCH` and `DELETE` answer `405`.
 - `state` is `pending`, `active` or `blocked`; `approved_at` is when that state approved the frame, or `null`. Name and flags are on the frame and in the page, not here. `pairing_code` and `pairing_expires_at` are always `null` for now.
-- `settings_version` is 16 hex characters for a `pending` or `active` state, and `null` for `blocked`. It changes when the config the frame shows is switched or saved, when the frame changes group, when one of its flags is flipped, or when the server is upgraded. A frame compares the value it read at page load with later reads to learn that its page is out of date. It is not a secret.
+- `settings_version` is 16 hex characters for a `pending` or `active` state, and `null` for `blocked`. It changes when the config the frame shows is switched or saved, when the frame changes group, when one of its flags is flipped, or when the server is upgraded. A frame reads it once at load as its baseline and every 60 seconds after; a different value means its page is out of date, and it reloads at its next photo change. The page itself carries no copy. It is not a secret.
 
 #### Access
 
@@ -1479,5 +1480,5 @@ Handles OAuth2 callback from Spotify. Returns HTML page or redirect on success.
 **Error Responses:**
 - `400 Bad Request` — Missing authorization code (HTML error page)
 - `403 Forbidden` — Invalid state parameter (HTML error page)
-- `412 Precondition Failed` — Plugin not configured (HTML error page)
+- `412 Precondition Failed` — Plugin not configured, or off in the asking frame's config (HTML error page)
 - `500 Internal Server Error` — Token exchange failed (HTML error page)

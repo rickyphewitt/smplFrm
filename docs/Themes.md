@@ -73,6 +73,8 @@ Contract version: **1.0**
 - `fullscreen-btn`
 - `settings-modal`
 - `close-modal`
+- `settings-changed-notice`
+- `settings-reload-now`
 - `cancel-settings`
 - `save-settings`
 - `error-message`

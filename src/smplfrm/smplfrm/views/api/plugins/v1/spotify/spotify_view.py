@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.renderers import JSONRenderer as BaseJSONRenderer
 
 from smplfrm.plugins import SpotifyPlugin
+from smplfrm.views.api.plugins.v1.enabled import plugin_enabled_for
 from smplfrm.views.api.plugins.v1.spotify.serializers import SpotifyStatusSerializer
 
 
@@ -25,6 +26,22 @@ class JsonApiPassthroughRenderer(BaseJSONRenderer):
 logger = logging.getLogger(__name__)
 
 SPOTIFY_OAUTH_STATE_SESSION_KEY = "spotify_oauth_state"
+
+
+def _not_configured():
+    """The answer when Spotify is off for this frame or not set up."""
+    return Response(
+        {
+            "errors": [
+                {
+                    "status": "412",
+                    "code": "spotify_not_configured",
+                    "detail": "Spotify plugin is not configured",
+                }
+            ]
+        },
+        status=status.HTTP_412_PRECONDITION_FAILED,
+    )
 
 
 class SpotifyView(viewsets.ViewSet):
@@ -45,6 +62,9 @@ class SpotifyView(viewsets.ViewSet):
 
         Returns JSON:API formatted spotify_auth resource with auth_url attribute.
         """
+        if not plugin_enabled_for(request, "spotify"):
+            return _not_configured()
+
         try:
             auth_result = SpotifyPlugin().auth()
         except Exception:
@@ -63,18 +83,7 @@ class SpotifyView(viewsets.ViewSet):
             )
 
         if not auth_result.get("success"):
-            return Response(
-                {
-                    "errors": [
-                        {
-                            "status": "412",
-                            "code": "spotify_not_configured",
-                            "detail": "Spotify plugin is not configured",
-                        }
-                    ]
-                },
-                status=status.HTTP_412_PRECONDITION_FAILED,
-            )
+            return _not_configured()
 
         request.session[SPOTIFY_OAUTH_STATE_SESSION_KEY] = auth_result["state"]
         return Response(
@@ -104,8 +113,8 @@ class SpotifyView(viewsets.ViewSet):
         """
         plugin = SpotifyPlugin()
 
-        # Check if plugin is configured before making any API calls
-        if not plugin.is_ready:
+        # Off for this frame, or not set up: answer before any Spotify call.
+        if not plugin_enabled_for(request, "spotify") or not plugin.is_ready:
             return Response(
                 {
                     "data": {
@@ -187,6 +196,13 @@ class SpotifyView(viewsets.ViewSet):
                 request,
                 "spotify_callback_error.html",
                 status=400,
+            )
+
+        if not plugin_enabled_for(request, "spotify"):
+            return render(
+                request,
+                "spotify_callback_error.html",
+                status=412,
             )
 
         try:
