@@ -538,6 +538,11 @@ img {
     margin-bottom: 20px;
 }
 
+/* The config picker above the tabs: which config the form edits. */
+#config-picker-item {
+    margin-bottom: 20px;
+}
+
 .close-btn {
     background: none;
     border: none;

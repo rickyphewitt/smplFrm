@@ -70,6 +70,91 @@ let liveSettings = null;
 let closeSettingsWindow = () => {};
 
 /**
+ * The config the settings form edits, chosen in the config picker. Each
+ * time the window opens it starts as the config this frame shows
+ * (data-config-id). Picking another config links nothing: the frame keeps
+ * showing its own config, and only Activate or a frame group changes that.
+ */
+let pickedConfigId = null;
+
+/** Tabs whose settings do not belong to one config hide the picker. */
+const CONFIG_PICKER_HIDDEN_TABS = ['presets', 'tasks', 'about'];
+
+/**
+ * shortcut: a config list longer than this many pages is cut off. The
+ * server keeps at most 10 configs (2 pages), so the cap only guards
+ * against a broken next link.
+ */
+const CONFIG_PICKER_MAX_PAGES = 20;
+
+/** @returns {string} id of the config the settings form edits */
+export function editedConfigId() {
+  return (
+    pickedConfigId || document.getElementById('settings-modal').dataset.configId
+  );
+}
+
+/**
+ * Fills the config picker with every config, the edited one selected.
+ * On a failed read the picker is disabled and the form keeps editing the
+ * config it has.
+ */
+export async function loadConfigPicker() {
+  const modal = document.getElementById('settings-modal');
+  const picker = document.getElementById('setting-config-picker');
+  try {
+    const configs = [];
+    for (let page = 1; page <= CONFIG_PICKER_MAX_PAGES; page += 1) {
+      const { resources, links } = unwrapResourceList(
+        await fetchJsonApi(buildApiUrl(`configs?page[number]=${page}`)),
+      );
+      configs.push(...resources);
+      if (!links?.next || resources.length === 0) break;
+    }
+    picker.replaceChildren(
+      ...configs.map((config) => {
+        const option = document.createElement('option');
+        option.value = config.id;
+        let label = config.attributes?.name || config.id;
+        if (config.id === modal.dataset.configId) label += ' (this frame)';
+        if (config.attributes?.is_active) label += ' (active)';
+        option.textContent = label;
+        return option;
+      }),
+    );
+    picker.value = editedConfigId();
+    picker.disabled = false;
+  } catch (error) {
+    picker.disabled = true;
+    reportError(error, {
+      channel: 'silent',
+      fallback: 'Config list failed.',
+    });
+  }
+}
+
+/** Shows the config picker only on tabs that edit one config. */
+function showConfigPickerFor(tabName) {
+  document.getElementById('config-picker-item').style.display =
+    CONFIG_PICKER_HIDDEN_TABS.includes(tabName) ? 'none' : '';
+}
+
+/**
+ * Switches the form to the config chosen in the picker and reloads the
+ * open tab from it. Edits not yet saved are dropped.
+ */
+async function pickConfig(configId) {
+  pickedConfigId = configId;
+  await loadConfig();
+  const tabName = document.querySelector('.tab-btn.active')?.dataset.tab;
+  if (tabName === 'plugins') await loadPlugins(pluginPage);
+  if (tabName === 'filters') {
+    await loadFilterSettings();
+    await loadFilters(1);
+  }
+}
+
+/**
  * This frame's device traits read from the API at load. touch_enabled
  * changes no behaviour yet; it is kept for the touch features that will
  * read it. On until the read answers, like a new frame.
@@ -1325,7 +1410,7 @@ export async function loadThemeOptions() {
 
 export async function loadConfig() {
   const modal = document.getElementById('settings-modal');
-  const configId = modal.dataset.configId;
+  const configId = editedConfigId();
   const saveBtn = document.getElementById('save-settings');
 
   try {
@@ -1408,7 +1493,7 @@ function configRelationships(resource) {
 
 export async function saveConfig() {
   const modal = document.getElementById('settings-modal');
-  let configId = modal.dataset.configId;
+  let configId = editedConfigId();
   const configName = modal.dataset.configName;
   const cancelBtn = document.getElementById('cancel-settings');
 
@@ -1472,9 +1557,16 @@ export async function saveConfig() {
       if (!newConfig) {
         throw new Error('Failed to create custom config');
       }
+      // The copy replaces the preset for every group and, when the preset
+      // was active, for ungrouped frames. So when this frame showed the
+      // preset, it now shows the copy.
+      if (configId === modal.dataset.configId) {
+        modal.dataset.configId = newConfig.id;
+      }
       configId = newConfig.id;
-      modal.dataset.configId = configId;
+      pickedConfigId = configId;
       modal.dataset.configName = newConfig.attributes.name;
+      loadConfigPicker();
 
       console.log('Settings saved successfully');
       modal.dataset.changesSaved = 'true';
@@ -2326,7 +2418,11 @@ const FILTER_NO_RULE_REASON = 'Add a rule before activating this filter';
 let filterPage = 1;
 let filterRulePage = 1;
 let filterTagPage = 1;
-let filterSettingsId = null;
+/**
+ * The picked config's filter choice: its filtering switch and the filter
+ * it links. Read when the Filters tab loads and after each change.
+ */
+let pickedFilterChoice = { enabled: false, filterId: null };
 // The filter open in the detail view, or null in create mode.
 let filterDetail = null;
 // The rule open in the rule editor ({ id, tagId }), or null when adding.
@@ -2386,18 +2482,61 @@ function filterTagLabel(tag) {
   return tag?.attributes?.display_value || tag?.attributes?.value || '';
 }
 
-/** Loads the filtering switch state from the settings singleton. */
+/** @returns {{enabled: boolean, filterId: string|null}} */
+function filterChoiceOf(resource) {
+  return {
+    enabled: Boolean(resource.attributes?.library_filter_enabled),
+    filterId: resource.relationships?.library_filter?.data?.id ?? null,
+  };
+}
+
+/**
+ * Changes the picked config's filtering switch or linked filter with a
+ * complete PUT that sends its other settings back as they are. A preset
+ * takes this change without a copy: a filter choice only picks photos.
+ *
+ * @param {{enabled?: boolean, filterId?: string|null}} change
+ */
+async function saveFilterChoice(change) {
+  const configId = editedConfigId();
+  const resource = unwrapResource(
+    await fetchJsonApi(buildApiUrl(`configs/${configId}`)),
+  );
+  if (!resource) throw new Error('Config not found');
+  const choice = { ...filterChoiceOf(resource), ...change };
+  await fetchJsonApi(buildApiUrl(`configs/${configId}`), {
+    method: 'PUT',
+    body: JSON.stringify(
+      buildResourceDocument(
+        'configs',
+        configId,
+        { ...resource.attributes, library_filter_enabled: choice.enabled },
+        {
+          library_filter: {
+            data: choice.filterId
+              ? { type: 'library_filters', id: choice.filterId }
+              : null,
+          },
+        },
+      ),
+    ),
+  });
+  pickedFilterChoice = choice;
+}
+
+/** Loads the picked config's filtering switch and linked filter. */
 export async function loadFilterSettings() {
   const toggleInput = document.getElementById('filter-enabled-toggle');
   const item = document.getElementById('filter-switch-item');
   toggleInput.disabled = true;
 
   try {
-    const doc = await fetchJsonApi(buildApiUrl('library_filter_settings'));
-    const [settings] = unwrapResourceList(doc).resources;
-    if (!settings) throw new Error('Library filter settings missing');
-    filterSettingsId = settings.id;
-    toggleInput.checked = !!settings.attributes.enabled;
+    const resource = unwrapResource(
+      await fetchJsonApi(buildApiUrl(`configs/${editedConfigId()}`)),
+    );
+    if (!resource) throw new Error('Config missing');
+    pickedFilterChoice = filterChoiceOf(resource);
+    toggleInput.checked = pickedFilterChoice.enabled;
     toggleInput.disabled = false;
     clearViewPlaceholder(item);
   } catch (error) {
@@ -2414,17 +2553,7 @@ async function saveFilteringSwitch(toggleInput) {
   const enabled = toggleInput.checked;
   toggleInput.disabled = true;
   try {
-    await fetchJsonApi(
-      buildApiUrl(`library_filter_settings/${filterSettingsId}`),
-      {
-        method: 'PUT',
-        body: JSON.stringify(
-          buildResourceDocument('library_filter_settings', filterSettingsId, {
-            enabled,
-          }),
-        ),
-      },
-    );
+    await saveFilterChoice({ enabled });
     markFilterChangesSaved();
   } catch (error) {
     toggleInput.checked = !enabled;
@@ -2437,10 +2566,18 @@ async function saveFilteringSwitch(toggleInput) {
   }
 }
 
-/** Builds the Status cell: Active badge, or an Activate button. */
+/** @returns {boolean} whether the picked config links this filter */
+function linkedToPickedConfig(filter) {
+  return filter.id === pickedFilterChoice.filterId;
+}
+
+/**
+ * Builds the Status cell: Active badge when the picked config links the
+ * filter, or an Activate button that links it.
+ */
 function buildFilterStatusCell(filter) {
   const cell = document.createElement('td');
-  if (filter.is_active) {
+  if (linkedToPickedConfig(filter)) {
     const badge = document.createElement('span');
     badge.className = 'badge-active';
     badge.textContent = 'Active';
@@ -2461,16 +2598,7 @@ function buildFilterStatusCell(filter) {
     activate.disabled = true;
     activate.innerHTML = '<span class="spinner-inline"></span>';
     try {
-      await fetchJsonApi(buildApiUrl(`library_filters/${filter.id}`), {
-        method: 'PUT',
-        body: JSON.stringify(
-          buildResourceDocument('library_filters', filter.id, {
-            name: filter.name,
-            description: filter.description || '',
-            is_active: true,
-          }),
-        ),
-      });
+      await saveFilterChoice({ filterId: filter.id });
     } catch (error) {
       activate.disabled = false;
       activate.textContent = 'Activate';
@@ -2501,7 +2629,7 @@ function buildFilterActionsCell(filter) {
   edit.addEventListener('click', () => openFilterDetail(filter.id));
   wrap.appendChild(edit);
 
-  if (filter.is_active) {
+  if (linkedToPickedConfig(filter)) {
     const locked = document.createElement('span');
     locked.className = 'delete-disabled';
     locked.title = 'Active filter cannot be deleted';
@@ -2619,7 +2747,8 @@ function applyFilterDetail(resource) {
   document.getElementById('filter-name').value = filterDetail.name;
   document.getElementById('filter-description').value =
     filterDetail.description || '';
-  document.getElementById('filter-active').checked = !!filterDetail.is_active;
+  document.getElementById('filter-active').checked =
+    linkedToPickedConfig(filterDetail);
   setFilterActiveAvailability(filterDetail.ruleCount);
   document.getElementById('filter-detail-form').style.display = '';
   document.getElementById('filter-rules-section').style.display = '';
@@ -2682,10 +2811,14 @@ export async function openFilterDetail(filterId = null) {
 /** Saves the detail view: POST in create mode, full PUT otherwise. */
 async function saveFilter(saveBtn) {
   const creating = filterDetail === null;
+  const wantLinked = document.getElementById('filter-active').checked;
+  // is_active on a filter means "the active config links it". The Active
+  // box here means "the picked config links it", so the filter keeps its
+  // is_active, and the picked config's link is changed below.
   const attributes = {
     name: document.getElementById('filter-name').value.trim(),
     description: document.getElementById('filter-description').value.trim(),
-    is_active: document.getElementById('filter-active').checked,
+    is_active: creating ? false : Boolean(filterDetail.is_active),
   };
   const path = creating
     ? 'library_filters'
@@ -2704,6 +2837,11 @@ async function saveFilter(saveBtn) {
       ),
     });
     resource = unwrapResource(doc);
+    if (!creating && wantLinked !== linkedToPickedConfig(resource)) {
+      await saveFilterChoice({
+        filterId: wantLinked ? resource.id : null,
+      });
+    }
   } catch (error) {
     reportError(error, {
       channel: 'form',
@@ -3007,6 +3145,8 @@ function initSettingsModal() {
   logoIcon.addEventListener('click', async () => {
     modal.classList.add('open');
     modal.dataset.changesSaved = 'false';
+    pickedConfigId = null;
+    showConfigPickerFor(document.querySelector('.tab-btn.active')?.dataset.tab);
     liveSettings?.windowOpened();
     cancelBtn.textContent = 'Cancel';
     cancelBtn.classList.remove('btn-primary');
@@ -3036,7 +3176,7 @@ function initSettingsModal() {
     _pendingStoredTheme = null;
     _themeOptionsLoaded = false;
     _themesFetchFailed = false;
-    await Promise.all([loadConfig(), loadThemeOptions()]);
+    await Promise.all([loadConfig(), loadThemeOptions(), loadConfigPicker()]);
     spinner.remove();
     sections.forEach((s) => (s.style.display = ''));
 
@@ -3105,6 +3245,7 @@ function initSettingsModal() {
 
       tabBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
+      showConfigPickerFor(tabName);
 
       document.querySelectorAll('.tab-content').forEach((content) => {
         content.classList.remove('active');
@@ -3123,7 +3264,9 @@ function initSettingsModal() {
         const spinner = document.createElement('div');
         spinner.className = 'spinner';
         filtersTab.appendChild(spinner);
-        await Promise.all([loadFilterSettings(), loadFilters()]);
+        // The list marks the picked config's filter, so it waits for it.
+        await loadFilterSettings();
+        await loadFilters();
         spinner.remove();
       }
 
@@ -3172,6 +3315,9 @@ function initSettingsModal() {
   saveBtn.addEventListener('click', async () => {
     await saveConfig();
   });
+
+  const picker = document.getElementById('setting-config-picker');
+  picker.addEventListener('change', () => pickConfig(picker.value));
 
   // Task pagination buttons
   document
