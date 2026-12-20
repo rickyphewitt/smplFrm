@@ -40,6 +40,9 @@ Usage:
     python3 scripts/upgrade_test.py --from v0.7.0 --to smplfrm-local:latest --split
     python3 scripts/upgrade_test.py --from v0.6.0 --to smplfrm-local:latest --active-preset
 
+The containers cannot reach the weather API (api.open-meteo.com points to
+their own loopback address), so the test makes no real weather request.
+
 Only the standard library is used, so it runs with any Python 3.10+.
 """
 
@@ -92,8 +95,11 @@ RECORD_START = re.compile(r"^\[?\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}")
 # pattern is matched against the record's first line only. Lines after the
 # last line that matches the second pattern are still checked, so a later
 # traceback with no timestamp of its own is not hidden.
-# The worker refreshes the weather from Open-Meteo on every start, and a
-# timeout there is logged with a traceback.
+# The worker refreshes the weather on every start and whenever the weather
+# settings are saved. The containers cannot reach Open-Meteo (see
+# WEATHER_HOST), so that refresh fails with a connection error, which is
+# logged with a traceback. Any other Open-Meteo error, such as a rate limit,
+# means a real request got out, and still fails the test.
 # shortcut: matched on the log text; drop this once the weather task logs a
 # network failure without a traceback.
 ALLOWED_RECORDS = [
@@ -119,6 +125,11 @@ CUSTOM_CONFIG = {
     "timezone": "Europe/Berlin",
     "plugins": ["weather"],
 }
+# The weather API host. Every smplFrm container maps it to its own loopback
+# address (docker run --add-host), where nothing listens on port 443, so a
+# request is refused at once and never leaves the machine. Old releases
+# cannot be changed, and the shared CI runners hit Open-Meteo's daily limit.
+WEATHER_HOST = "api.open-meteo.com"
 WEATHER_SETTINGS = {
     "coords": "52.52,13.40",
     "temp_unit": "C",
@@ -506,6 +517,8 @@ class UpgradeTest:
             "PYTHONUNBUFFERED=1",
             "-e",
             "DJANGO_SECRET_KEY=upgrade-test-only",
+            "--add-host",
+            f"{WEATHER_HOST}:127.0.0.1",
             "-v",
             f"{self.library}:/app/library:ro",
             "-v",
