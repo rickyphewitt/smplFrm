@@ -34,6 +34,11 @@ def rename_default_preset(apps, schema_editor):
     is named ``smplFrm`` with the preset's values. So a config of the user's
     that already has that name is renamed out of the way first, keeping its
     id, values, active state and groups.
+
+    The clash is handled only when the old preset row exists. Every earlier
+    release creates that row on each start, and the API refuses to delete it,
+    so a database without it was edited by hand. There the startup sync
+    still treats a config named ``smplFrm`` as the preset, as it always did.
     """
     Config = apps.get_model("smplfrm", "Config")
     preset = Config.objects.filter(name=OLD_NAME).first()
@@ -60,8 +65,9 @@ def restore_default_preset(apps, schema_editor):
     the reverse leaves it alone.
 
     shortcut: the startup sync recreates ``smplFrm`` right after a reverse, so
-    going back and forward again leaves two presets. Rolling back an upgrade
-    means restoring the backup, not reversing this migration.
+    going back and forward again leaves a copy of the preset named
+    ``custom-smplFrm``. Rolling back an upgrade means restoring the backup,
+    not reversing this migration.
     """
     Config = apps.get_model("smplfrm", "Config")
     preset = Config.objects.filter(name=NEW_NAME).first()

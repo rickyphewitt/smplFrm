@@ -130,6 +130,58 @@ class TestRenameDefaultPresetMigration(TransactionTestCase):
         self.assertTrue(updated.display_clock)
         self.assertFalse(Config.objects.filter(pk=mine.pk).exists())
 
+    def test_taken_names_include_soft_deleted_configs(self):
+        apps, Config = self.old_models()
+        Config.objects.create(name="smplFrm Default")
+        mine = Config.objects.create(name="smplFrm")
+        Config.objects.create(name="custom-smplFrm", deleted=True)
+
+        new_apps = self.migrate(AFTER)
+
+        Config = new_apps.get_model(APP, "Config")
+        self.assertEqual(Config.objects.get(pk=mine.pk).name, "custom-smplFrm-2")
+
+    def test_soft_deleted_smplfrm_config_is_moved_and_stays_deleted(self):
+        apps, Config = self.old_models()
+        Config.objects.create(name="smplFrm Default")
+        gone = Config.objects.create(name="smplFrm", deleted=True)
+
+        new_apps = self.migrate(AFTER)
+
+        Config = new_apps.get_model(APP, "Config")
+        moved = Config.objects.get(pk=gone.pk)
+        self.assertEqual(moved.name, "custom-smplFrm")
+        self.assertTrue(moved.deleted)
+        self.assertFalse(Config.objects.get(name="smplFrm").deleted)
+
+    def test_names_that_differ_only_in_case_are_left_alone_and_stay_custom(self):
+        apps, Config = self.old_models()
+        preset = Config.objects.create(name="smplFrm Default")
+        Config.objects.create(name="SMPLFRM")
+        Config.objects.create(name="smplfrm")
+
+        new_apps = self.migrate(AFTER)
+
+        Config = new_apps.get_model(APP, "Config")
+        self.assertEqual(Config.objects.get(pk=preset.pk).name, "smplFrm")
+        for name in ("SMPLFRM", "smplfrm"):
+            self.assertTrue(Config.objects.filter(name=name).exists())
+            self.assertFalse(is_preset_name(name))
+
+    def test_going_back_and_forward_leaves_a_custom_copy_of_the_preset(self):
+        apps, Config = self.old_models()
+        preset = Config.objects.create(name="smplFrm Default", is_active=True)
+        self.migrate(AFTER)
+        self.migrate(BEFORE)
+        # The startup sync after the reverse creates a second "smplFrm".
+        ConfigService().sync_presets()
+
+        new_apps = self.migrate(AFTER)
+
+        Config = new_apps.get_model(APP, "Config")
+        self.assertEqual(Config.objects.get(pk=preset.pk).name, "smplFrm")
+        self.assertEqual(Config.objects.filter(name="custom-smplFrm").count(), 1)
+
     def test_moved_aside_name_skips_names_that_are_taken(self):
         apps, Config = self.old_models()
         Config.objects.create(name="smplFrm Default")
