@@ -9,7 +9,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
-from smplfrm.services.config_service import ConfigService
+from smplfrm.services.config_service import ConfigService, is_preset_name
 
 APP = "smplfrm"
 BEFORE = [(APP, "0021_frame_group")]
@@ -89,10 +89,11 @@ class TestRenameDefaultPresetMigration(TransactionTestCase):
         # user's config.
         ConfigService().sync_presets()
 
-        self.assertIn("renamed it to 'smplFrm (custom)'", logs.output[0])
+        self.assertIn("renamed it to 'custom-smplFrm'", logs.output[0])
         Config = new_apps.get_model(APP, "Config")
         kept = Config.objects.get(pk=mine.pk)
-        self.assertEqual(kept.name, "smplFrm (custom)")
+        self.assertEqual(kept.name, "custom-smplFrm")
+        self.assertFalse(is_preset_name(kept.name))
         self.assertTrue(kept.is_active)
         self.assertFalse(kept.display_clock)
         self.assertEqual(kept.image_refresh_interval, 999)
@@ -102,19 +103,44 @@ class TestRenameDefaultPresetMigration(TransactionTestCase):
         self.assertEqual(FrameGroup.objects.get(pk=group.pk).config_id, mine.pk)
         self.assertEqual(Config.objects.get(name="smplFrm").pk, preset.pk)
         self.assertFalse(Config.objects.filter(name="smplFrm Default").exists())
-        self.assertEqual(Config.objects.filter(name__startswith="smplFrm").count(), 5)
+        self.assertEqual(
+            sorted(Config.objects.values_list("name", flat=True)),
+            [
+                "custom-smplFrm",
+                "smplFrm",
+                "smplFrm Info",
+                "smplFrm Media",
+                "smplFrm Minimal",
+            ],
+        )
+
+    def test_moved_aside_user_config_can_be_edited_and_deleted(self):
+        apps, Config = self.old_models()
+        Config.objects.create(name="smplFrm Default")
+        mine = Config.objects.create(name="smplFrm", display_clock=False)
+        self.migrate(AFTER)
+        ConfigService().sync_presets()
+        service = ConfigService()
+
+        moved = service.read(mine.external_id)
+        updated = service.update(moved, {"display_clock": True})
+        service.delete(mine.external_id)
+
+        self.assertEqual(moved.name, "custom-smplFrm")
+        self.assertTrue(updated.display_clock)
+        self.assertFalse(Config.objects.filter(pk=mine.pk).exists())
 
     def test_moved_aside_name_skips_names_that_are_taken(self):
         apps, Config = self.old_models()
         Config.objects.create(name="smplFrm Default")
         mine = Config.objects.create(name="smplFrm")
-        Config.objects.create(name="smplFrm (custom)")
-        Config.objects.create(name="smplFrm (custom 2)")
+        Config.objects.create(name="custom-smplFrm")
+        Config.objects.create(name="custom-smplFrm-2")
 
         new_apps = self.migrate(AFTER)
 
         Config = new_apps.get_model(APP, "Config")
-        self.assertEqual(Config.objects.get(pk=mine.pk).name, "smplFrm (custom 3)")
+        self.assertEqual(Config.objects.get(pk=mine.pk).name, "custom-smplFrm-3")
 
     def test_reverse_leaves_the_moved_aside_user_config_alone(self):
         apps, Config = self.old_models()
@@ -126,7 +152,7 @@ class TestRenameDefaultPresetMigration(TransactionTestCase):
 
         Config = old_apps.get_model(APP, "Config")
         self.assertEqual(Config.objects.get(pk=preset.pk).name, "smplFrm Default")
-        self.assertEqual(Config.objects.get(pk=mine.pk).name, "smplFrm (custom)")
+        self.assertEqual(Config.objects.get(pk=mine.pk).name, "custom-smplFrm")
 
     def test_renamed_or_deleted_preset_is_left_alone(self):
         apps, Config = self.old_models()
