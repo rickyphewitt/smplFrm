@@ -20,7 +20,6 @@ expected_preset_theme = SCRIPT["expected_preset_theme"]
 redact = SCRIPT["redact"]
 pull = SCRIPT["pull"]
 UpgradeTest = SCRIPT["UpgradeTest"]
-WEATHER_HOST = SCRIPT["WEATHER_HOST"]
 UpgradeFailed = SCRIPT["UpgradeFailed"]
 
 
@@ -116,4 +115,7 @@ def test_app_containers_cannot_reach_the_weather_api(monkeypatch, role):
     test.run_app("t-app", "smplfrm-local:latest", role=role, publish=False)
 
     args = calls[0]
-    assert args[args.index("--add-host") + 1] == f"{WEATHER_HOST}:127.0.0.1"
+    flag = args.index("--add-host")
+    assert args[flag + 1] == "api.open-meteo.com:127.0.0.1"
+    # After the image, Docker would pass the flag to the container command.
+    assert flag < args.index("smplfrm-local:latest")

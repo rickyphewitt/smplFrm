@@ -61,7 +61,7 @@ npm run format:check  # Prettier check
 
 CI checks that the image built from a pull request upgrades cleanly from each supported release (`v0.5.0`, `v0.6.0`, `v0.7.0`). The `upgrade_test` job in `.github/workflows/docker.yml` runs `scripts/upgrade_test.py` once per release. It runs twice more: from the newest release with web, worker and beat in their own containers, and from `v0.6.0` with the built-in Default preset active.
 
-The script starts the old release with its own Redis on a new volume, saves a custom config, a weather plugin setting and (from `v0.7.0`) an active library filter, then starts your image on the same volume. It fails if the logs show `OperationalError`, `Traceback` or `no such table`, if a saved setting changed, if the photo list changed, or if `/health` or `/ready` does not answer 200. A leg takes about 1 minute on a laptop.
+The script starts the old release with its own Redis on a new volume, saves a custom config, a weather plugin setting and (from `v0.7.0`) an active library filter, then starts your image on the same volume. It fails if the logs show `OperationalError`, `Traceback` or `no such table`, if a saved setting changed, if the photo list changed, or if `/health` or `/ready` does not answer 200. Each container maps `api.open-meteo.com` to its own loopback address, so no real weather request is made: the weather refresh fails with a connection error that the log scan allows, and the test therefore does not exercise a real weather fetch. A leg takes about 1 minute on a laptop.
 
 The upgrade test runs in the same workflow as the PR image build. If any leg fails, the PR image is not pushed to Docker Hub (`smplfrm/smplfrm-pr:pr-<number>`). Fix the leg, or re-run it if Docker Hub had a bad minute, to get the image.
 
