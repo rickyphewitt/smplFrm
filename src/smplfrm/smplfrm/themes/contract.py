@@ -125,6 +125,43 @@ IDS = [
     "filter-detail-actions",
     "filter-detail-save",
     "filter-detail-back",
+    "tab-frames",
+    "frames-view-switch",
+    "frames-view-frames",
+    "frames-view-groups",
+    "frame-list-view",
+    "frame-list-body",
+    "frame-page-prev",
+    "frame-page-next",
+    "frame-page-info",
+    "group-list-view",
+    "group-list-body",
+    "group-delete-confirm",
+    "group-delete-confirm-text",
+    "group-delete-confirm-yes",
+    "group-delete-confirm-no",
+    "group-page-prev",
+    "group-page-next",
+    "group-page-info",
+    "group-new",
+    "frame-detail-view",
+    "frame-detail-title",
+    "frame-detail-form",
+    "frame-name",
+    "frame-description",
+    "frame-device-type",
+    "frame-keep-awake",
+    "frame-touch-enabled",
+    "frame-group",
+    "group-detail-view",
+    "group-detail-title",
+    "group-detail-form",
+    "group-name",
+    "group-config",
+    "group-frames-note",
+    "frames-detail-actions",
+    "frames-detail-save",
+    "frames-detail-back",
     "middle-section",
     "setup-card-empty",
     "setup-card-filter",
@@ -183,7 +220,9 @@ BODY_CLASSES = [
 # Classes the static JavaScript adds and removes on elements other than
 # <body>. JavaScript toggles other classes too; only these are contract
 # hooks. "active" marks the selected tab and its panel (.tab-btn.active,
-# .tab-content.active); "show" marks a visible toast or #error-message.
+# .tab-content.active); "show" marks a visible toast or #error-message;
+# "frame-health" marks a frame's health in the Frames tab list, with one of
+# "frame-health-ok", "frame-health-stale" or "frame-health-asleep" beside it.
 STATE_CLASSES = [
     "has-setup-card",
     "setup-card-in",
@@ -194,6 +233,10 @@ STATE_CLASSES = [
     "app-toast",
     "active",
     "show",
+    "frame-health",
+    "frame-health-ok",
+    "frame-health-stale",
+    "frame-health-asleep",
 ]
 
 # CSS custom properties set by main.js or defined in base.css for themes

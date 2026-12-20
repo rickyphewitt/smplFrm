@@ -95,14 +95,34 @@ let pickToken = 0;
 let formLoading = false;
 
 /** Tabs whose settings do not belong to one config hide the picker. */
-const CONFIG_PICKER_HIDDEN_TABS = ['presets', 'tasks', 'about'];
+const CONFIG_PICKER_HIDDEN_TABS = ['presets', 'frames', 'tasks', 'about'];
 
 /**
- * shortcut: a config list longer than this many pages is cut off. The
- * server keeps at most 10 configs (2 pages), so the cap only guards
- * against a broken next link.
+ * shortcut: a collection longer than this many pages is cut off by
+ * readAllPages. The server keeps at most 10 configs (2 pages), so the cap
+ * only guards the config list against a broken next link. Frame groups have
+ * no limit, so an install with more than 100 groups would not see the rest
+ * in the Frames tab; raise the cap or page the group lists if that happens.
  */
-const CONFIG_PICKER_MAX_PAGES = 20;
+const READ_ALL_MAX_PAGES = 20;
+
+/**
+ * Reads every page of a collection, in the order the API gives them.
+ *
+ * @param {string} collection - the route, such as 'configs'
+ * @returns {Promise<object[]>} the resources of every page
+ */
+async function readAllPages(collection) {
+  const resources = [];
+  for (let page = 1; page <= READ_ALL_MAX_PAGES; page += 1) {
+    const { resources: found, links } = unwrapResourceList(
+      await fetchJsonApi(buildApiUrl(`${collection}?page[number]=${page}`)),
+    );
+    resources.push(...found);
+    if (!links?.next || found.length === 0) break;
+  }
+  return resources;
+}
 
 /** @returns {string} id of the config the settings form edits */
 export function editedConfigId() {
@@ -122,14 +142,7 @@ export async function loadConfigPicker() {
   // loading) has nothing to fill.
   if (!document.getElementById('setting-config-picker')) return;
   try {
-    const configs = [];
-    for (let page = 1; page <= CONFIG_PICKER_MAX_PAGES; page += 1) {
-      const { resources, links } = unwrapResourceList(
-        await fetchJsonApi(buildApiUrl(`configs?page[number]=${page}`)),
-      );
-      configs.push(...resources);
-      if (!links?.next || resources.length === 0) break;
-    }
+    const configs = await readAllPages('configs');
     // This frame's config first, the default config second, the rest in
     // the order the API gives them (sort keeps equal ranks in order).
     const rank = (config) => {
@@ -2622,7 +2635,7 @@ export function showFilterView(view) {
 }
 
 /** Marks settings as changed so closing the modal reloads the frame. */
-function markFilterChangesSaved() {
+function markChangesSaved() {
   const modal = document.getElementById('settings-modal');
   modal.dataset.changesSaved = 'true';
   const cancelBtn = document.getElementById('cancel-settings');
@@ -2730,7 +2743,7 @@ async function saveFilteringSwitch(toggleInput) {
   toggleInput.disabled = true;
   try {
     await saveFilterChoice({ enabled });
-    markFilterChangesSaved();
+    markChangesSaved();
   } catch (error) {
     toggleInput.checked = !enabled;
     reportError(error, {
@@ -2784,7 +2797,7 @@ function buildFilterStatusCell(filter) {
       });
       return;
     }
-    markFilterChangesSaved();
+    markChangesSaved();
     loadFilters(filterPage);
   });
   cell.appendChild(activate);
@@ -2834,7 +2847,7 @@ function buildFilterActionsCell(filter) {
         });
         return;
       }
-      markFilterChangesSaved();
+      markChangesSaved();
       loadFilters(filterPage);
     });
     wrap.appendChild(remove);
@@ -3035,7 +3048,7 @@ async function saveFilter(saveBtn) {
     return;
   }
 
-  markFilterChangesSaved();
+  markChangesSaved();
   applyFilterDetail(resource);
   saveBtn.textContent = 'Saved!';
   setTimeout(() => {
@@ -3081,7 +3094,7 @@ function buildFilterRuleRow(rule) {
       });
       return;
     }
-    markFilterChangesSaved();
+    markChangesSaved();
     loadFilterRules(filterRulePage);
   });
 
@@ -3256,9 +3269,651 @@ async function saveRule(saveBtn) {
     return;
   }
 
-  markFilterChangesSaved();
+  markChangesSaved();
   showFilterDetailView();
   await loadFilterRules(filterRulePage);
+}
+
+/*
+ * Frames tab.
+ *
+ * Two list views share the tab, Frames and Groups, and a switch above them
+ * moves between the two. Each list opens a form: one frame's details, or one
+ * group (new or existing). The two forms share one Save/Back bar,
+ * #frames-detail-actions, which is rebound whenever a form is shown.
+ *
+ * A frame joins or leaves a group only through its own Group field. The
+ * group form shows how many frames the group has but cannot add or remove
+ * one.
+ */
+
+/**
+ * The flags a device type starts with. The edit form fills them in when the
+ * owner picks a device type. This is a copy of FLAG_DEFAULTS in
+ * services/frame_service.py, so change the two together. The server stores
+ * the flags it is sent and never resets them, so this form is the only place
+ * the defaults apply.
+ */
+export const FRAME_FLAG_DEFAULTS = {
+  phone: { keepAwake: true, touchEnabled: true },
+  tablet: { keepAwake: true, touchEnabled: true },
+  desktop: { keepAwake: true, touchEnabled: true },
+  tv: { keepAwake: true, touchEnabled: false },
+  unknown: { keepAwake: true, touchEnabled: true },
+};
+
+/** How each health value the API reports reads in the list, and its class. */
+const FRAME_HEALTH = {
+  ok: {
+    label: 'OK',
+    className: 'frame-health-ok',
+    title: 'Seen recently and showing photos',
+  },
+  stale: {
+    label: 'Stale',
+    className: 'frame-health-stale',
+    title: 'Not seen for a while. The page may be closed or the device off',
+  },
+  asleep: {
+    label: 'Asleep',
+    className: 'frame-health-asleep',
+    title: 'Seen recently, but its page is hidden',
+  },
+};
+
+let framePage = 1;
+let groupPage = 1;
+// The frame open in its form, or null when none is.
+let frameEdit = null;
+// The group open in its form, or null in create mode.
+let groupEdit = null;
+// The group and the delete button waiting on the delete confirmation.
+let groupToDelete = null;
+let groupDeleteTrigger = null;
+// The configs the open group form lists, so a save can fill the form again.
+let groupFormConfigs = [];
+
+/**
+ * Shows one view of the Frames tab and the action bar that belongs to it.
+ * The lists keep the page's Save Changes bar, as the Presets tab does; the
+ * forms swap it for their own Save/Back bar.
+ *
+ * @param {'frames'|'groups'|'frame-edit'|'group-edit'} view
+ */
+export function showFramesView(view) {
+  const show = (id, visible) => {
+    document.getElementById(id).style.display = visible ? '' : 'none';
+  };
+  const listing = view === 'frames' || view === 'groups';
+  show('frames-view-switch', listing);
+  show('frame-list-view', view === 'frames');
+  show('group-list-view', view === 'groups');
+  show('frame-detail-view', view === 'frame-edit');
+  show('group-detail-view', view === 'group-edit');
+  show('main-actions', listing);
+  show('frames-detail-actions', !listing);
+  [
+    ['frames-view-frames', 'frames'],
+    ['frames-view-groups', 'groups'],
+  ].forEach(([id, name]) => {
+    const button = document.getElementById(id);
+    const selected = listing && view === name;
+    button.setAttribute('aria-pressed', String(selected));
+    button.classList.toggle('btn-primary', selected);
+    button.classList.toggle('btn-secondary', !selected);
+  });
+  hideGroupDeleteConfirm();
+}
+
+/**
+ * Rebinds the shared Save/Back bar. Replacing the buttons drops the
+ * listeners of the previous form, as the Filters tab does.
+ *
+ * @param {(saveBtn: HTMLButtonElement) => void} onSave
+ * @param {() => void} onBack
+ * @returns {HTMLButtonElement} The new Save button
+ */
+function bindFramesActions(onSave, onBack) {
+  const saveBtn = document.getElementById('frames-detail-save');
+  const backBtn = document.getElementById('frames-detail-back');
+  const newSave = saveBtn.cloneNode(true);
+  const newBack = backBtn.cloneNode(true);
+  saveBtn.parentNode.replaceChild(newSave, saveBtn);
+  backBtn.parentNode.replaceChild(newBack, backBtn);
+  newSave.addEventListener('click', () => onSave(newSave));
+  newBack.addEventListener('click', onBack);
+  newSave.disabled = false;
+  newSave.textContent = 'Save';
+  return newSave;
+}
+
+/** Builds a table cell holding text. Text goes in through textContent only. */
+function buildTextCell(text) {
+  const cell = document.createElement('td');
+  cell.textContent = text;
+  return cell;
+}
+
+/**
+ * Builds a button that opens a form or starts an action on one row.
+ *
+ * @param {string} text - the visible label
+ * @param {string} label - the accessible name, which names the row
+ * @param {string} className - classes after "btn btn-secondary btn-sm"
+ * @param {() => void} onClick
+ */
+function buildRowButton(text, label, className, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `btn btn-secondary btn-sm ${className}`;
+  button.textContent = text;
+  button.setAttribute('aria-label', label);
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+/** Wraps row buttons in the Actions cell. */
+function buildActionsCell(...buttons) {
+  const cell = document.createElement('td');
+  const wrap = document.createElement('div');
+  wrap.className = 'frames-row-actions';
+  wrap.append(...buttons);
+  cell.appendChild(wrap);
+  return cell;
+}
+
+/** Fills the pagination controls under a list from a list document. */
+function showPagination(prefix, page, meta, links) {
+  document.getElementById(`${prefix}-page-info`).textContent =
+    `Page ${page} of ${meta.pagination?.pages || 1}`;
+  document.getElementById(`${prefix}-page-prev`).disabled = !links.prev;
+  document.getElementById(`${prefix}-page-next`).disabled = !links.next;
+}
+
+/**
+ * Reads the group names, keyed by group id, so the frame list can name each
+ * frame's group.
+ *
+ * @returns {Promise<Map<string, string>|null>} null when the read failed
+ */
+async function readGroupNames() {
+  try {
+    const groups = await readAllPages('frame_groups');
+    return new Map(groups.map((g) => [g.id, g.attributes?.name || g.id]));
+  } catch (error) {
+    reportError(error, { channel: 'silent', fallback: 'Group list failed.' });
+    return null;
+  }
+}
+
+/**
+ * Reads one frame's status: its health and when it was last seen. The
+ * status list is filtered to the frame, so each row costs one read.
+ *
+ * @returns {Promise<object|null>} the status attributes, or null when the
+ *   read failed or the frame has no status
+ */
+async function readFrameStatus(frameId) {
+  try {
+    const { resources } = unwrapResourceList(
+      await fetchJsonApi(
+        buildApiUrl(
+          `frame_statuses?filter[frame]=${encodeURIComponent(frameId)}`,
+        ),
+      ),
+    );
+    return resources[0]?.attributes ?? null;
+  } catch (error) {
+    reportError(error, {
+      channel: 'silent',
+      fallback: 'Frame status failed.',
+    });
+    return null;
+  }
+}
+
+/** Builds the Health cell: a worded mark, or a dash when it is not known. */
+function buildHealthCell(status) {
+  const cell = document.createElement('td');
+  const health = FRAME_HEALTH[status?.health];
+  if (!health) {
+    cell.textContent = '\u2014';
+    return cell;
+  }
+  const mark = document.createElement('span');
+  mark.classList.add('frame-health', health.className);
+  mark.textContent = health.label;
+  mark.title = health.title;
+  cell.appendChild(mark);
+  return cell;
+}
+
+/** Builds one frame-list row. */
+function buildFrameRow(frame, groupNames, status) {
+  const row = document.createElement('tr');
+  const groupId = frame.relationships?.group?.data?.id ?? null;
+  let groupText = 'None';
+  if (groupId !== null) {
+    groupText = groupNames?.get(groupId) ?? 'Unknown group';
+  }
+  let lastSeen = '\u2014';
+  if (status) {
+    lastSeen = status.last_seen
+      ? new Date(status.last_seen).toLocaleString()
+      : 'Never';
+  }
+  const name = frame.attributes?.name || frame.id;
+  row.append(
+    buildTextCell(name),
+    buildTextCell(groupText),
+    buildHealthCell(status),
+    buildTextCell(lastSeen),
+    buildActionsCell(
+      buildRowButton('Edit', `Edit frame ${name}`, 'frame-edit-btn', () =>
+        openFrameEdit(frame.id),
+      ),
+    ),
+  );
+  return row;
+}
+
+/** Loads one page of frames, each with its health, and shows the list. */
+export async function loadFrames(page = 1) {
+  framePage = page;
+  showFramesView('frames');
+  const body = document.getElementById('frame-list-body');
+  try {
+    const { resources, meta, links } = unwrapResourceList(
+      await fetchJsonApi(buildApiUrl(`frames?page[number]=${page}`)),
+    );
+    const [groupNames, statuses] = await Promise.all([
+      readGroupNames(),
+      Promise.all(resources.map((frame) => readFrameStatus(frame.id))),
+    ]);
+    body.replaceChildren(
+      ...resources.map((frame, i) =>
+        buildFrameRow(frame, groupNames, statuses[i]),
+      ),
+    );
+    showPagination('frame', page, meta, links);
+  } catch (error) {
+    reportError(error, {
+      channel: 'view',
+      fallback: 'Failed to load frames',
+      target: body,
+      colspan: 5,
+    });
+  }
+}
+
+/**
+ * Fills the Group field: no group, then every group.
+ *
+ * @param {object[]} groups - frame_groups resources
+ * @param {string|null} selectedId - the frame's group id
+ */
+function fillGroupOptions(groups, selectedId) {
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = 'None (shows the default config)';
+  const select = document.getElementById('frame-group');
+  select.replaceChildren(
+    none,
+    ...groups.map((group) => {
+      const option = document.createElement('option');
+      option.value = group.id;
+      option.textContent = group.attributes?.name || group.id;
+      return option;
+    }),
+  );
+  select.value = selectedId ?? '';
+}
+
+/** Sets both flag boxes to the defaults of a device type. */
+export function applyFrameFlagDefaults(deviceType) {
+  const defaults = FRAME_FLAG_DEFAULTS[deviceType];
+  if (!defaults) return;
+  document.getElementById('frame-keep-awake').checked = defaults.keepAwake;
+  document.getElementById('frame-touch-enabled').checked =
+    defaults.touchEnabled;
+}
+
+/** Fills the frame form from a frames resource. */
+function applyFrameDetail(resource) {
+  frameEdit = resource;
+  const attributes = resource.attributes || {};
+  document.getElementById('frame-detail-title').textContent =
+    attributes.name || '';
+  document.getElementById('frame-name').value = attributes.name || '';
+  document.getElementById('frame-description').value =
+    attributes.description || '';
+  document.getElementById('frame-device-type').value =
+    attributes.device_type || 'unknown';
+  document.getElementById('frame-keep-awake').checked =
+    attributes.keep_awake !== false;
+  document.getElementById('frame-touch-enabled').checked =
+    attributes.touch_enabled !== false;
+}
+
+/** Opens the form for one frame. */
+export async function openFrameEdit(frameId) {
+  const view = document.getElementById('frame-detail-view');
+  const form = document.getElementById('frame-detail-form');
+  clearViewPlaceholder(view);
+  const saveBtn = bindFramesActions(saveFrame, () => loadFrames(framePage));
+  showFramesView('frame-edit');
+  frameEdit = null;
+  form.style.display = '';
+
+  let resource;
+  let groups;
+  try {
+    [resource, groups] = await Promise.all([
+      fetchJsonApi(buildApiUrl(`frames/${encodeURIComponent(frameId)}`)).then(
+        unwrapResource,
+      ),
+      readAllPages('frame_groups'),
+    ]);
+    if (!resource) throw new Error('Frame not found');
+  } catch (error) {
+    document.getElementById('frame-detail-title').textContent = '';
+    form.style.display = 'none';
+    // Nothing to save without the frame; Back still works.
+    saveBtn.disabled = true;
+    reportError(error, {
+      channel: 'view',
+      fallback: 'Failed to load the frame.',
+      target: view,
+    });
+    return;
+  }
+  applyFrameDetail(resource);
+  fillGroupOptions(groups, resource.relationships?.group?.data?.id ?? null);
+}
+
+/** Saves the frame form with a complete PUT. */
+async function saveFrame(saveBtn) {
+  if (!frameEdit) return;
+  const groupId = document.getElementById('frame-group').value;
+  const attributes = {
+    name: document.getElementById('frame-name').value.trim(),
+    description: document.getElementById('frame-description').value.trim(),
+    device_type: document.getElementById('frame-device-type').value,
+    keep_awake: document.getElementById('frame-keep-awake').checked,
+    touch_enabled: document.getElementById('frame-touch-enabled').checked,
+  };
+  let resource;
+  try {
+    resource = unwrapResource(
+      await fetchJsonApi(buildApiUrl(`frames/${frameEdit.id}`), {
+        method: 'PUT',
+        body: JSON.stringify(
+          buildResourceDocument('frames', frameEdit.id, attributes, {
+            group: {
+              data: groupId ? { type: 'frame_groups', id: groupId } : null,
+            },
+          }),
+        ),
+      }),
+    );
+  } catch (error) {
+    reportError(error, {
+      channel: 'form',
+      fallback: 'Failed to save the frame.',
+      disable: saveBtn,
+    });
+    return;
+  }
+  markChangesSaved();
+  if (resource) applyFrameDetail(resource);
+  saveBtn.textContent = 'Saved!';
+  setTimeout(() => {
+    saveBtn.textContent = 'Save';
+  }, 1500);
+}
+
+/** Reads the configs, which the group list and form name. */
+function readConfigs() {
+  return readAllPages('configs');
+}
+
+/** Builds one group-list row. */
+function buildGroupRow(group, configs) {
+  const row = document.createElement('tr');
+  const name = group.attributes?.name || group.id;
+  const configId = group.relationships?.config?.data?.id ?? null;
+  const config = configs?.find((c) => c.id === configId);
+  let configText = 'Unknown config';
+  if (config) {
+    configText = config.attributes?.name || config.id;
+    if (config.attributes?.is_active) configText += ' (default)';
+  }
+  const frameCount = group.relationships?.frames?.data?.length || 0;
+  const remove = buildRowButton(
+    '\u00d7',
+    `Delete group ${name}`,
+    'task-delete-btn group-delete-btn',
+    () => askDeleteGroup(group, name, remove),
+  );
+  row.append(
+    buildTextCell(name),
+    buildTextCell(configText),
+    buildTextCell(String(frameCount)),
+    buildActionsCell(
+      buildRowButton('Edit', `Edit group ${name}`, 'group-edit-btn', () =>
+        openGroupEdit(group.id),
+      ),
+      remove,
+    ),
+  );
+  return row;
+}
+
+/** Loads one page of groups and shows the list. */
+export async function loadGroups(page = 1) {
+  groupPage = page;
+  showFramesView('groups');
+  const body = document.getElementById('group-list-body');
+  try {
+    const { resources, meta, links } = unwrapResourceList(
+      await fetchJsonApi(buildApiUrl(`frame_groups?page[number]=${page}`)),
+    );
+    // The last group of a page was deleted: show the page before it.
+    if (resources.length === 0 && page > 1) {
+      await loadGroups(page - 1);
+      return;
+    }
+    let configs = null;
+    try {
+      configs = await readConfigs();
+    } catch (error) {
+      reportError(error, {
+        channel: 'silent',
+        fallback: 'Config list failed.',
+      });
+    }
+    body.replaceChildren(
+      ...resources.map((group) => buildGroupRow(group, configs)),
+    );
+    showPagination('group', page, meta, links);
+  } catch (error) {
+    reportError(error, {
+      channel: 'view',
+      fallback: 'Failed to load groups',
+      target: body,
+      colspan: 4,
+    });
+  }
+}
+
+/** Hides the delete confirmation and forgets the group it asked about. */
+function hideGroupDeleteConfirm() {
+  groupToDelete = null;
+  groupDeleteTrigger = null;
+  const confirmBox = document.getElementById('group-delete-confirm');
+  if (confirmBox) confirmBox.hidden = true;
+}
+
+/**
+ * Asks before a group is deleted. Its frames move to the default config, so
+ * the text says that, and nothing is sent until the owner agrees.
+ */
+function askDeleteGroup(group, name, trigger) {
+  groupToDelete = group;
+  groupDeleteTrigger = trigger;
+  document.getElementById('group-delete-confirm-text').textContent =
+    `Delete the group ${name}? Its frames move to the default config.`;
+  document.getElementById('group-delete-confirm').hidden = false;
+  // The safe answer has focus, so Enter alone cannot delete.
+  document.getElementById('group-delete-confirm-no').focus();
+}
+
+/** Sends the delete the owner agreed to. */
+async function deleteGroup() {
+  const group = groupToDelete;
+  if (!group) return;
+  hideGroupDeleteConfirm();
+  try {
+    await fetchJsonApi(buildApiUrl(`frame_groups/${group.id}`), {
+      method: 'DELETE',
+    });
+  } catch (error) {
+    // No reload on failure: the redrawn row would look like a delete that
+    // did not happen, as with presets and filters.
+    reportError(error, {
+      channel: 'action',
+      fallback: 'Failed to delete the group.',
+    });
+    return;
+  }
+  markChangesSaved();
+  await loadGroups(groupPage);
+  document.getElementById('group-new').focus();
+}
+
+/** Closes the delete confirmation without deleting. */
+function keepGroup() {
+  const trigger = groupDeleteTrigger;
+  hideGroupDeleteConfirm();
+  trigger?.focus();
+}
+
+/** Fills the group form's Config field with every config. */
+function fillGroupConfigOptions(configs, selectedId) {
+  document.getElementById('group-config').replaceChildren(
+    ...configs.map((config) => {
+      const option = document.createElement('option');
+      option.value = config.id;
+      const name = config.attributes?.name || config.id;
+      option.textContent = config.attributes?.is_active
+        ? `${name} (default)`
+        : name;
+      return option;
+    }),
+  );
+  document.getElementById('group-config').value = selectedId;
+}
+
+/** Fills the group form from a frame_groups resource. */
+function applyGroupDetail(resource, configs) {
+  groupEdit = resource;
+  const name = resource.attributes?.name || '';
+  document.getElementById('group-detail-title').textContent = name;
+  document.getElementById('group-name').value = name;
+  fillGroupConfigOptions(configs, resource.relationships?.config?.data?.id);
+  const count = resource.relationships?.frames?.data?.length || 0;
+  document.getElementById('group-frames-note').textContent =
+    `${count} ${count === 1 ? 'frame is' : 'frames are'} in this group. ` +
+    'A frame joins or leaves a group on its own Edit screen, in its Group field.';
+}
+
+/**
+ * Opens the group form: a new group for null, else the group with that id.
+ *
+ * @param {string|null} groupId
+ */
+export async function openGroupEdit(groupId = null) {
+  const view = document.getElementById('group-detail-view');
+  const form = document.getElementById('group-detail-form');
+  clearViewPlaceholder(view);
+  const saveBtn = bindFramesActions(saveGroup, () => loadGroups(groupPage));
+  showFramesView('group-edit');
+  groupEdit = null;
+  form.style.display = '';
+
+  let resource = null;
+  let configs;
+  try {
+    [resource, configs] = await Promise.all([
+      groupId === null
+        ? null
+        : fetchJsonApi(
+            buildApiUrl(`frame_groups/${encodeURIComponent(groupId)}`),
+          ).then(unwrapResource),
+      readConfigs(),
+    ]);
+    if (groupId !== null && !resource) throw new Error('Group not found');
+  } catch (error) {
+    document.getElementById('group-detail-title').textContent = '';
+    form.style.display = 'none';
+    // Nothing to save without the group or the configs; Back still works.
+    saveBtn.disabled = true;
+    reportError(error, {
+      channel: 'view',
+      fallback: 'Failed to load the group.',
+      target: view,
+    });
+    return;
+  }
+  groupFormConfigs = configs;
+  if (resource) {
+    applyGroupDetail(resource, configs);
+    return;
+  }
+  document.getElementById('group-detail-title').textContent = 'New Group';
+  document.getElementById('group-name').value = '';
+  const defaultConfig = configs.find((c) => c.attributes?.is_active);
+  fillGroupConfigOptions(configs, (defaultConfig || configs[0])?.id);
+  document.getElementById('group-frames-note').textContent =
+    'A frame joins a group on its own Edit screen, in its Group field.';
+}
+
+/** Saves the group form: POST for a new group, a complete PUT otherwise. */
+async function saveGroup(saveBtn) {
+  const creating = groupEdit === null;
+  const configId = document.getElementById('group-config').value;
+  let resource;
+  try {
+    resource = unwrapResource(
+      await fetchJsonApi(
+        buildApiUrl(creating ? 'frame_groups' : `frame_groups/${groupEdit.id}`),
+        {
+          method: creating ? 'POST' : 'PUT',
+          body: JSON.stringify(
+            buildResourceDocument(
+              'frame_groups',
+              creating ? null : groupEdit.id,
+              { name: document.getElementById('group-name').value.trim() },
+              { config: { data: { type: 'configs', id: configId } } },
+            ),
+          ),
+        },
+      ),
+    );
+  } catch (error) {
+    reportError(error, {
+      channel: 'form',
+      fallback: 'Failed to save the group.',
+      disable: saveBtn,
+    });
+    return;
+  }
+  markChangesSaved();
+  if (resource) applyGroupDetail(resource, groupFormConfigs);
+  saveBtn.textContent = 'Saved!';
+  setTimeout(() => {
+    saveBtn.textContent = 'Save';
+  }, 1500);
 }
 
 /**
@@ -3347,6 +4002,7 @@ function initSettingsModal() {
     document.getElementById('plugin-list-view').style.display = '';
     document.getElementById('main-actions').style.display = '';
     showFilterView('list');
+    showFramesView('frames');
 
     const activeTab = document.querySelector('.tab-content.active');
     const sections = activeTab.querySelectorAll('.settings-section');
@@ -3367,8 +4023,9 @@ function initSettingsModal() {
     // Ensure plugin detail stays hidden after section restore
     document.getElementById('plugin-detail-view').style.display = 'none';
     document.getElementById('plugin-detail-actions').style.display = 'none';
-    // The section restore above also revealed every Filters view.
+    // The section restore above also revealed every Filters and Frames view.
     showFilterView('list');
+    showFramesView('frames');
   });
 
   const closeModal = () => {
@@ -3450,6 +4107,17 @@ function initSettingsModal() {
       document.getElementById('plugin-detail-actions').style.display = 'none';
       document.getElementById('plugin-detail-view').style.display = 'none';
       showFilterView('list');
+      showFramesView('frames');
+
+      if (tabName === 'frames') {
+        const framesTab = document.getElementById('tab-frames');
+        document.getElementById('frame-list-view').style.display = 'none';
+        const spinner = document.createElement('div');
+        spinner.className = 'spinner';
+        framesTab.appendChild(spinner);
+        await loadFrames();
+        spinner.remove();
+      }
 
       if (tabName === 'filters') {
         const filtersTab = document.getElementById('tab-filters');
@@ -3541,6 +4209,38 @@ function initSettingsModal() {
   document
     .getElementById('plugin-page-next')
     .addEventListener('click', () => loadPlugins(pluginPage + 1));
+
+  // Frames tab controls
+  document
+    .getElementById('frames-view-frames')
+    .addEventListener('click', () => loadFrames(1));
+  document
+    .getElementById('frames-view-groups')
+    .addEventListener('click', () => loadGroups(1));
+  document
+    .getElementById('frame-page-prev')
+    .addEventListener('click', () => loadFrames(framePage - 1));
+  document
+    .getElementById('frame-page-next')
+    .addEventListener('click', () => loadFrames(framePage + 1));
+  document
+    .getElementById('group-page-prev')
+    .addEventListener('click', () => loadGroups(groupPage - 1));
+  document
+    .getElementById('group-page-next')
+    .addEventListener('click', () => loadGroups(groupPage + 1));
+  document
+    .getElementById('group-new')
+    .addEventListener('click', () => openGroupEdit(null));
+  document
+    .getElementById('group-delete-confirm-yes')
+    .addEventListener('click', deleteGroup);
+  document
+    .getElementById('group-delete-confirm-no')
+    .addEventListener('click', keepGroup);
+  document
+    .getElementById('frame-device-type')
+    .addEventListener('change', (e) => applyFrameFlagDefaults(e.target.value));
 
   // Filters tab controls
   document

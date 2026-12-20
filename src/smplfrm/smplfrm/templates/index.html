@@ -93,6 +93,7 @@
             <button class="tab-btn" data-tab="library">Library</button>
             <button class="tab-btn" data-tab="filters">Filters</button>
             <button class="tab-btn" data-tab="presets">Presets</button>
+            <button class="tab-btn" data-tab="frames">Frames</button>
             <button class="tab-btn" data-tab="plugins">Plugins</button>
             <button class="tab-btn" data-tab="tasks">Tasks</button>
             <button class="tab-btn" data-tab="about">About</button>
@@ -333,6 +334,115 @@
             </div>
         </div>
         
+        <div class="tab-content" id="tab-frames">
+            <div id="frames-view-switch" role="group" aria-label="Show frames or frame groups">
+                <button type="button" class="btn btn-primary btn-sm" id="frames-view-frames" aria-pressed="true">Frames</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="frames-view-groups" aria-pressed="false">Groups</button>
+            </div>
+            <div class="settings-section" id="frame-list-view">
+                <h3>Frames</h3>
+                <table class="task-table">
+                    <thead>
+                        <tr>
+                            <th title="Frame name">Name</th>
+                            <th title="The group this frame is in. A frame with no group shows the default config">Group</th>
+                            <th title="Whether the frame was seen recently and is showing photos">Health</th>
+                            <th title="When the frame last asked this server for anything">Last seen</th>
+                            <th title="Edit this frame">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="frame-list-body"></tbody>
+                </table>
+                <div class="task-pagination">
+                    <button class="btn btn-secondary btn-sm" id="frame-page-prev" disabled>&laquo; Prev</button>
+                    <span id="frame-page-info"></span>
+                    <button class="btn btn-secondary btn-sm" id="frame-page-next" disabled>Next &raquo;</button>
+                </div>
+            </div>
+            <div class="settings-section" id="group-list-view" style="display: none;">
+                <h3>Frame Groups</h3>
+                <table class="task-table">
+                    <thead>
+                        <tr>
+                            <th title="Group name">Name</th>
+                            <th title="The config every frame in this group shows">Config</th>
+                            <th title="Number of frames in this group">Frames</th>
+                            <th title="Edit or delete this group">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="group-list-body"></tbody>
+                </table>
+                <div id="group-delete-confirm" role="alert" hidden>
+                    <span id="group-delete-confirm-text"></span>
+                    <button type="button" class="btn btn-secondary btn-sm" id="group-delete-confirm-yes">Delete group</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="group-delete-confirm-no">Keep group</button>
+                </div>
+                <div class="task-pagination">
+                    <button class="btn btn-secondary btn-sm" id="group-page-prev" disabled>&laquo; Prev</button>
+                    <span id="group-page-info"></span>
+                    <button class="btn btn-secondary btn-sm" id="group-page-next" disabled>Next &raquo;</button>
+                </div>
+                <div class="filter-list-actions">
+                    <button class="btn btn-secondary btn-sm" id="group-new">+ New Group</button>
+                </div>
+            </div>
+            <div class="settings-section" id="frame-detail-view" style="display: none;">
+                <h3 id="frame-detail-title"></h3>
+                <div id="frame-detail-form">
+                    <div class="setting-item">
+                        <label for="frame-name" title="Name of this frame; must be different from every other frame's name">Name</label>
+                        <input type="text" id="frame-name" class="select-input" maxlength="100">
+                    </div>
+                    <div class="setting-item">
+                        <label for="frame-description" title="Optional note, such as where the frame hangs">Description</label>
+                        <input type="text" id="frame-description" class="select-input" maxlength="200">
+                    </div>
+                    <div class="setting-item">
+                        <label for="frame-device-type" title="Read from the browser when the frame first opened. Changing it fills in that type's usual switches below">Device type</label>
+                        <select id="frame-device-type" class="select-input">
+                            <option value="phone">Phone</option>
+                            <option value="tablet">Tablet</option>
+                            <option value="desktop">Desktop</option>
+                            <option value="tv">TV</option>
+                            <option value="unknown">Unknown</option>
+                        </select>
+                    </div>
+                    <div class="setting-item">
+                        <label for="frame-keep-awake" title="Keep this frame's screen on">Keep awake</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="frame-keep-awake">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <label for="frame-touch-enabled" title="Whether touch is turned on for this frame. Nothing uses it yet">Touch enabled</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="frame-touch-enabled">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="setting-item">
+                        <label for="frame-group" title="A frame with no group shows the default config. A frame in a group shows the group's config">Group</label>
+                        <select id="frame-group" class="select-input"></select>
+                    </div>
+                </div>
+            </div>
+            <div class="settings-section" id="group-detail-view" style="display: none;">
+                <h3 id="group-detail-title"></h3>
+                <div id="group-detail-form">
+                    <div class="setting-item">
+                        <label for="group-name" title="Name of this group; must be different from every other group's name">Name</label>
+                        <input type="text" id="group-name" class="select-input" maxlength="100">
+                    </div>
+                    <div class="setting-item">
+                        <label for="group-config" title="Every frame in this group shows this config">Config</label>
+                        <select id="group-config" class="select-input"></select>
+                    </div>
+                    <p class="setting-hint" id="group-frames-note"></p>
+                </div>
+            </div>
+        </div>
+
         <div class="tab-content" id="tab-plugins">
             <div class="settings-section" id="plugin-list-view">
                 <h3>Plugins</h3>
@@ -367,6 +477,11 @@
         <div class="modal-actions" id="filter-detail-actions" style="display: none;">
             <button class="btn btn-primary" id="filter-detail-save">Save</button>
             <button class="btn btn-secondary" id="filter-detail-back">Back</button>
+        </div>
+
+        <div class="modal-actions" id="frames-detail-actions" style="display: none;">
+            <button class="btn btn-primary" id="frames-detail-save">Save</button>
+            <button class="btn btn-secondary" id="frames-detail-back">Back</button>
         </div>
         
         <div class="tab-content" id="tab-tasks">
