@@ -19,6 +19,8 @@ settings_problems = SCRIPT["settings_problems"]
 expected_preset_theme = SCRIPT["expected_preset_theme"]
 redact = SCRIPT["redact"]
 pull = SCRIPT["pull"]
+UpgradeTest = SCRIPT["UpgradeTest"]
+WEATHER_HOST = SCRIPT["WEATHER_HOST"]
 UpgradeFailed = SCRIPT["UpgradeFailed"]
 
 
@@ -99,3 +101,19 @@ def test_pull_tries_again_then_gives_up(monkeypatch):
 
     assert len(calls) == 3
     assert waits == [5, 10]
+
+
+@pytest.mark.parametrize("role", [None, "web", "worker", "beat"])
+def test_app_containers_cannot_reach_the_weather_api(monkeypatch, role):
+    calls = []
+    test = UpgradeTest("v0.7.0", "smplfrm-local:latest", False, "t", 1)
+    monkeypatch.setitem(
+        UpgradeTest.run_app.__globals__,
+        "docker",
+        lambda *args, check=True: calls.append(args) or "",
+    )
+
+    test.run_app("t-app", "smplfrm-local:latest", role=role, publish=False)
+
+    args = calls[0]
+    assert args[args.index("--add-host") + 1] == f"{WEATHER_HOST}:127.0.0.1"
