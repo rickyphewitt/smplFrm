@@ -973,13 +973,13 @@ A config links one library filter and has its own filtering switch:
 
 - Turning the switch off keeps the link, so turning it on again needs nothing else.
 - `PUT` and `POST /api/v1/configs` must send both. A missing or non-boolean `library_filter_enabled` answers `400 validation_error`. A missing `library_filter` answers `400 library_filter_required`; an unknown or deleted filter, or another type, answers `400 library_filter_invalid`. Send `"data": null` for no filter.
-- A built-in preset (`smplFrm ` names) may change both without being copied, like `is_active`. Any other change to a preset is still refused.
+- A built-in preset (named `smplFrm` or starting with `smplFrm `) may change both without being copied, like `is_active`. Any other change to a preset is still refused.
 - A frame shows its frame group's config, or the active config when it has no group; that config's filter choice decides what `/api/v1/images`, `/api/v1/images_metadata`, image display and preloading serve to the frame. A caller with no frame cookie gets the active config.
 - `library_filters` `is_active` reads and writes the active config's `library_filter`; `library_filter_settings` `enabled` reads and writes its `library_filter_enabled` (below).
 
 ### Config copies and deletes
 
-- **Saving a preset.** A built-in preset (`smplFrm ` names) cannot be edited, so saving one creates a custom copy with `POST /api/v1/configs`. Name the preset in the optional `source_config` relationship (`{"data": {"type": "configs", "id": "..."}}`). The copy then takes the preset's `is_active` (the request's is ignored), and every frame group on the preset moves to the copy in the same step, so every frame that showed the preset shows the edit. A `source_config` that is not a preset answers `400 config_invalid`. At the config limit the request answers `400 config_limit_exceeded` and no group moves.
+- **Saving a preset.** A built-in preset (named `smplFrm` or starting with `smplFrm `) cannot be edited, so saving one creates a custom copy with `POST /api/v1/configs`. Name the preset in the optional `source_config` relationship (`{"data": {"type": "configs", "id": "..."}}`). The copy then takes the preset's `is_active` (the request's is ignored), and every frame group on the preset moves to the copy in the same step, so every frame that showed the preset shows the edit. A `source_config` that is not a preset answers `400 config_invalid`. At the config limit the request answers `400 config_limit_exceeded` and no group moves.
 - **Deleting a config.** `DELETE /api/v1/configs/{id}` answers `409 config_in_use` while a frame group shows the config; the `detail` names those groups, the first 5 and then "and N more". Point them at another config first.
 
 ### Library Filters

@@ -8,34 +8,64 @@ OLD_NAME = "smplFrm Default"
 NEW_NAME = "smplFrm"
 
 
-def rename(apps, old, new):
-    """Renames the one config called ``old`` to ``new``, in place.
+def free_name(Config, base):
+    """Returns ``base``, or ``base`` with a number, whichever no config has.
 
-    Only the name column changes, so the row keeps its id, whether it is
-    active, its theme, every setting the user edited, and the frame groups
-    that point at it. Config names are unique, so when a config already has
-    the target name the row is left as it is: renaming it would fail or
-    merge two configs. A missing row means the preset was already renamed or
-    removed, and there is nothing to do.
+    The names tried are "smplFrm (custom)", "smplFrm (custom 2)", and so on.
+    They stay far below the 100 characters a config name may have.
     """
-    Config = apps.get_model("smplfrm", "Config")
-    row = Config.objects.filter(name=old).first()
-    if row is None:
-        return
-    if Config.objects.filter(name=new).exists():
-        logger.warning(
-            "Config %r not renamed to %r: a config with that name exists", old, new
-        )
-        return
-    Config.objects.filter(pk=row.pk).update(name=new)
+    name, n = f"{base} (custom)", 1
+    while Config.objects.filter(name=name).exists():
+        n += 1
+        name = f"{base} (custom {n})"
+    return name
 
 
 def rename_default_preset(apps, schema_editor):
-    rename(apps, OLD_NAME, NEW_NAME)
+    """Renames the preset ``smplFrm Default`` to ``smplFrm``, in place.
+
+    Only the name column changes, so the row keeps its id, whether it is
+    active, its theme, every setting the user edited, and the frame groups
+    that point at it. A missing row means the preset was already renamed or
+    removed, and there is nothing to do.
+
+    Config names are unique, and the startup sync overwrites whichever config
+    is named ``smplFrm`` with the preset's values. So a config of the user's
+    that already has that name is renamed out of the way first, keeping its
+    id, values, active state and groups.
+    """
+    Config = apps.get_model("smplfrm", "Config")
+    preset = Config.objects.filter(name=OLD_NAME).first()
+    if preset is None:
+        return
+    taken = Config.objects.filter(name=NEW_NAME).first()
+    if taken is not None:
+        moved = free_name(Config, NEW_NAME)
+        logger.warning(
+            "A config named %r already exists; renamed it to %r so the preset "
+            "can take the name",
+            NEW_NAME,
+            moved,
+        )
+        Config.objects.filter(pk=taken.pk).update(name=moved)
+    Config.objects.filter(pk=preset.pk).update(name=NEW_NAME)
 
 
 def restore_default_preset(apps, schema_editor):
-    rename(apps, NEW_NAME, OLD_NAME)
+    """Gives the preset ``smplFrm`` its old name back when that name is free.
+
+    A user config that the forward step renamed out of the way keeps its new
+    name; there is no record of its old one, so the reverse leaves it alone.
+
+    shortcut: the startup sync recreates ``smplFrm`` right after a reverse, so
+    going back and forward again leaves two presets. Rolling back an upgrade
+    means restoring the backup, not reversing this migration.
+    """
+    Config = apps.get_model("smplfrm", "Config")
+    preset = Config.objects.filter(name=NEW_NAME).first()
+    if preset is None or Config.objects.filter(name=OLD_NAME).exists():
+        return
+    Config.objects.filter(pk=preset.pk).update(name=OLD_NAME)
 
 
 class Migration(migrations.Migration):

@@ -9,6 +9,8 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
+from smplfrm.services.config_service import ConfigService
+
 APP = "smplfrm"
 BEFORE = [(APP, "0021_frame_group")]
 AFTER = [(APP, "0022_rename_default_preset")]
@@ -64,21 +66,67 @@ class TestRenameDefaultPresetMigration(TransactionTestCase):
         self.assertEqual(FrameGroup.objects.get(pk=group.pk).config_id, preset.pk)
         self.assertEqual(self.names(new_apps), ["custom-1", "smplFrm", "smplFrm Info"])
 
-    def test_existing_smplfrm_config_is_left_and_nothing_is_merged(self):
+    def test_user_config_named_smplfrm_is_moved_aside_and_survives_the_sync(self):
         apps, Config = self.old_models()
-        old = Config.objects.create(name="smplFrm Default", is_active=True)
-        taken = Config.objects.create(name="smplFrm")
+        preset = Config.objects.create(name="smplFrm Default")
+        mine = Config.objects.create(
+            name="smplFrm",
+            is_active=True,
+            display_clock=False,
+            image_refresh_interval=999,
+            plugins=["weather"],
+            description="mine",
+        )
+        group = apps.get_model(APP, "FrameGroup").objects.create(
+            name="Kitchen", config=mine
+        )
 
         with self.assertLogs(
             "smplfrm.migrations.0022_rename_default_preset", level="WARNING"
         ) as logs:
             new_apps = self.migrate(AFTER)
+        # The startup sync runs after every migrate; it must not touch the
+        # user's config.
+        ConfigService().sync_presets()
 
-        self.assertIn("not renamed", logs.output[0])
+        self.assertIn("renamed it to 'smplFrm (custom)'", logs.output[0])
         Config = new_apps.get_model(APP, "Config")
-        self.assertEqual(Config.objects.get(pk=old.pk).name, "smplFrm Default")
-        self.assertEqual(Config.objects.get(pk=taken.pk).name, "smplFrm")
-        self.assertEqual(Config.objects.count(), 2)
+        kept = Config.objects.get(pk=mine.pk)
+        self.assertEqual(kept.name, "smplFrm (custom)")
+        self.assertTrue(kept.is_active)
+        self.assertFalse(kept.display_clock)
+        self.assertEqual(kept.image_refresh_interval, 999)
+        self.assertEqual(kept.plugins, ["weather"])
+        self.assertEqual(kept.description, "mine")
+        FrameGroup = new_apps.get_model(APP, "FrameGroup")
+        self.assertEqual(FrameGroup.objects.get(pk=group.pk).config_id, mine.pk)
+        self.assertEqual(Config.objects.get(name="smplFrm").pk, preset.pk)
+        self.assertFalse(Config.objects.filter(name="smplFrm Default").exists())
+        self.assertEqual(Config.objects.filter(name__startswith="smplFrm").count(), 5)
+
+    def test_moved_aside_name_skips_names_that_are_taken(self):
+        apps, Config = self.old_models()
+        Config.objects.create(name="smplFrm Default")
+        mine = Config.objects.create(name="smplFrm")
+        Config.objects.create(name="smplFrm (custom)")
+        Config.objects.create(name="smplFrm (custom 2)")
+
+        new_apps = self.migrate(AFTER)
+
+        Config = new_apps.get_model(APP, "Config")
+        self.assertEqual(Config.objects.get(pk=mine.pk).name, "smplFrm (custom 3)")
+
+    def test_reverse_leaves_the_moved_aside_user_config_alone(self):
+        apps, Config = self.old_models()
+        preset = Config.objects.create(name="smplFrm Default")
+        mine = Config.objects.create(name="smplFrm")
+        self.migrate(AFTER)
+
+        old_apps = self.migrate(BEFORE)
+
+        Config = old_apps.get_model(APP, "Config")
+        self.assertEqual(Config.objects.get(pk=preset.pk).name, "smplFrm Default")
+        self.assertEqual(Config.objects.get(pk=mine.pk).name, "smplFrm (custom)")
 
     def test_renamed_or_deleted_preset_is_left_alone(self):
         apps, Config = self.old_models()
