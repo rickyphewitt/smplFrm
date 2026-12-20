@@ -82,6 +82,10 @@
             <span>Settings changed elsewhere</span>
             <button class="btn btn-primary" id="settings-reload-now">Reload now</button>
         </div>
+        <div class="setting-item" id="config-picker-item">
+            <label for="setting-config-picker" title="Choose which config these settings change. This frame keeps showing its own config">Editing</label>
+            <select id="setting-config-picker" class="select-input"></select>
+        </div>
         
         <div class="modal-tabs">
             <button class="tab-btn active" data-tab="display">Display</button>
@@ -107,10 +111,11 @@
                 <div class="setting-item">
                     <label for="setting-force-date-path" title="Use the file path (YYYY/MM) to determine the photo date instead of EXIF data">Photo Date From File Path</label>
                     <label class="toggle-switch">
-                        <input type="checkbox" id="setting-force-date-path">
+                        <input type="checkbox" id="setting-force-date-path" aria-describedby="setting-force-date-path-hint">
                         <span class="slider"></span>
                     </label>
                 </div>
+                <p class="setting-hint" id="setting-force-date-path-hint" hidden>Set by the default config.<span class="setting-hint-unavailable" hidden> (default config unavailable)</span> <button type="button" class="edit-default-config">Edit default config</button></p>
                 <div class="setting-item">
                     <label for="setting-clock" title="Display the current date and time">Show Date And Time</label>
                     <label class="toggle-switch">
@@ -190,10 +195,11 @@
                 <div class="setting-item">
                     <label for="setting-cache-timeout" title="Seconds until an image is removed from the cache">Cache Timeout</label>
                     <div class="number-input">
-                        <input type="number" id="setting-cache-timeout" min="0" max="604800">
+                        <input type="number" id="setting-cache-timeout" min="0" max="604800" aria-describedby="setting-cache-timeout-hint">
                         <span>sec</span>
                     </div>
                 </div>
+                <p class="setting-hint" id="setting-cache-timeout-hint" hidden>Set by the default config.<span class="setting-hint-unavailable" hidden> (default config unavailable)</span> <button type="button" class="edit-default-config">Edit default config</button></p>
             </div>
             <div class="settings-section">
                 <h3>Maintenance</h3>
@@ -228,7 +234,7 @@
                             <th title="Filter name">Name</th>
                             <th title="Filter description">Description</th>
                             <th title="Number of rules in this filter">Rules</th>
-                            <th title="Whether this is the active filter">Status</th>
+                            <th title="Whether the config being edited uses this filter">Status</th>
                             <th title="Edit or delete this filter">Actions</th>
                         </tr>
                     </thead>
@@ -313,7 +319,7 @@
                         <tr>
                             <th title="Preset configuration name">Name</th>
                             <th title="Preset configuration description">Description</th>
-                            <th title="Whether this preset is currently active">Status</th>
+                            <th title="Whether this config is the default config">Status</th>
                             <th title="Delete this preset configuration">Delete</th>
                         </tr>
                     </thead>

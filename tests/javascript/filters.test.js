@@ -1,6 +1,8 @@
 /**
  * Filters tab: the filtering switch, the filter list, the filter detail view,
- * and the rule editor.
+ * and the rule editor. The switch, the Active badge and the Active box all
+ * belong to the config the settings window edits, chosen in the config
+ * picker; it starts as the config this frame shows.
  *
  * Uses the real template markup (Django tags stripped) and a small in-memory
  * fake of the library filter API, so each test drives the UI the way an
@@ -17,6 +19,9 @@ const TEMPLATE_PATH = resolve(
 );
 const MAIN_PATH = '../../src/smplfrm/smplfrm/static/main.js';
 const PAGE_SIZE = 5;
+// The config this frame shows, rendered into data-config-id.
+const FRAME_CONFIG_ID = 'config0000000001';
+const OTHER_CONFIG_ID = 'config0000000002';
 
 function loadTemplateHtml() {
   const raw = readFileSync(TEMPLATE_PATH, 'utf-8')
@@ -28,7 +33,24 @@ function loadTemplateHtml() {
 /** In-memory stand-in for the parts of the API the Filters tab uses. */
 function createFakeApi() {
   const state = {
-    settings: { id: 'settings00000001', enabled: false },
+    // The first config is the active one, so a filter's is_active means
+    // "this config links it", as on the server.
+    configs: [
+      {
+        id: FRAME_CONFIG_ID,
+        name: 'custom-frame',
+        is_active: true,
+        enabled: false,
+        filterId: null,
+      },
+      {
+        id: OTHER_CONFIG_ID,
+        name: 'custom-other',
+        is_active: false,
+        enabled: false,
+        filterId: null,
+      },
+    ],
     filters: [],
     rules: [],
     tags: [],
@@ -43,13 +65,32 @@ function createFakeApi() {
 
   const ruleType = 'tag_library_filter_rules';
 
+  const activeConfig = () => state.configs.find((c) => c.is_active);
+
+  const configResource = (c) => ({
+    type: 'configs',
+    id: c.id,
+    attributes: {
+      name: c.name,
+      is_active: c.is_active,
+      theme: 'gallery',
+      plugins: [],
+      library_filter_enabled: c.enabled,
+    },
+    relationships: {
+      library_filter: {
+        data: c.filterId ? { type: 'library_filters', id: c.filterId } : null,
+      },
+    },
+  });
+
   const filterResource = (f) => ({
     type: 'library_filters',
     id: f.id,
     attributes: {
       name: f.name,
       description: f.description,
-      is_active: f.is_active,
+      is_active: activeConfig().filterId === f.id,
       created: '2026-11-23T00:00:00Z',
       updated: '2026-11-23T00:00:00Z',
     },
@@ -108,29 +149,22 @@ function createFakeApi() {
     const attrs = body?.data?.attributes || {};
     const rels = body?.data?.relationships || {};
 
-    if (resource === 'library_filter_settings') {
-      if (method === 'GET') {
+    if (resource === 'configs') {
+      if (method === 'GET' && !id) {
         return {
           status: 200,
-          body: page([state.settings], 1, (s) => ({
-            type: 'library_filter_settings',
-            id: s.id,
-            attributes: { enabled: s.enabled },
-          })),
+          body: page(state.configs, pageNumber, configResource),
         };
       }
+      const config = state.configs.find((c) => c.id === id);
+      if (!config) return forbidden();
+      if (method === 'GET') {
+        return { status: 200, body: { data: configResource(config) } };
+      }
       if (method === 'PUT') {
-        state.settings.enabled = attrs.enabled;
-        return {
-          status: 200,
-          body: {
-            data: {
-              type: 'library_filter_settings',
-              id: state.settings.id,
-              attributes: { enabled: state.settings.enabled },
-            },
-          },
-        };
+        config.enabled = attrs.library_filter_enabled;
+        config.filterId = rels.library_filter?.data?.id ?? null;
+        return { status: 200, body: { data: configResource(config) } };
       }
     }
 
@@ -161,15 +195,16 @@ function createFakeApi() {
             'A library filter needs at least one rule before it can be active',
           );
         }
-        if (attrs.is_active) {
-          state.filters.forEach((f) => (f.is_active = false));
-        }
         Object.assign(target, {
           name: attrs.name,
           description: attrs.description ?? '',
-          is_active: !!attrs.is_active,
         });
         if (!filter) state.filters.push(target);
+        if (attrs.is_active) {
+          activeConfig().filterId = target.id;
+        } else if (activeConfig().filterId === target.id) {
+          activeConfig().filterId = null;
+        }
         return {
           status: method === 'POST' ? 201 : 200,
           body: { data: filterResource(target) },
@@ -217,10 +252,6 @@ function createFakeApi() {
       if (method === 'DELETE') {
         if (!rule) return forbidden();
         state.rules = state.rules.filter((r) => r !== rule);
-        if (!state.rules.some((r) => r.filterId === rule.filterId)) {
-          const parent = state.filters.find((f) => f.id === rule.filterId);
-          if (parent) parent.is_active = false;
-        }
         return { status: 204 };
       }
     }
@@ -279,13 +310,9 @@ function createFakeApi() {
       return tag;
     },
     addFilter(name, { description = '', isActive = false, tags = [] } = {}) {
-      const filter = {
-        id: newId('filter'),
-        name,
-        description,
-        is_active: isActive,
-      };
+      const filter = { id: newId('filter'), name, description };
       state.filters.push(filter);
+      if (isActive) activeConfig().filterId = filter.id;
       tags.forEach((tag) =>
         state.rules.push({
           id: newId('rule'),
@@ -373,6 +400,9 @@ describe('Filters tab', () => {
       plugins: [],
     };
 
+    document.getElementById('settings-modal').dataset.configId =
+      FRAME_CONFIG_ID;
+
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const mod = await import(MAIN_PATH);
     mod.init();
@@ -406,9 +436,10 @@ describe('Filters tab', () => {
       expect(
         api.callsTo('GET', 'library_filters')[0].params.get('page[number]'),
       ).toBe('1');
-      // The setup card reads the shown config, so only the tab reads the
-      // switch.
-      expect(api.callsTo('GET', 'library_filter_settings')).toHaveLength(1);
+      // The switch is read from the config this frame shows.
+      expect(
+        api.callsTo('GET', `configs/${FRAME_CONFIG_ID}`).length,
+      ).toBeGreaterThan(0);
     });
 
     it('returns to the list view when the tab is left and reopened', async () => {
@@ -428,7 +459,7 @@ describe('Filters tab', () => {
 
   describe('filtering switch', () => {
     it('shows the stored value', async () => {
-      api.state.settings.enabled = true;
+      api.state.configs[0].enabled = true;
 
       await openFiltersTab();
 
@@ -442,21 +473,19 @@ describe('Filters tab', () => {
       toggle($('filter-enabled-toggle'), true);
 
       await vi.waitFor(() => expect(changesSaved()).toBe(true));
-      expect(api.state.settings.enabled).toBe(true);
-      const [put] = api.callsTo(
-        'PUT',
-        'library_filter_settings/settings00000001',
-      );
+      expect(api.state.configs[0].enabled).toBe(true);
+      const [put] = api.callsTo('PUT', `configs/${FRAME_CONFIG_ID}`);
       expect(put.body.data).toMatchObject({
-        type: 'library_filter_settings',
-        id: 'settings00000001',
-        attributes: { enabled: true },
+        type: 'configs',
+        id: FRAME_CONFIG_ID,
+        attributes: { name: 'custom-frame', library_filter_enabled: true },
+        relationships: { library_filter: { data: null } },
       });
     });
 
     it('reverts and shows a toast when saving fails', async () => {
       await openFiltersTab();
-      api.fail('PUT', 'library_filter_settings', 500);
+      api.fail('PUT', 'configs', 500);
 
       toggle($('filter-enabled-toggle'), true);
 
@@ -470,7 +499,7 @@ describe('Filters tab', () => {
     });
 
     it('is disabled with a message when it cannot load', async () => {
-      api.fail('GET', 'library_filter_settings', 500);
+      api.fail('GET', 'configs/', 500);
 
       await openFiltersTab();
 
@@ -478,6 +507,65 @@ describe('Filters tab', () => {
       expect($('filter-switch-item').textContent).toContain(
         'Failed to load the filtering setting',
       );
+    });
+  });
+
+  describe('picked config', () => {
+    async function pickOther() {
+      click($('logo-icon'));
+      await vi.waitFor(() =>
+        expect($('setting-config-picker').options.length).toBe(2),
+      );
+      await openFiltersTab();
+      $('setting-config-picker').value = OTHER_CONFIG_ID;
+      $('setting-config-picker').dispatchEvent(
+        new window.Event('change', { bubbles: true }),
+      );
+      await vi.waitFor(() =>
+        expect(api.callsTo('GET', `configs/${OTHER_CONFIG_ID}`)).toHaveLength(
+          1,
+        ),
+      );
+      await vi.waitFor(() =>
+        expect($('filter-enabled-toggle').disabled).toBe(false),
+      );
+    }
+
+    it("shows the picked config's switch and filter", async () => {
+      const frame = api.addTag('Frame');
+      api.addFilter('Frame filter', { isActive: true, tags: [frame] });
+      const theirs = api.addFilter('Their filter', { tags: [frame] });
+      api.state.configs[1].enabled = true;
+      api.state.configs[1].filterId = theirs.id;
+
+      await pickOther();
+
+      await vi.waitFor(() =>
+        expect(
+          rowFor('Their filter').querySelector('.badge-active'),
+        ).not.toBeNull(),
+      );
+      expect($('filter-enabled-toggle').checked).toBe(true);
+      expect(rowFor('Frame filter').querySelector('.badge-active')).toBeNull();
+    });
+
+    it('changes the switch and the filter on the picked config only', async () => {
+      const frame = api.addTag('Frame');
+      const ready = api.addFilter('Ready', { tags: [frame] });
+      await pickOther();
+
+      toggle($('filter-enabled-toggle'), true);
+      await vi.waitFor(() => expect(api.state.configs[1].enabled).toBe(true));
+      click(rowFor('Ready').querySelector('.filter-activate-btn'));
+      await vi.waitFor(() =>
+        expect(api.state.configs[1].filterId).toBe(ready.id),
+      );
+
+      expect(api.state.configs[0]).toMatchObject({
+        enabled: false,
+        filterId: null,
+      });
+      expect(api.callsTo('PUT', `configs/${FRAME_CONFIG_ID}`)).toHaveLength(0);
     });
   });
 
@@ -559,12 +647,11 @@ describe('Filters tab', () => {
       await vi.waitFor(() =>
         expect(rowFor('Ready').querySelector('.badge-active')).not.toBeNull(),
       );
-      const [put] = api.callsTo('PUT', `library_filters/${ready.id}`);
-      expect(put.body.data.attributes).toEqual({
-        name: 'Ready',
-        description: 'd',
-        is_active: true,
+      const [put] = api.callsTo('PUT', `configs/${FRAME_CONFIG_ID}`);
+      expect(put.body.data.relationships).toEqual({
+        library_filter: { data: { type: 'library_filters', id: ready.id } },
       });
+      expect(api.callsTo('PUT', `library_filters/${ready.id}`)).toHaveLength(0);
       expect(rowFor('Old').querySelector('.badge-active')).toBeNull();
       expect(changesSaved()).toBe(true);
     });
@@ -573,7 +660,7 @@ describe('Filters tab', () => {
       const frame = api.addTag('Frame');
       api.addFilter('Ready', { tags: [frame] });
       await openFiltersTab();
-      api.fail('PUT', 'library_filters', 400, 'rule_required', 'Needs a rule');
+      api.fail('PUT', 'configs', 400, 'rule_required', 'Needs a rule');
 
       click(rowFor('Ready').querySelector('.filter-activate-btn'));
 
@@ -714,8 +801,12 @@ describe('Filters tab', () => {
       expect(put.body.data).toEqual({
         type: 'library_filters',
         id: mine.id,
-        attributes: { name: 'Renamed', description: '', is_active: true },
+        attributes: { name: 'Renamed', description: '', is_active: false },
       });
+      // The Active box links the filter on the edited config.
+      await vi.waitFor(() =>
+        expect(api.state.configs[0].filterId).toBe(mine.id),
+      );
       await vi.waitFor(() =>
         expect($('filter-detail-title').textContent).toBe('Renamed'),
       );

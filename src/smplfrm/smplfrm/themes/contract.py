@@ -45,6 +45,10 @@ IDS = [
     "close-modal",
     "settings-changed-notice",
     "settings-reload-now",
+    "config-picker-item",
+    "setting-config-picker",
+    "setting-cache-timeout-hint",
+    "setting-force-date-path-hint",
     "cancel-settings",
     "save-settings",
     "error-message",
@@ -143,6 +147,8 @@ CLASSES = [
     "setup-card-steps",
     "setup-card-path",
     "fullscreen-btn",
+    "setting-hint",
+    "edit-default-config",
 ]
 
 # Shared control classes in templates/index.html. Both shipped themes style
