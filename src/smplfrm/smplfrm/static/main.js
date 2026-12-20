@@ -73,9 +73,20 @@ let closeSettingsWindow = () => {};
  * The config the settings form edits, chosen in the config picker. Each
  * time the window opens it starts as the config this frame shows
  * (data-config-id). Picking another config links nothing: the frame keeps
- * showing its own config, and only Activate or a frame group changes that.
+ * showing its own config, and only Make default or a frame group changes
+ * that.
  */
 let pickedConfigId = null;
+
+/**
+ * Counts form loads. A load whose number is no longer the latest drops its
+ * answer, so two quick picks can never fill the form with one config while
+ * the picker names another.
+ */
+let pickToken = 0;
+
+/** True while the form waits for a config; the picker stays off till then. */
+let formLoading = false;
 
 /** Tabs whose settings do not belong to one config hide the picker. */
 const CONFIG_PICKER_HIDDEN_TABS = ['presets', 'tasks', 'about'];
@@ -137,8 +148,15 @@ export async function loadConfigPicker() {
         return option;
       }),
     );
+    // The picked config was deleted (on the Presets tab, or elsewhere):
+    // go back to this frame's config and load it.
+    const pickedGone =
+      pickedConfigId !== null &&
+      !configs.some((config) => config.id === pickedConfigId);
+    if (pickedGone) pickedConfigId = null;
     picker.value = editedConfigId();
-    picker.disabled = false;
+    picker.disabled = formLoading;
+    if (pickedGone) await loadConfig();
   } catch (error) {
     const picker = document.getElementById('setting-config-picker');
     if (picker) picker.disabled = true;
@@ -186,11 +204,15 @@ async function readDefaultConfig() {
  * @param {object|null} defaults - the default config's attributes
  */
 function lockDefaultOnlyFields(editingDefault, defaults) {
-  if (!editingDefault && defaults) {
-    document.getElementById('setting-cache-timeout').value =
-      defaults.image_cache_timeout;
-    document.getElementById('setting-force-date-path').checked =
-      defaults.force_date_from_path;
+  if (!editingDefault) {
+    // With no default config to read, the fields show nothing rather than
+    // the edited config's own values under "Set by the default config".
+    document.getElementById('setting-cache-timeout').value = defaults
+      ? defaults.image_cache_timeout
+      : '';
+    document.getElementById('setting-force-date-path').checked = defaults
+      ? defaults.force_date_from_path
+      : false;
   }
   DEFAULT_ONLY_FIELDS.forEach((id) => {
     const input = document.getElementById(id);
@@ -206,7 +228,11 @@ function lockDefaultOnlyFields(editingDefault, defaults) {
       control.title = DEFAULT_ONLY_TITLE;
     }
     const hint = document.getElementById(`${id}-hint`);
-    if (hint) hint.hidden = editingDefault;
+    if (hint) {
+      hint.hidden = editingDefault;
+      const unavailable = hint.querySelector('.setting-hint-unavailable');
+      if (unavailable) unavailable.hidden = editingDefault || !!defaults;
+    }
   });
 }
 
@@ -232,6 +258,8 @@ function showConfigPickerFor(tabName) {
 async function pickConfig(configId) {
   pickedConfigId = configId;
   await loadConfig();
+  // A later pick took over; it reloads the open tab itself.
+  if (pickedConfigId !== configId) return;
   const tabName = document.querySelector('.tab-btn.active')?.dataset.tab;
   if (tabName === 'plugins') await loadPlugins(pluginPage);
   if (tabName === 'filters') {
@@ -1498,13 +1526,39 @@ export async function loadConfig() {
   const modal = document.getElementById('settings-modal');
   const configId = editedConfigId();
   const saveBtn = document.getElementById('save-settings');
+  const picker = document.getElementById('setting-config-picker');
+  const token = ++pickToken;
+  const stale = () => token !== pickToken;
+
+  // Nothing can be saved, and no other config picked, until this config's
+  // values are in the form.
+  modal.dataset.configLoaded = 'false';
+  formLoading = true;
+  if (saveBtn) saveBtn.disabled = true;
+  if (picker) picker.disabled = true;
 
   try {
     const doc = await fetchJsonApi(buildApiUrl(`configs/${configId}`));
+    if (stale()) return;
     const resource = unwrapResource(doc);
     if (!resource) throw new Error('Failed to load config');
 
     const config = { id: resource.id, ...resource.attributes };
+
+    // The default config's values are read before the form is touched, so
+    // a load that loses the race leaves no half-filled form behind.
+    let defaults = null;
+    if (!config.is_active) {
+      try {
+        defaults = (await readDefaultConfig())?.attributes ?? null;
+      } catch (error) {
+        reportError(error, {
+          channel: 'silent',
+          fallback: 'Default config lookup failed.',
+        });
+      }
+      if (stale()) return;
+    }
 
     modal.dataset.configName = config.name;
     modal.dataset.configPlugins = JSON.stringify(config.plugins || []);
@@ -1527,15 +1581,6 @@ export async function loadConfig() {
       defaultConfigId = config.id;
       lockDefaultOnlyFields(true, null);
     } else {
-      let defaults = null;
-      try {
-        defaults = (await readDefaultConfig())?.attributes ?? null;
-      } catch (error) {
-        reportError(error, {
-          channel: 'silent',
-          fallback: 'Default config lookup failed.',
-        });
-      }
       lockDefaultOnlyFields(false, defaults);
     }
     _pendingStoredTheme = config.theme;
@@ -1545,6 +1590,7 @@ export async function loadConfig() {
     modal.dataset.configLoaded = 'true';
     if (saveBtn) saveBtn.disabled = false;
   } catch (error) {
+    if (stale()) return;
     // No settings input carries a server-rendered value, so a failed load
     // leaves every field blank. Saving from that state would submit an empty
     // plugin list and null intervals, so the form is marked unloaded and
@@ -1556,6 +1602,13 @@ export async function loadConfig() {
       fallback: 'Failed to load settings. Close and reopen settings to retry.',
       target: settingsBody(modal),
     });
+  } finally {
+    // Only the latest load hands the picker back. A picker with no options
+    // stays off: its own list read failed or has not filled it yet.
+    if (!stale()) {
+      formLoading = false;
+      if (picker && picker.options.length > 0) picker.disabled = false;
+    }
   }
 }
 
@@ -2351,6 +2404,8 @@ export async function loadPresets(page = 1) {
             ),
           });
           cell.dataset.original = value;
+          // The picker shows config names.
+          loadConfigPicker();
         } catch (error) {
           // The cell holds the rejected text, so it has to go back to the last
           // value the server accepted or the row would misreport the config.
@@ -2420,6 +2475,8 @@ export async function loadPresets(page = 1) {
           return;
         }
         loadPresets(presetPage);
+        // The picker may list, or even edit, the deleted config.
+        loadConfigPicker();
       });
     });
 
@@ -2922,6 +2979,14 @@ export async function openFilterDetail(filterId = null) {
 }
 
 /** Saves the detail view: POST in create mode, full PUT otherwise. */
+/**
+ * Saves the filter detail view.
+ *
+ * shortcut: this is two requests with no rollback: the filter PUT (name,
+ * description) and, when the Active box changed, the picked config's PUT.
+ * If the second fails, the first is already stored and the form shows the
+ * error. Upgrade to one server-side step if partial saves show up.
+ */
 async function saveFilter(saveBtn) {
   const creating = filterDetail === null;
   const wantLinked = document.getElementById('filter-active').checked;
@@ -3356,9 +3421,18 @@ function initSettingsModal() {
     btn.addEventListener('click', async () => {
       const tabName = btn.dataset.tab;
 
+      const leftTab = document.querySelector('.tab-btn.active')?.dataset.tab;
       tabBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       showConfigPickerFor(tabName);
+      // Presets can rename, delete or add configs, so the picker reads the
+      // list again before it shows.
+      if (
+        leftTab === 'presets' &&
+        !CONFIG_PICKER_HIDDEN_TABS.includes(tabName)
+      ) {
+        loadConfigPicker();
+      }
 
       document.querySelectorAll('.tab-content').forEach((content) => {
         content.classList.remove('active');

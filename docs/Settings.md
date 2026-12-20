@@ -6,7 +6,7 @@ The settings modal is opened by clicking the SmplFrm icon on the display, or by 
 
 The **Editing** picker above the tabs names the config the Display, Images, Library, Filters and Plugins tabs change. It opens on the config this frame shows, marked **(this frame)**; the default config is marked **(default)**, or **(this frame, default)** when they are the same. The list shows this frame's config first, then the default config, then the rest. Pick another config to change it from this frame. Picking changes nothing by itself: this frame keeps showing its own config, and no frame group moves. To change which config ungrouped frames show, use **Make default** on the Presets tab. Picking another config drops edits you have not saved. Each time the window opens, the picker starts on this frame's config again. The picker is hidden on the Presets, Tasks and About tabs.
 
-**Cache Timeout** and **Date From File Path** apply to every frame and come from the default config. While another config is picked, they show the default config's values, greyed out, with the line **Set by the default config.** under each. Its **Edit default config** link switches the picker to the default config. Saving another config leaves these two values as they were.
+**Cache Timeout** and **Date From File Path** apply to every frame and come from the default config. While another config is picked, they show the default config's values, greyed out, with the line **Set by the default config.** under each. Its **Edit default config** link switches the picker to the default config. If the default config cannot be read, the fields are empty and the line adds **(default config unavailable)**. Saving another config from the settings window leaves these two values as they were.
 
 The mouse cursor hides after 30 seconds without movement and comes back as soon as the mouse moves or clicks. It always stays visible while the settings modal is open.
 
@@ -33,7 +33,7 @@ The Display tab controls what information is shown on the photo frame overlay.
 | Setting | Description |
 |---------|-------------|
 | Show Photo Date | Display the date (Month, Year) of the photo. See [Photo dates](#photo-dates) for where it comes from. A photo with no date shows only the camera icon. |
-| Date From File Path | Use only the file path (YYYY/MM) for the photo date, and ignore EXIF data. See [Photo dates](#photo-dates). |
+| Date From File Path | Use only the file path (YYYY/MM) for the photo date, and ignore EXIF data. See [Photo dates](#photo-dates). Takes effect only on the default config. |
 | Show Date And Time | Display the current date and time. |
 | Timezone | Timezone for the clock display. Searchable input with all IANA timezones. The [nightly rescan](#nightly-rescan) uses `SMPL_FRM_TIMEZONE` instead. |
 | Theme | Visual theme for the display and settings panel. Populated from the server's theme registry. Takes effect on reload after saving. |
@@ -77,7 +77,7 @@ The Library tab provides cache configuration and maintenance tasks for managing 
 
 | Setting | Description | Range |
 |---------|-------------|-------|
-| Cache Timeout | How long (in seconds) a processed image stays in the cache before being evicted. | 0 – 604800 |
+| Cache Timeout | How long (in seconds) a processed image stays in the cache before being evicted. Takes effect only on the default config. | 0 – 604800 |
 
 ### Maintenance
 

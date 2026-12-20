@@ -72,6 +72,7 @@ function createFakeApi() {
       makeConfig('cfgextra00000006', 'custom-6'),
     ],
     calls: [],
+    holds: [],
     nextCopy: 1,
   };
 
@@ -100,7 +101,17 @@ function createFakeApi() {
     const n = Number(params.get('page[number]') || 1);
     if (type === 'configs') {
       if (method === 'GET' && !id) {
+        if (state.failList) {
+          return {
+            status: 500,
+            body: { errors: [{ status: '500', detail: 'Down' }] },
+          };
+        }
         return { status: 200, body: page(state.configs, n, resource) };
+      }
+      if (method === 'DELETE') {
+        state.configs = state.configs.filter((c) => c.id !== id);
+        return { status: 204, body: null };
       }
       if (method === 'POST') {
         const sourceId = body.data.relationships.source_config.data.id;
@@ -154,6 +165,15 @@ function createFakeApi() {
     const body = options.body ? JSON.parse(options.body) : undefined;
     state.calls.push({ method, path, body });
     const result = handle(method, path, parsed.searchParams, body);
+    // A held read answers only when the test releases it, so tests can
+    // make answers arrive late or out of order.
+    const holdIndex = state.holds.findIndex(
+      (h) => h.method === method && h.path === path,
+    );
+    if (holdIndex >= 0) {
+      const [hold] = state.holds.splice(holdIndex, 1);
+      await hold.gate;
+    }
     return {
       ok: result.status >= 200 && result.status < 300,
       status: result.status,
@@ -164,7 +184,14 @@ function createFakeApi() {
 
   const writes = () => state.calls.filter((c) => c.method !== 'GET');
   const config = (id) => state.configs.find((c) => c.id === id);
-  return { state, fetchImpl, writes, config };
+  /** Holds the next matching request; returns the function that frees it. */
+  const hold = (method, path) => {
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    state.holds.push({ method, path, gate });
+    return release;
+  };
+  return { state, fetchImpl, writes, config, hold };
 }
 
 describe('config picker', () => {
@@ -356,6 +383,17 @@ describe('config picker', () => {
     const post = api.writes().find((c) => c.method === 'POST');
     expect(post.body.data.relationships.source_config.data.id).toBe(PRESET);
     expect($('settings-modal').dataset.configId).toBe(FRAME);
+
+    // The form now edits the copy, so a second Save updates it.
+    const copyId = post && api.state.configs.at(-1).id;
+    await vi.waitFor(() =>
+      expect($('setting-config-picker').value).toBe(copyId),
+    );
+    click($('save-settings'));
+    await vi.waitFor(() => expect(api.writes()).toHaveLength(2));
+    const second = api.writes()[1];
+    expect(second.method).toBe('PUT');
+    expect(second.path).toBe(`configs/${copyId}`);
   });
 
   it('moves this frame to the copy when it showed the preset', async () => {
@@ -379,6 +417,7 @@ describe('config picker', () => {
       global.fetch = failingFetch();
 
       await expect(mod.loadConfigPicker()).resolves.toBeUndefined();
+      expect(global.fetch).not.toHaveBeenCalled();
     });
 
     it('does not fail when the picker is gone before the read fails', async () => {
@@ -405,6 +444,12 @@ describe('config picker', () => {
 
   describe('settings only the default config sets', () => {
     const fields = ['setting-cache-timeout', 'setting-force-date-path'];
+
+    it('point screen readers at their hint line', () => {
+      for (const id of fields) {
+        expect($(id).getAttribute('aria-describedby')).toBe(`${id}-hint`);
+      }
+    });
 
     it('are greyed out with a tooltip and a hint while another config is edited', async () => {
       // This frame's config is not the default one.
@@ -492,6 +537,141 @@ describe('config picker', () => {
         force_date_from_path: false,
         display_date: true,
       });
+    });
+  });
+
+  describe('two loads in a row', () => {
+    beforeEach(() => {
+      api.config(OTHER).attributes.image_refresh_interval = 55;
+      api.config(PRESET).attributes.image_refresh_interval = 77;
+    });
+
+    it('keeps the form on the last pick when answers arrive out of order', async () => {
+      await openWindow();
+      const releaseOther = api.hold('GET', `configs/${OTHER}`);
+      const releasePreset = api.hold('GET', `configs/${PRESET}`);
+
+      pick(OTHER);
+      pick(PRESET);
+      releasePreset();
+      await vi.waitFor(() => expect($('setting-refresh').value).toBe('77'));
+      releaseOther();
+      // Let the late answer for the first pick arrive.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect($('setting-config-picker').value).toBe(PRESET);
+      expect($('setting-refresh').value).toBe('77');
+      expect($('settings-modal').dataset.configName).toBe('smplFrm Minimal');
+    });
+
+    it('blocks Save and the picker while a pick loads', async () => {
+      await openWindow();
+      const release = api.hold('GET', `configs/${OTHER}`);
+
+      pick(OTHER);
+      await vi.waitFor(() => expect($('save-settings').disabled).toBe(true));
+      expect($('setting-config-picker').disabled).toBe(true);
+      expect($('settings-modal').dataset.configLoaded).toBe('false');
+      click($('save-settings'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(api.writes()).toEqual([]);
+
+      release();
+      await vi.waitFor(() => expect($('save-settings').disabled).toBe(false));
+      expect($('setting-config-picker').disabled).toBe(false);
+      expect($('setting-refresh').value).toBe('55');
+    });
+  });
+
+  describe('after the Presets tab changes configs', () => {
+    const DELETABLE = 'cfgextra00000004';
+
+    async function deleteOnPresets(id) {
+      await openTab('presets');
+      await vi.waitFor(() =>
+        expect(
+          document.querySelector(`.preset-delete-btn[data-id="${id}"]`),
+        ).not.toBeNull(),
+      );
+      click(document.querySelector(`.preset-delete-btn[data-id="${id}"]`));
+      await vi.waitFor(() => expect(api.config(id)).toBeUndefined());
+    }
+
+    it('drops a deleted config from the picker', async () => {
+      await openWindow();
+
+      await deleteOnPresets(DELETABLE);
+      await openTab('display');
+
+      await vi.waitFor(() => expect(options()).not.toContain('custom-4'));
+      expect(options()).toHaveLength(5);
+    });
+
+    it("goes back to this frame's config when the picked one is deleted", async () => {
+      await openWindow();
+      pick(DELETABLE);
+      await vi.waitFor(() =>
+        expect($('settings-modal').dataset.configName).toBe('custom-4'),
+      );
+
+      await deleteOnPresets(DELETABLE);
+
+      await vi.waitFor(() =>
+        expect($('setting-config-picker').value).toBe(FRAME),
+      );
+      await vi.waitFor(() =>
+        expect($('settings-modal').dataset.configName).toBe('custom-frame'),
+      );
+      expect($('save-settings').disabled).toBe(false);
+    });
+
+    it('shows a renamed config under its new name', async () => {
+      await openWindow();
+      await openTab('presets');
+      api.config(DELETABLE).attributes.name = 'renamed elsewhere';
+
+      await openTab('images');
+
+      await vi.waitFor(() => expect(options()).toContain('renamed elsewhere'));
+    });
+  });
+
+  describe('when the default config cannot be read', () => {
+    it('shows the two fields empty and says the default is unavailable', async () => {
+      api.config(FRAME).attributes.image_cache_timeout = 120;
+      api.config(FRAME).attributes.force_date_from_path = true;
+      // The picker list loads; the later default lookup fails.
+      click($('logo-icon'));
+      await vi.waitFor(() =>
+        expect($('setting-config-picker').options.length).toBe(6),
+      );
+      api.state.failList = true;
+      pick(PRESET);
+      pick(FRAME);
+
+      await vi.waitFor(() =>
+        expect($('settings-modal').dataset.configLoaded).toBe('true'),
+      );
+      expect($('setting-cache-timeout').value).toBe('');
+      expect($('setting-force-date-path').checked).toBe(false);
+      for (const id of ['setting-cache-timeout', 'setting-force-date-path']) {
+        const hint = $(`${id}-hint`);
+        expect(hint.hidden).toBe(false);
+        expect(hint.querySelector('.setting-hint-unavailable').hidden).toBe(
+          false,
+        );
+        expect(hint.textContent).toContain('(default config unavailable)');
+      }
+    });
+
+    it('hides the unavailable note when the default is read', async () => {
+      await openWindow();
+
+      expect(
+        $('setting-cache-timeout-hint').querySelector(
+          '.setting-hint-unavailable',
+        ).hidden,
+      ).toBe(true);
     });
   });
 });

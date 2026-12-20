@@ -588,8 +588,36 @@ describe('Preset and task action failures', () => {
 
     expect(toast()).not.toBeNull();
     expect(btn.textContent).toBe('Make default');
+    expect(toast().textContent).toBe('Failed to make this config the default.');
     expect(btn.disabled).toBe(false);
     expect(global.location.reload).not.toHaveBeenCalled();
+  });
+
+  it('locks the default custom config with a default-config title', async () => {
+    global.fetch.mockResolvedValueOnce(
+      ok({
+        data: [
+          {
+            type: 'configs',
+            id: 'c1',
+            attributes: {
+              name: 'custom-one',
+              description: '',
+              is_active: true,
+            },
+          },
+        ],
+        links: {},
+        meta: { pagination: { count: 1, page: 1, pages: 1 } },
+      }),
+    );
+    const mod = await import(MAIN);
+    await mod.loadPresets();
+
+    expect(document.querySelector('.preset-delete-btn')).toBeNull();
+    expect(document.querySelector('.delete-disabled').title).toBe(
+      'The default config cannot be deleted',
+    );
   });
 
   it('reverts an inline edit and shows the reason when the save fails', async () => {
