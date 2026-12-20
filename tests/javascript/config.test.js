@@ -525,6 +525,8 @@ describe('Settings load failure and save guard', () => {
         id: 'cfg1',
         attributes: {
           name: 'custom-test',
+          // The default config, so loading it reads no other config.
+          is_active: true,
           plugins: ['weather'],
           display_date: true,
           display_clock: true,

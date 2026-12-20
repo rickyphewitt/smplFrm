@@ -85,6 +85,12 @@ describe('Presets Tab', () => {
     expect(rows[1].innerHTML).not.toContain('badge-active');
     expect(rows[1].querySelector('.preset-activate-btn')).not.toBeNull();
 
+    // The words say "default", not "active".
+    expect(rows[0].querySelector('.badge-active').textContent).toBe('Default');
+    expect(rows[1].querySelector('.preset-activate-btn').textContent).toBe(
+      'Make default',
+    );
+
     // Managed rows should not be editable
     expect(rows[0].querySelector('[contenteditable]')).toBeNull();
     expect(rows[1].querySelector('[contenteditable]')).toBeNull();
@@ -581,7 +587,7 @@ describe('Preset and task action failures', () => {
     await settle();
 
     expect(toast()).not.toBeNull();
-    expect(btn.textContent).toBe('Activate');
+    expect(btn.textContent).toBe('Make default');
     expect(btn.disabled).toBe(false);
     expect(global.location.reload).not.toHaveBeenCalled();
   });

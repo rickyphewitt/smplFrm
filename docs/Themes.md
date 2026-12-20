@@ -34,6 +34,8 @@ Every theme must meet these rules. Tests check the ones marked **Tested**; revie
 - `--progress` on `#progress-bar` is a number from 0 to 1, updated 100 times per photo.
 - `body.photo-changed` is replayed each time a new photo shows, so `body.photo-changed #bottom-bar { animation: ... }` restarts on every photo.
 - `.active` marks the selected tab (`.tab-btn.active`) and the shown tab panel (`.tab-content.active`). `.show` marks a visible toast or `#error-message`.
+- On the Presets tab, the default config's status is a `.badge-active` reading **Default**. `base.css` draws a small square mark before it with `#preset-list-body .badge-active::before`; Gallery rounds it into a dot in the accent colour. Set its `background` and `border-radius` to restyle it.
+- While the settings window edits a config other than the default, `#setting-cache-timeout-hint` and `#setting-force-date-path-hint` (class `.setting-hint`) lose their `hidden` attribute. Each holds a `.edit-default-config` button that switches the picker to the default config.
 - `#fullscreen-btn` starts with the `hidden` attribute. `keepAwake.js` removes it only when the browser has the Fullscreen API, and swaps its icon and `aria-label` on entering and leaving fullscreen. `base.css` places it below the logo; move it with `top`, `right`, `bottom` and `left`. Leave `display` to `base.css`, which keeps the button hidden where fullscreen cannot work.
 - `#photo-date-group` gets an inline `display: none` when the photo on screen has no date, and when the photo date is turned off. Decoration drawn on the group, such as a rule under the date, therefore never shows with no date above it. Do not set `display` on `#photo-date-group`.
 - `body.cursor-idle` is set after 30 seconds without mouse movement. `base.css` already hides the cursor, so a theme needs no rule.
@@ -77,6 +79,8 @@ Contract version: **1.0**
 - `settings-reload-now`
 - `config-picker-item`
 - `setting-config-picker`
+- `setting-cache-timeout-hint`
+- `setting-force-date-path-hint`
 - `cancel-settings`
 - `save-settings`
 - `error-message`
@@ -173,6 +177,8 @@ Contract version: **1.0**
 - `setup-card-steps`
 - `setup-card-path`
 - `fullscreen-btn`
+- `setting-hint`
+- `edit-default-config`
 
 ### Shared control classes
 

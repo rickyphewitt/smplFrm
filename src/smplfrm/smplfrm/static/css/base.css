@@ -538,12 +538,39 @@ img {
     margin-bottom: 20px;
 }
 
-/* Settings that only the active config sets, greyed out while another
- * config is edited. */
+/* Settings that only the default config sets, greyed out while another
+ * config is edited, with a hint line under each. */
 #setting-cache-timeout:disabled,
 #setting-force-date-path:disabled + .slider {
     opacity: 0.4;
     cursor: not-allowed;
+}
+
+.setting-hint {
+    margin: 0 0 8px;
+    font-size: 13px;
+}
+
+.edit-default-config {
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+
+/* The Default badge on the Presets tab: a small mark, then the word. Base
+ * styles set no corners, so a theme rounds the mark into a dot. */
+#preset-list-body .badge-active::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    vertical-align: middle;
+    background: currentColor;
 }
 
 /* The config picker above the tabs: which config the form edits. */

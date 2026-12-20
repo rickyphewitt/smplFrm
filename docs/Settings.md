@@ -4,7 +4,9 @@ The settings modal is opened by clicking the SmplFrm icon on the display, or by 
 
 ### Which config you are editing
 
-The **Editing** picker above the tabs names the config the Display, Images, Library, Filters and Plugins tabs change. It opens on the config this frame shows, marked **(this frame)**; the active config is marked **(active)**. Pick another config to change it from this frame. Picking changes nothing by itself: this frame keeps showing its own config, and no frame group moves. To change which config ungrouped frames show, use **Activate** on the Presets tab. Picking another config drops edits you have not saved. Each time the window opens, the picker starts on this frame's config again. The picker is hidden on the Presets, Tasks and About tabs. **Cache Timeout** and **Date From File Path** apply to every frame and come from the active config, so they are greyed out while another config is picked; pick the active config to change them.
+The **Editing** picker above the tabs names the config the Display, Images, Library, Filters and Plugins tabs change. It opens on the config this frame shows, marked **(this frame)**; the default config is marked **(default)**, or **(this frame, default)** when they are the same. The list shows this frame's config first, then the default config, then the rest. Pick another config to change it from this frame. Picking changes nothing by itself: this frame keeps showing its own config, and no frame group moves. To change which config ungrouped frames show, use **Make default** on the Presets tab. Picking another config drops edits you have not saved. Each time the window opens, the picker starts on this frame's config again. The picker is hidden on the Presets, Tasks and About tabs.
+
+**Cache Timeout** and **Date From File Path** apply to every frame and come from the default config. While another config is picked, they show the default config's values, greyed out, with the line **Set by the default config.** under each. Its **Edit default config** link switches the picker to the default config. Saving another config leaves these two values as they were.
 
 The mouse cursor hides after 30 seconds without movement and comes back as soon as the mouse moves or clicks. It always stays visible while the settings modal is open.
 
@@ -170,7 +172,7 @@ Pick a tag and click **Save**. The Photos column shows how many photos carry eac
 
 ## Presets
 
-The Presets tab displays all configuration presets and custom configs. It allows switching between configs and managing custom ones. Configs are sorted with the active config first, then system-managed presets, then custom configs. Paginated with 5 per page.
+The Presets tab displays all configuration presets and custom configs. It sets the default config and manages custom ones. The default config is the one every frame outside a frame group shows. Configs are sorted with the default config first, then system-managed presets, then custom configs. Paginated with 5 per page.
 
 ![Presets Settings](images/settings/presetSettings.png)
 
@@ -178,18 +180,18 @@ The Presets tab displays all configuration presets and custom configs. It allows
 |-------------|--------------------------------------------------------------------------------------------------|
 | Name        | The config name. Editable inline for custom configs.                                             |
 | Description | A brief description. Editable inline for custom configs.                                         |
-| Status      | Shows "Active" badge for the current config, or an "Activate" button to switch to that config.   |
-| Delete      | Delete button (×) for inactive custom configs. Lock icon for system-managed or active configs. |
+| Status      | A dot and **Default** for the default config, or a **Make default** button for the others.     |
+| Delete      | Delete button (×) for custom configs that are not the default. Lock icon for system-managed configs and the default config. |
 
 ### Behavior
 
-- **Activating a config** reloads the page with the new config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
-- **Each config keeps its own filter and Filtering switch.** Activating a config changes which photos are shown, as well as how they look.
-- **Editing settings** (Display, Images, Library tabs) while a system-managed config is active automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
+- **Make default** reloads the page with the new default config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
+- **Each config keeps its own filter and Filtering switch.** Changing the default config changes which photos are shown, as well as how they look.
+- **Editing settings** (Display, Images, Library tabs) of a system-managed config automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
 - **Deleting a config** that a frame group shows is refused until the group shows another config. Groups have no screen yet; they are managed through the API (`/api/v1/frame_groups`).
 - **Other frames pick up a change by themselves.** Each frame checks about once a minute whether the config it shows, its group or its flags changed, and reloads at its next photo change. If the settings window is open on that frame, it waits and shows **Settings changed elsewhere** with a **Reload now** button. It reloads at the next photo after the window closes. A settings window left untouched for 10 minutes closes by itself so the frame can reload.
 - **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
-- **Custom configs** can be renamed, have their description edited, and be deleted (if not active).
+- **Custom configs** can be renamed, have their description edited, and be deleted (unless it is the default config).
 - A maximum of 10 configs can exist at a time.
 
 ## Plugins

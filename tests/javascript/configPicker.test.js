@@ -240,13 +240,38 @@ describe('config picker', () => {
     expect($('setting-config-picker').value).toBe(FRAME);
     expect(options()).toEqual([
       'custom-frame (this frame)',
-      'custom-other (active)',
+      'custom-other (default)',
       'smplFrm Minimal',
       'custom-4',
       'custom-5',
       'custom-6',
     ]);
     expect($('setting-clock').checked).toBe(true);
+  });
+
+  it("lists this frame's config first and the default second", async () => {
+    // The API lists them last, after the others.
+    const [frame, other, ...rest] = api.state.configs;
+    api.state.configs = [...rest, other, frame];
+
+    await openWindow();
+
+    expect(options().slice(0, 3)).toEqual([
+      'custom-frame (this frame)',
+      'custom-other (default)',
+      'smplFrm Minimal',
+    ]);
+    expect(options().slice(3)).toEqual(['custom-4', 'custom-5', 'custom-6']);
+  });
+
+  it('marks a config that is both this frame and the default once', async () => {
+    api.config(OTHER).attributes.is_active = false;
+    api.config(FRAME).attributes.is_active = true;
+
+    await openWindow();
+
+    expect(options()[0]).toBe('custom-frame (this frame, default)');
+    expect(options().filter((o) => o.includes('('))).toHaveLength(1);
   });
 
   it('loads the picked config into the form and saves to it only', async () => {
@@ -378,20 +403,53 @@ describe('config picker', () => {
     });
   });
 
-  describe('settings only the active config sets', () => {
+  describe('settings only the default config sets', () => {
     const fields = ['setting-cache-timeout', 'setting-force-date-path'];
 
-    it('are greyed out with a tooltip while another config is edited', async () => {
-      // This frame's config is not the active one.
+    it('are greyed out with a tooltip and a hint while another config is edited', async () => {
+      // This frame's config is not the default one.
       await openWindow();
 
       for (const id of fields) {
         expect($(id).disabled).toBe(true);
-        expect($(id).parentElement.title).toBe(mod.ACTIVE_ONLY_TITLE);
+        expect($(id).parentElement.title).toBe(mod.DEFAULT_ONLY_TITLE);
+        expect($(`${id}-hint`).hidden).toBe(false);
+        expect($(`${id}-hint`).textContent).toContain(
+          'Set by the default config.',
+        );
       }
     });
 
-    it('can be changed and saved on the active config', async () => {
+    it("show the default config's values, not the edited config's", async () => {
+      api.config(FRAME).attributes.image_cache_timeout = 120;
+      api.config(FRAME).attributes.force_date_from_path = false;
+      api.config(OTHER).attributes.image_cache_timeout = 900;
+      api.config(OTHER).attributes.force_date_from_path = true;
+
+      await openWindow();
+
+      await vi.waitFor(() =>
+        expect($('setting-cache-timeout').value).toBe('900'),
+      );
+      expect($('setting-force-date-path').checked).toBe(true);
+    });
+
+    it('switch the picker to the default config from the hint link', async () => {
+      await openWindow();
+
+      click(
+        $('setting-cache-timeout-hint').querySelector('.edit-default-config'),
+      );
+
+      await vi.waitFor(() =>
+        expect($('setting-cache-timeout').disabled).toBe(false),
+      );
+      expect($('setting-config-picker').value).toBe(OTHER);
+      expect($('setting-cache-timeout-hint').hidden).toBe(true);
+      expect(api.writes()).toEqual([]);
+    });
+
+    it('can be changed and saved on the default config', async () => {
       await openWindow();
       pick(OTHER);
       await vi.waitFor(() =>
@@ -399,6 +457,7 @@ describe('config picker', () => {
       );
       for (const id of fields) {
         expect($(id).parentElement.hasAttribute('title')).toBe(false);
+        expect($(`${id}-hint`).hidden).toBe(true);
       }
 
       $('setting-cache-timeout').value = '999';
@@ -412,9 +471,15 @@ describe('config picker', () => {
       });
     });
 
-    it('are sent back unchanged when another config is saved', async () => {
+    it("keep the edited config's own values when it is saved", async () => {
       api.config(FRAME).attributes.image_cache_timeout = 120;
+      // The form shows the default's values; they must not be written here.
+      api.config(OTHER).attributes.image_cache_timeout = 900;
+      api.config(OTHER).attributes.force_date_from_path = true;
       await openWindow();
+      await vi.waitFor(() =>
+        expect($('setting-cache-timeout').value).toBe('900'),
+      );
       $('setting-date').checked = true;
 
       click($('save-settings'));

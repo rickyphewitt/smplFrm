@@ -113,16 +113,27 @@ export async function loadConfigPicker() {
       configs.push(...resources);
       if (!links?.next || resources.length === 0) break;
     }
+    // This frame's config first, the default config second, the rest in
+    // the order the API gives them (sort keeps equal ranks in order).
+    const rank = (config) => {
+      if (config.id === modal.dataset.configId) return 0;
+      if (config.attributes?.is_active) return 1;
+      return 2;
+    };
+    configs.sort((a, b) => rank(a) - rank(b));
     const picker = document.getElementById('setting-config-picker');
     if (!picker) return;
     picker.replaceChildren(
       ...configs.map((config) => {
         const option = document.createElement('option');
         option.value = config.id;
-        let label = config.attributes?.name || config.id;
-        if (config.id === modal.dataset.configId) label += ' (this frame)';
-        if (config.attributes?.is_active) label += ' (active)';
-        option.textContent = label;
+        const marks = [];
+        if (config.id === modal.dataset.configId) marks.push('this frame');
+        if (config.attributes?.is_active) marks.push('default');
+        const name = config.attributes?.name || config.id;
+        option.textContent = marks.length
+          ? `${name} (${marks.join(', ')})`
+          : name;
         return option;
       }),
     );
@@ -139,34 +150,73 @@ export async function loadConfigPicker() {
 }
 
 /**
- * Settings every frame reads from the active config, whatever config it
- * shows. They can be changed only while the active config is edited.
+ * Settings every frame reads from the default config (the one marked
+ * is_active), whatever config it shows. They can be changed only while the
+ * default config is edited.
  */
-const ACTIVE_ONLY_FIELDS = ['setting-cache-timeout', 'setting-force-date-path'];
-export const ACTIVE_ONLY_TITLE =
-  'Applies to the active config only. Pick the active config to change it.';
+const DEFAULT_ONLY_FIELDS = [
+  'setting-cache-timeout',
+  'setting-force-date-path',
+];
+export const DEFAULT_ONLY_TITLE =
+  'Set by the default config. Pick the default config to change it.';
+
+/** Id of the default config, as last read; null until read. */
+let defaultConfigId = null;
 
 /**
- * Greys out the active-only settings while another config is edited. A
- * disabled field keeps the value it loaded, so a save sends it back as it
- * was.
+ * Reads the default config. The configs list puts it first.
  *
- * @param {boolean} editingActive - whether the form edits the active config
+ * @returns {Promise<object|null>} the configs resource, or null
  */
-function lockActiveOnlyFields(editingActive) {
-  ACTIVE_ONLY_FIELDS.forEach((id) => {
+async function readDefaultConfig() {
+  const { resources } = unwrapResourceList(
+    await fetchJsonApi(buildApiUrl('configs?page[number]=1')),
+  );
+  const found = resources.find((r) => r.attributes?.is_active) || null;
+  if (found) defaultConfigId = found.id;
+  return found;
+}
+
+/**
+ * Shows the default-only settings as the default config has them, greyed
+ * out with a hint line, while another config is edited.
+ *
+ * @param {boolean} editingDefault - whether the form edits the default config
+ * @param {object|null} defaults - the default config's attributes
+ */
+function lockDefaultOnlyFields(editingDefault, defaults) {
+  if (!editingDefault && defaults) {
+    document.getElementById('setting-cache-timeout').value =
+      defaults.image_cache_timeout;
+    document.getElementById('setting-force-date-path').checked =
+      defaults.force_date_from_path;
+  }
+  DEFAULT_ONLY_FIELDS.forEach((id) => {
     const input = document.getElementById(id);
     if (!input) return;
-    input.disabled = !editingActive;
+    input.disabled = !editingDefault;
     // The checkbox is hidden under its slider, so the tooltip sits on the
-    // control around the input, which is what the pointer reaches.
+    // control around the input, which is what the pointer reaches. Touch
+    // screens show no tooltip, so a hint line says the same thing.
     const control = input.parentElement;
-    if (editingActive) {
+    if (editingDefault) {
       control.removeAttribute('title');
     } else {
-      control.title = ACTIVE_ONLY_TITLE;
+      control.title = DEFAULT_ONLY_TITLE;
     }
+    const hint = document.getElementById(`${id}-hint`);
+    if (hint) hint.hidden = editingDefault;
   });
+}
+
+/** Switches the picker to the default config. */
+async function editDefaultConfig() {
+  if (!defaultConfigId) await readDefaultConfig();
+  if (!defaultConfigId) return;
+  const picker = document.getElementById('setting-config-picker');
+  if (picker) picker.value = defaultConfigId;
+  await pickConfig(defaultConfigId);
 }
 
 /** Shows the config picker only on tabs that edit one config. */
@@ -1473,7 +1523,21 @@ export async function loadConfig() {
     document.getElementById('setting-fill-mode').value = config.image_fill_mode;
     document.getElementById('setting-force-date-path').checked =
       config.force_date_from_path;
-    lockActiveOnlyFields(Boolean(config.is_active));
+    if (config.is_active) {
+      defaultConfigId = config.id;
+      lockDefaultOnlyFields(true, null);
+    } else {
+      let defaults = null;
+      try {
+        defaults = (await readDefaultConfig())?.attributes ?? null;
+      } catch (error) {
+        reportError(error, {
+          channel: 'silent',
+          fallback: 'Default config lookup failed.',
+        });
+      }
+      lockDefaultOnlyFields(false, defaults);
+    }
     _pendingStoredTheme = config.theme;
     applyPendingStoredTheme();
 
@@ -1511,6 +1575,7 @@ async function readFilterChoice(configId) {
   return {
     enabled: Boolean(resource.attributes?.library_filter_enabled),
     relationships: configRelationships(resource),
+    attributes: resource.attributes || {},
   };
 }
 
@@ -1570,6 +1635,17 @@ export async function saveConfig() {
   try {
     const filterChoice = await readFilterChoice(configId);
     configAttributes.library_filter_enabled = filterChoice.enabled;
+    // While another config is edited, the default-only fields show the
+    // default config's values, so they are not taken from the form. A
+    // config PUT is complete and a preset copy would fall back to the
+    // model defaults, so the edited config's own stored values go back
+    // instead, and nothing changes.
+    if (!filterChoice.attributes.is_active) {
+      configAttributes.image_cache_timeout =
+        filterChoice.attributes.image_cache_timeout;
+      configAttributes.force_date_from_path =
+        filterChoice.attributes.force_date_from_path;
+    }
 
     // A preset is read-only, so saving it creates a custom copy. Naming the
     // preset as source_config lets the server give the copy the preset's
@@ -2177,20 +2253,20 @@ function buildPresetCell(config, field, value, isManaged) {
   return cell;
 }
 
-/** Builds the Status cell: an Active badge, or an Activate button. */
+/** Builds the Status cell: a Default badge, or a Make default button. */
 function buildPresetStatusCell(config) {
   const cell = document.createElement('td');
   if (config.is_active) {
     const badge = document.createElement('span');
     badge.className = 'badge-active';
-    badge.textContent = 'Active';
+    badge.textContent = 'Default';
     cell.appendChild(badge);
     return cell;
   }
   const activate = document.createElement('button');
   activate.className = 'btn btn-secondary btn-sm preset-activate-btn';
   activate.dataset.id = config.id;
-  activate.textContent = 'Activate';
+  activate.textContent = 'Make default';
   cell.appendChild(activate);
   return cell;
 }
@@ -2214,7 +2290,7 @@ function buildPresetDeleteCell(config, isManaged) {
   locked.className = 'delete-disabled';
   locked.title = isManaged
     ? 'System-managed configs cannot be deleted'
-    : 'Active config cannot be deleted';
+    : 'The default config cannot be deleted';
   const icon = document.createElement('i');
   icon.className = 'iconoir-lock';
   locked.appendChild(icon);
@@ -2319,10 +2395,10 @@ export async function loadPresets(page = 1) {
           location.reload();
         } catch (error) {
           btn.disabled = false;
-          btn.textContent = 'Activate';
+          btn.textContent = 'Make default';
           reportError(error, {
             channel: 'action',
-            fallback: 'Failed to activate the preset.',
+            fallback: 'Failed to make this config the default.',
           });
         }
       });
@@ -3355,6 +3431,12 @@ function initSettingsModal() {
 
   const picker = document.getElementById('setting-config-picker');
   picker.addEventListener('change', () => pickConfig(picker.value));
+  document.querySelectorAll('.edit-default-config').forEach((link) =>
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      editDefaultConfig();
+    }),
+  );
 
   // Task pagination buttons
   document

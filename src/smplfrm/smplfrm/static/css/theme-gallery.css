@@ -679,6 +679,35 @@ input:checked + .slider:before {
     margin: 0 36px 20px;
 }
 
+.setting-hint {
+    margin: 0;
+    padding: 0 0 12px;
+    font-size: 12px;
+    color: var(--dim);
+}
+
+.edit-default-config {
+    margin-left: 4px;
+    padding-bottom: 1px;
+    text-decoration: none;
+    color: var(--text);
+    border-bottom: 1px solid var(--accent);
+}
+
+/* The Default badge on the Presets tab reads in normal case, after a dot
+ * in the accent colour. */
+#preset-list-body .badge-active {
+    letter-spacing: normal;
+    text-transform: none;
+    font-size: 13px;
+}
+
+#preset-list-body .badge-active::before {
+    background: var(--accent);
+    /* A dot, not a corner, so not the single corner radius. */
+    border-radius: 50%;
+}
+
 /* Form error band. Collapsed to nothing while hidden so it never reserves an
  * empty strip at the bottom of the panel. */
 .error-message {

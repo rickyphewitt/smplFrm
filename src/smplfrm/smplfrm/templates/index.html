@@ -115,6 +115,7 @@
                         <span class="slider"></span>
                     </label>
                 </div>
+                <p class="setting-hint" id="setting-force-date-path-hint" hidden>Set by the default config. <button type="button" class="edit-default-config">Edit default config</button></p>
                 <div class="setting-item">
                     <label for="setting-clock" title="Display the current date and time">Show Date And Time</label>
                     <label class="toggle-switch">
@@ -198,6 +199,7 @@
                         <span>sec</span>
                     </div>
                 </div>
+                <p class="setting-hint" id="setting-cache-timeout-hint" hidden>Set by the default config. <button type="button" class="edit-default-config">Edit default config</button></p>
             </div>
             <div class="settings-section">
                 <h3>Maintenance</h3>
@@ -317,7 +319,7 @@
                         <tr>
                             <th title="Preset configuration name">Name</th>
                             <th title="Preset configuration description">Description</th>
-                            <th title="Whether this preset is currently active">Status</th>
+                            <th title="Whether this config is the default config">Status</th>
                             <th title="Delete this preset configuration">Delete</th>
                         </tr>
                     </thead>
