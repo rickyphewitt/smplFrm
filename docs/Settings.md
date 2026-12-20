@@ -2,6 +2,12 @@
 
 The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The modal contains tabs for Display, Images, Library, Filters, Presets, Plugins, Tasks, and About.
 
+### Which config you are editing
+
+The **Editing** picker above the tabs names the config the Display, Images, Library, Filters and Plugins tabs change. It opens on the config this frame shows, marked **(this frame)**; the default config is marked **(default)**, or **(this frame, default)** when they are the same. The list shows this frame's config first, then the default config, then the rest. Pick another config to change it from this frame. Picking changes nothing by itself: this frame keeps showing its own config, and no frame group moves. To change which config ungrouped frames show, use **Make default** on the Presets tab. Picking another config drops edits you have not saved. Each time the window opens, the picker starts on this frame's config again. The picker is hidden on the Presets, Tasks and About tabs.
+
+**Cache Timeout** and **Date From File Path** apply to every frame and come from the default config. While another config is picked, they show the default config's values, greyed out, with the line **Set by the default config.** under each. Its **Edit default config** link switches the picker to the default config. If the default config cannot be read, the fields are empty and the line adds **(default config unavailable)**. Saving another config from the settings window leaves these two values as they were.
+
 The mouse cursor hides after 30 seconds without movement and comes back as soon as the mouse moves or clicks. It always stays visible while the settings modal is open.
 
 ## Error Messages
@@ -27,7 +33,7 @@ The Display tab controls what information is shown on the photo frame overlay.
 | Setting | Description |
 |---------|-------------|
 | Show Photo Date | Display the date (Month, Year) of the photo. See [Photo dates](#photo-dates) for where it comes from. A photo with no date shows only the camera icon. |
-| Date From File Path | Use only the file path (YYYY/MM) for the photo date, and ignore EXIF data. See [Photo dates](#photo-dates). |
+| Date From File Path | Use only the file path (YYYY/MM) for the photo date, and ignore EXIF data. See [Photo dates](#photo-dates). Takes effect only on the default config. |
 | Show Date And Time | Display the current date and time. |
 | Timezone | Timezone for the clock display. Searchable input with all IANA timezones. The [nightly rescan](#nightly-rescan) uses `SMPL_FRM_TIMEZONE` instead. |
 | Theme | Visual theme for the display and settings panel. Populated from the server's theme registry. Takes effect on reload after saving. |
@@ -71,7 +77,7 @@ The Library tab provides cache configuration and maintenance tasks for managing 
 
 | Setting | Description | Range |
 |---------|-------------|-------|
-| Cache Timeout | How long (in seconds) a processed image stays in the cache before being evicted. | 0 – 604800 |
+| Cache Timeout | How long (in seconds) a processed image stays in the cache before being evicted. Takes effect only on the default config. | 0 – 604800 |
 
 ### Maintenance
 
@@ -128,12 +134,12 @@ The Filters tab chooses which photos the frame shows, using the keyword tags emb
 
 | Control | Description |
 |---------|-------------|
-| Filtering | Turns filtering on or off. Off (the default) shows every photo. On shows only photos matching the active filter; with no active filter, every photo is shown. Turning it off keeps the active filter, so turning it on again filters right away. Takes effect immediately. |
+| Filtering | Turns filtering on or off for the config in the **Editing** picker. Off (the default) shows every photo. On shows only photos matching that config's filter; with no filter, every photo is shown. Turning it off keeps the filter, so turning it on again filters right away. Takes effect immediately, also on a built-in preset, with no copy. |
 | Name | The filter name. |
 | Description | An optional description. |
 | Rules | How many rules the filter has. |
-| Status | "Active" badge for the active filter, or an "Activate" button. Activate is disabled until the filter has at least one rule. |
-| Actions | Edit opens the filter. Delete (×) removes it; the active filter shows a lock icon instead. A filter that any config uses can't be deleted, even with Filtering off there: remove it from every configuration that uses it first. The error message names those configs. To free it from one: activate that config on the Presets tab, open the filter here, clear **Active**, and **Save**. |
+| Status | "Active" badge for the filter the picked config uses, or an "Activate" button that makes the picked config use it. Activate is disabled until the filter has at least one rule. |
+| Actions | Edit opens the filter. Delete (×) removes it; the picked config's filter shows a lock icon instead. A filter that any config uses can't be deleted, even with Filtering off there: remove it from every configuration that uses it first. The error message names those configs. To free it from one: pick that config in **Editing**, open the filter here, clear **Active**, and **Save**. |
 
 Use **+ New Filter** to create one. Paginated with 5 per page.
 
@@ -145,7 +151,7 @@ Use **+ New Filter** to create one. Paginated with 5 per page.
 |---------|-------------|
 | Name | Required. Must be different from every other filter's name. |
 | Description | Optional. |
-| Active | Makes this the active filter, replacing the previous one. It is used while Filtering is on. Disabled until the filter has a rule. |
+| Active | Makes the picked config use this filter, replacing its previous one; clear it to make that config use none. It is used while Filtering is on. Disabled until the filter has a rule. |
 
 The Rules table lists the tags in the filter. A photo matches when it has **any** of them. Use Edit to change a rule's tag, × to remove it, and **+ Add Rule** to add one. Deleting the last rule of the active filter keeps it active, so the frame shows no photos until you add a rule or turn filtering off.
 
@@ -166,7 +172,7 @@ Pick a tag and click **Save**. The Photos column shows how many photos carry eac
 
 ## Presets
 
-The Presets tab displays all configuration presets and custom configs. It allows switching between configs and managing custom ones. Configs are sorted with the active config first, then system-managed presets, then custom configs. Paginated with 5 per page.
+The Presets tab displays all configuration presets and custom configs. It sets the default config and manages custom ones. The default config is the one every frame outside a frame group shows. Configs are sorted with the default config first, then system-managed presets, then custom configs. Paginated with 5 per page.
 
 ![Presets Settings](images/settings/presetSettings.png)
 
@@ -174,18 +180,18 @@ The Presets tab displays all configuration presets and custom configs. It allows
 |-------------|--------------------------------------------------------------------------------------------------|
 | Name        | The config name. Editable inline for custom configs.                                             |
 | Description | A brief description. Editable inline for custom configs.                                         |
-| Status      | Shows "Active" badge for the current config, or an "Activate" button to switch to that config.   |
-| Delete      | Delete button (×) for inactive custom configs. Lock icon for system-managed or active configs. |
+| Status      | A dot and **Default** for the default config, or a **Make default** button for the others.     |
+| Delete      | Delete button (×) for custom configs that are not the default. Lock icon for system-managed configs and the default config. |
 
 ### Behavior
 
-- **Activating a config** reloads the page with the new config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
-- **Each config keeps its own filter and Filtering switch.** Activating a config changes which photos are shown, as well as how they look.
-- **Editing settings** (Display, Images, Library tabs) while a system-managed config is active automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
+- **Make default** reloads the page with the new default config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
+- **Each config keeps its own filter and Filtering switch.** Changing the default config changes which photos are shown, as well as how they look.
+- **Editing settings** (Display, Images, Library tabs) of a system-managed config automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
 - **Deleting a config** that a frame group shows is refused until the group shows another config. Groups have no screen yet; they are managed through the API (`/api/v1/frame_groups`).
 - **Other frames pick up a change by themselves.** Each frame checks about once a minute whether the config it shows, its group or its flags changed, and reloads at its next photo change. If the settings window is open on that frame, it waits and shows **Settings changed elsewhere** with a **Reload now** button. It reloads at the next photo after the window closes. A settings window left untouched for 10 minutes closes by itself so the frame can reload.
 - **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
-- **Custom configs** can be renamed, have their description edited, and be deleted (if not active).
+- **Custom configs** can be renamed, have their description edited, and be deleted (unless it is the default config).
 - A maximum of 10 configs can exist at a time.
 
 ## Plugins

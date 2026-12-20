@@ -193,6 +193,8 @@ Some endpoints expose non-CRUD actions:
 
 Custom actions return standard JSON:API resource documents.
 
+The Settings screen calls the config marked `is_active` the default config.
+
 ## Resources
 
 ### Tasks
