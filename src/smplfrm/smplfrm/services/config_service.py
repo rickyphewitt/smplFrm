@@ -5,7 +5,15 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from django.db import transaction
-from django.db.models import Case, When, Value, IntegerField, ProtectedError, QuerySet
+from django.db.models import (
+    Case,
+    IntegerField,
+    ProtectedError,
+    Q,
+    QuerySet,
+    Value,
+    When,
+)
 
 from smplfrm.models import Config, FrameGroup
 from smplfrm.settings import (
@@ -30,7 +38,14 @@ logger = logging.getLogger(__name__)
 
 PRESETS_DIR = Path(__file__).resolve().parent.parent / "presets"
 PRESET_PREFIX = "smplFrm "
+# The main built-in preset has no suffix, so its name is the prefix alone.
+PRESET_BASE_NAME = "smplFrm"
 CONFIG_LIMIT = 10
+
+
+def is_preset_name(name: str) -> bool:
+    """Whether a config name belongs to a built-in (system-managed) preset."""
+    return name == PRESET_BASE_NAME or name.startswith(PRESET_PREFIX)
 
 
 class ConfigInUse(InUse):
@@ -126,7 +141,7 @@ class ConfigService(BaseService):
             ConfigLimitExceeded: If config limit exceeded; nothing changes
             SourceConfigInvalid: ``source`` is not a preset
         """
-        if source is not None and not source.name.startswith(PRESET_PREFIX):
+        if source is not None and not is_preset_name(source.name):
             raise SourceConfigInvalid()
         if Config.objects.filter(deleted=False).count() >= CONFIG_LIMIT:
             raise ConfigLimitExceeded()
@@ -174,7 +189,10 @@ class ConfigService(BaseService):
             .select_related("library_filter")
             .annotate(
                 sort_order=Case(
-                    When(name__startswith=PRESET_PREFIX, then=Value(0)),
+                    When(
+                        Q(name=PRESET_BASE_NAME) | Q(name__startswith=PRESET_PREFIX),
+                        then=Value(0),
+                    ),
                     default=Value(1),
                     output_field=IntegerField(),
                 )
@@ -220,7 +238,7 @@ class ConfigService(BaseService):
             config.library_filter = library_filter
 
         # System-managed configs: only allow activation and filter changes
-        if config.name.startswith(PRESET_PREFIX):
+        if is_preset_name(config.name):
             # Check if any fields other than the writable ones differ
             for field, value in validated_data.items():
                 if field in _PRESET_WRITABLE:
@@ -287,7 +305,7 @@ class ConfigService(BaseService):
         created = False
         if not config:
             config, created = Config.objects.get_or_create(
-                name="smplFrm Default", defaults={"is_active": True}
+                name=PRESET_BASE_NAME, defaults={"is_active": True}
             )
             if not created:
                 config.is_active = True
@@ -338,11 +356,12 @@ class ConfigService(BaseService):
 
         Reads all JSON files from the presets directory, creates or updates
         Config rows with the smplFrm prefix. Idempotent — safe to call on
-        every startup.
+        every startup. A preset file whose name is empty is the main preset,
+        named just ``smplFrm``.
         """
         for path in sorted(PRESETS_DIR.glob("*.json")):
             data = json.loads(path.read_text())
-            name = f"{PRESET_PREFIX}{data.pop('name')}"
+            name = f"{PRESET_PREFIX}{data.pop('name')}".strip()
             config, created = Config.objects.get_or_create(
                 name=name, defaults={**data, "is_active": False}
             )
@@ -372,7 +391,7 @@ class ConfigService(BaseService):
         """
         active, _ = self.get_active()
 
-        if not active.name.startswith(PRESET_PREFIX):
+        if not is_preset_name(active.name):
             raise ValueError("Active config is already custom. Use PUT to update it.")
 
         if Config.objects.filter(deleted=False).count() >= CONFIG_LIMIT:

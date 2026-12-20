@@ -14,7 +14,7 @@ Runs one upgrade on this machine with Docker, the same way CI does:
    with one tag rule and filtering turned on. Waits for a library scan.
    With --active-preset the custom config is saved but the built-in
    "smplFrm Default" preset is made active instead, like a user who never
-   saved a config.
+   saved a config. That preset is now called "smplFrm".
 3. Stops the old release and starts the candidate image on the same volume
    and Redis, as one container or as web, worker and beat containers.
 4. Waits for GET /ready to answer 200, and for the startup scan to finish.
@@ -22,7 +22,9 @@ Runs one upgrade on this machine with Docker, the same way CI does:
    candidate's logs; the same config is active and keeps the seeded values;
    the theme is kept while GET /api/v1/themes on the candidate still lists
    it, and is gallery once it does not (a retired theme); an active
-   built-in preset ends on gallery; the seeded plugin settings and the
+   built-in preset ends on gallery; the built-in "smplFrm Default" preset is
+   renamed "smplFrm", keeping its id, and no config is left with the old
+   name; the seeded plugin settings and the
    active filter are kept, and the active config links that filter when the
    candidate has config filters; GET /api/v1/images lists the same photos, with
    the filter on and with it off; the startup scan task is completed;
@@ -141,8 +143,10 @@ WEATHER_SETTINGS = {
 # decides it from the themes the candidate lists.
 CONFIG_EXCEPTIONS: list[tuple] = []
 
-# The built-in preset made active by --active-preset.
+# The built-in preset as the start releases name it, and as the candidate
+# renames it. --active-preset makes it the active config.
 PRESET_NAME = "smplFrm Default"
+RENAMED_PRESET_NAME = "smplFrm"
 
 # Docker Hub pulls from shared CI runners fail now and then: try this many
 # times, waiting PULL_BACKOFF seconds times the try number in between.
@@ -285,6 +289,28 @@ def expected_theme(seeded, listed):
         DEFAULT_THEME,
         f"{seeded!r} is not listed by the new image, so it must become {DEFAULT_THEME!r}",
     )
+
+
+def preset_name_problems(configs, preset_id):
+    """Problems with the rename of the built-in preset after the upgrade.
+
+    ``configs`` maps config ids to their API resources. The preset seeded
+    before the upgrade must keep its id and carry the new name, and no
+    config may still carry the old name.
+    """
+    problems = []
+    if preset_id not in configs:
+        problems.append(f"built-in preset {preset_id} is gone")
+    else:
+        name = configs[preset_id]["attributes"]["name"]
+        if name != RENAMED_PRESET_NAME:
+            problems.append(
+                f"built-in preset {preset_id} is named {name!r}, want {RENAMED_PRESET_NAME!r}"
+            )
+    old = [cid for cid, c in configs.items() if c["attributes"]["name"] == PRESET_NAME]
+    if old:
+        problems.append(f"configs {old} still have the name {PRESET_NAME!r}")
+    return problems
 
 
 def expected_preset_theme(listed):
@@ -589,6 +615,10 @@ class UpgradeTest:
             {"data": {"type": "configs", "attributes": attrs}},
         )["data"]
         self.seeded["config"] = config
+        # The built-in preset's id, to check its rename after the upgrade.
+        self.seeded["preset_id"] = next(
+            c["id"] for c in presets if c["attributes"]["name"] == PRESET_NAME
+        )
         log(f"seeded config {config['id']} {config['attributes']['name']}")
         if self.active_preset:
             self.activate_preset(api, presets)
@@ -622,7 +652,7 @@ class UpgradeTest:
         )
 
     def activate_preset(self, api, configs):
-        """Make the built-in Default preset the active config.
+        """Make the built-in preset the active config.
 
         Old releases allow a PUT on a preset only when every value is the
         same, so the preset's own values are sent back with is_active=true.
@@ -786,6 +816,7 @@ class UpgradeTest:
             problems += found
             for note in notes:
                 log(note)
+        problems += preset_name_problems(configs, self.seeded["preset_id"])
         if "preset" in self.seeded and self.seeded["preset"] in configs:
             want_theme, reason = expected_preset_theme(listed)
             log(f"preset theme check: {reason}")
@@ -954,7 +985,7 @@ def main():
     parser.add_argument(
         "--active-preset",
         action="store_true",
-        help="save the custom config but make the built-in Default preset active",
+        help="save the custom config but make the built-in preset active",
     )
     parser.add_argument(
         "--name", help="prefix for the containers, network and volume this run creates"

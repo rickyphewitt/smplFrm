@@ -133,7 +133,7 @@ def has_focus_visible_rule(css_text):
 def create_active_config(theme_id):
     Config.objects.all().delete()
     return Config.objects.create(
-        name="smplFrm Default",
+        name="smplFrm",
         is_active=True,
         display_date=True,
         display_clock=True,
@@ -444,7 +444,7 @@ class TestIndexSelfContainment(TestCase):
     def setUp(self):
         Config.objects.all().delete()
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             display_date=True,
             display_clock=True,
@@ -466,7 +466,7 @@ class TestIndexSharedMarkup(TestCase):
     def setUp(self):
         Config.objects.all().delete()
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             display_date=True,
             display_clock=True,
@@ -504,7 +504,7 @@ class TestIndexDialogSemantics(TestCase):
     def setUp(self):
         Config.objects.all().delete()
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             display_date=True,
             display_clock=True,

@@ -83,6 +83,8 @@
 - When fields are added or removed from the `Config` model, update all preset JSON files to include the new fields
 - Each preset JSON must define every configurable field on the `Config` model (excluding `name`, `description`, and `is_active`)
 - Presets are synced to the database on startup via `ConfigService.sync_presets()`
+- An empty `name` in a preset file means the main preset, named `smplFrm`; any other `name` is the suffix after `smplFrm `
+- Decide whether a config is a built-in preset with `is_preset_name` (Python) and `isPresetName` (JS); never test the name prefix directly
 - Exempt: `library_filter` and `library_filter_enabled` are the user's filter choice, so preset JSON files never define them; a sync on every start would reset that choice
 
 ## Quality Assurance

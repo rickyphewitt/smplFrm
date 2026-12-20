@@ -39,7 +39,7 @@ class TestIndexViewVersionContext(TestCase):
         """Ensure an active config exists so IndexView renders without error."""
         Config.objects.all().delete()
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             display_date=True,
             display_clock=True,
@@ -91,7 +91,7 @@ class TestIndexViewVersionTemplateRendering(TestCase):
         """Ensure an active config exists so IndexView renders without error."""
         Config.objects.all().delete()
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             display_date=True,
             display_clock=True,
@@ -167,7 +167,7 @@ class TestIndexViewAboutPageLinks(TestCase):
         """Ensure an active config exists so IndexView renders without error."""
         Config.objects.all().delete()
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             display_date=True,
             display_clock=True,
@@ -220,7 +220,7 @@ class TestIndexViewThemeResolution(TestCase):
     def test_valid_theme_resolves_to_matching_stylesheet(self):
         """A config with a registered theme id resolves to that theme's stylesheet."""
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             theme="gallery",
         )
@@ -234,7 +234,7 @@ class TestIndexViewThemeResolution(TestCase):
         the Gallery stylesheet, so no leftover Classic file is requested.
         """
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             theme="classic",
         )
@@ -250,7 +250,7 @@ class TestIndexViewThemeResolution(TestCase):
     def test_invalid_theme_resolves_to_default_stylesheet(self):
         """A config with an unregistered theme id falls back to the default theme."""
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             theme="not-a-real-theme",
         )
@@ -260,7 +260,7 @@ class TestIndexViewThemeResolution(TestCase):
     def test_page_never_renders_empty_stylesheet_href(self):
         """The rendered page never contains an empty or unresolved stylesheet href."""
         Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             theme="not-a-real-theme",
         )
@@ -282,18 +282,14 @@ class TestIndexViewThemePreloadFonts(TestCase):
 
     @patch.object(themes, "THEME_REGISTRY", [GalleryTheme, _NoPreloadTheme])
     def test_theme_without_preload_fonts_renders_no_preload_links(self):
-        Config.objects.create(
-            name="smplFrm Default", is_active=True, theme="no-preload"
-        )
+        Config.objects.create(name="smplFrm", is_active=True, theme="no-preload")
         response = self.client.get("/")
         self.assertEqual(response.context["theme_preload_fonts"], ())
         self.assertEqual(self._preload_links(response.content.decode()), [])
 
     @patch.object(themes, "THEME_REGISTRY", [GalleryTheme, _PreloadingTheme])
     def test_each_preload_font_renders_one_crossorigin_font_link(self):
-        Config.objects.create(
-            name="smplFrm Default", is_active=True, theme="preloading"
-        )
+        Config.objects.create(name="smplFrm", is_active=True, theme="preloading")
         response = self.client.get("/")
         content = response.content.decode()
 
@@ -310,9 +306,7 @@ class TestIndexViewThemePreloadFonts(TestCase):
 
     @patch.object(themes, "THEME_REGISTRY", [GalleryTheme, _PreloadingTheme])
     def test_preloads_precede_the_stylesheets(self):
-        Config.objects.create(
-            name="smplFrm Default", is_active=True, theme="preloading"
-        )
+        Config.objects.create(name="smplFrm", is_active=True, theme="preloading")
         content = self.client.get("/").content.decode()
         self.assertLess(
             content.index('rel="preload"'), content.index('rel="stylesheet"')
@@ -320,7 +314,7 @@ class TestIndexViewThemePreloadFonts(TestCase):
 
     @patch.object(themes, "THEME_REGISTRY", [GalleryTheme, _PreloadingTheme])
     def test_unknown_theme_falls_back_to_default_preloads(self):
-        Config.objects.create(name="smplFrm Default", is_active=True, theme="gone")
+        Config.objects.create(name="smplFrm", is_active=True, theme="gone")
         response = self.client.get("/")
         self.assertEqual(
             response.context["theme_preload_fonts"], GalleryTheme().preload_fonts
@@ -332,7 +326,7 @@ class TestIndexViewEmptyLibraryCard(TestCase):
 
     def setUp(self):
         Config.objects.all().delete()
-        Config.objects.create(name="smplFrm Default", is_active=True)
+        Config.objects.create(name="smplFrm", is_active=True)
 
     def render(self):
         response = self.client.get("/")
