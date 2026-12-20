@@ -10,7 +10,7 @@ IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605
 class TestFrameSettingsResolver(TestCase):
     def test_a_frame_and_no_frame_both_get_the_active_config(self):
         Config.objects.all().delete()
-        active = Config.objects.create(name="smplFrm Default", is_active=True)
+        active = Config.objects.create(name="smplFrm", is_active=True)
         Config.objects.create(name="custom-1")
         frame, _ = FrameService().register(IPHONE, "10.0.0.2")
         resolver = FrameSettingsResolver()

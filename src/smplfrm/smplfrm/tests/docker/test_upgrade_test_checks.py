@@ -99,3 +99,33 @@ def test_pull_tries_again_then_gives_up(monkeypatch):
 
     assert len(calls) == 3
     assert waits == [5, 10]
+
+
+def _config(config_id, name):
+    return {"id": config_id, "attributes": {"name": name}}
+
+
+def test_renamed_preset_with_the_same_id_passes():
+    configs = {"p1": _config("p1", "smplFrm"), "c1": _config("c1", "custom-1")}
+
+    assert SCRIPT["preset_name_problems"](configs, "p1") == []
+
+
+def test_preset_that_kept_the_old_name_is_reported():
+    configs = {"p1": _config("p1", "smplFrm Default")}
+
+    problems = SCRIPT["preset_name_problems"](configs, "p1")
+
+    assert "is named 'smplFrm Default', want 'smplFrm'" in problems[0]
+    assert "still have the name 'smplFrm Default'" in problems[1]
+
+
+def test_missing_preset_and_leftover_old_name_are_reported():
+    configs = {"p2": _config("p2", "smplFrm Default"), "p3": _config("p3", "smplFrm")}
+
+    problems = SCRIPT["preset_name_problems"](configs, "p1")
+
+    assert problems == [
+        "built-in preset p1 is gone",
+        "configs ['p2'] still have the name 'smplFrm Default'",
+    ]

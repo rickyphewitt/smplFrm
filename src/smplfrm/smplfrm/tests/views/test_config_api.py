@@ -31,7 +31,7 @@ class TestConfigAPI(TestCase):
         self.client = APIClient()
         Config.objects.all().delete()
         self.config = Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             description="All display elements enabled",
             is_active=True,
             display_date=True,
@@ -190,7 +190,7 @@ class TestConfigAPI(TestCase):
         data = response.json()
 
         attrs = data["data"]["attributes"]
-        self.assertEqual(attrs["name"], "smplFrm Default")
+        self.assertEqual(attrs["name"], "smplFrm")
         self.assertEqual(attrs["description"], "All display elements enabled")
         self.assertTrue(attrs["is_active"])
         self.assertTrue(attrs["display_date"])
@@ -265,7 +265,7 @@ class TestConfigAPI(TestCase):
                 "id": self.config.external_id,
                 "attributes": {
                     "library_filter_enabled": False,
-                    "name": "smplFrm Default",
+                    "name": "smplFrm",
                     "display_date": False,  # Attempting to change attribute
                 },
             }

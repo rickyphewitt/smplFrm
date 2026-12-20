@@ -37,7 +37,7 @@ CONFIGS = "/api/v1/configs"
 class GroupTestBase(TestCase):
     def setUp(self):
         Config.objects.all().delete()
-        self.active = Config.objects.create(name="smplFrm Default", is_active=True)
+        self.active = Config.objects.create(name="smplFrm", is_active=True)
         self.other = Config.objects.create(name="custom-other", display_clock=False)
         self.client = Client()
 

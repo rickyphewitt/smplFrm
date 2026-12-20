@@ -121,7 +121,7 @@ class TestConfiguredHost(TestCase):
 
     def setUp(self):
         Config.objects.all().delete()
-        Config.objects.create(name="smplFrm Default", is_active=True)
+        Config.objects.create(name="smplFrm", is_active=True)
 
     def test_configured_host_returns_200(self):
         response = self.client.get("/", HTTP_HOST="frame.local")

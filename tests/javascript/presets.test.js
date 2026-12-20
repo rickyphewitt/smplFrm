@@ -7,7 +7,7 @@ describe('Presets Tab', () => {
     global.location = { reload: vi.fn() };
 
     document.body.innerHTML = `
-            <div id="settings-modal" data-config-id="abc123" data-config-name="smplFrm Default">
+            <div id="settings-modal" data-config-id="abc123" data-config-name="smplFrm">
             </div>
             <table><tbody id="preset-list-body"></tbody></table>
             <button id="preset-page-prev" disabled></button>
@@ -36,7 +36,7 @@ describe('Presets Tab', () => {
           type: 'configs',
           id: 'p1',
           attributes: {
-            name: 'smplFrm Default',
+            name: 'smplFrm',
             description: 'All display elements enabled',
             is_active: true,
           },
@@ -74,7 +74,7 @@ describe('Presets Tab', () => {
     expect(rows.length).toBe(2);
 
     // First row should have Active badge, no activate button
-    expect(rows[0].innerHTML).toContain('smplFrm Default');
+    expect(rows[0].innerHTML).toContain('smplFrm');
     expect(rows[0].innerHTML).toContain('All display elements enabled');
     expect(rows[0].innerHTML).toContain('badge-active');
     expect(rows[0].querySelector('.preset-activate-btn')).toBeNull();
@@ -112,7 +112,7 @@ describe('Presets Tab', () => {
           type: 'configs',
           id: 'p1',
           attributes: {
-            name: 'smplFrm Default',
+            name: 'smplFrm',
             description: 'All display elements',
             is_active: false,
           },
@@ -267,7 +267,7 @@ describe('Presets Tab', () => {
         {
           type: 'configs',
           id: 'p1',
-          attributes: { name: 'smplFrm Default', is_active: true },
+          attributes: { name: 'smplFrm', is_active: true },
         },
         {
           type: 'configs',
@@ -325,7 +325,7 @@ describe('saveConfig copy-on-write', () => {
     global.location = { reload: vi.fn() };
 
     document.body.innerHTML = `
-            <div id="settings-modal" data-config-id="abc123" data-config-name="smplFrm Default" data-changes-saved="false" class="open">
+            <div id="settings-modal" data-config-id="abc123" data-config-name="smplFrm" data-changes-saved="false" class="open">
                 <button id="cancel-settings" class="btn btn-secondary">Cancel</button>
                 <div id="error-message" class="error-message"></div>
             </div>
@@ -368,14 +368,14 @@ describe('saveConfig copy-on-write', () => {
 
     // Dynamic import to get saveConfig — it's not exported, so we test via the module
     // We need to call it indirectly. Let's just verify the fetch calls.
-    await import('../../src/smplfrm/smplfrm/static/main.js');
+    const mod = await import('../../src/smplfrm/smplfrm/static/main.js');
 
     // saveConfig is not exported, but we can verify the pattern by checking
     // that when we simulate the save flow, POST is called for system-managed configs
     // For now, verify the modal data attributes are set correctly
     const modal = document.getElementById('settings-modal');
-    expect(modal.dataset.configName).toBe('smplFrm Default');
-    expect(modal.dataset.configName.startsWith('smplFrm ')).toBe(true);
+    expect(modal.dataset.configName).toBe('smplFrm');
+    expect(mod.isPresetName(modal.dataset.configName)).toBe(true);
   });
 });
 
@@ -789,5 +789,24 @@ describe('List failure placeholders', () => {
     const body = document.getElementById('preset-list-body');
     expect(body.querySelector('img')).toBeNull();
     expect(body.textContent).toBe('<img src=x onerror=alert(1)>');
+  });
+});
+
+describe('isPresetName', () => {
+  it('names the built-in presets', async () => {
+    const { isPresetName } =
+      await import('../../src/smplfrm/smplfrm/static/main.js');
+
+    for (const name of [
+      'smplFrm',
+      'smplFrm Info',
+      'smplFrm Media',
+      'smplFrm Minimal',
+    ]) {
+      expect(isPresetName(name)).toBe(true);
+    }
+    for (const name of ['custom-20260101', 'smplFrmX', 'my smplFrm', '']) {
+      expect(isPresetName(name)).toBe(false);
+    }
   });
 });

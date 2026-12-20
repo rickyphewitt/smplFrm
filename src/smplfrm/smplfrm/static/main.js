@@ -34,6 +34,12 @@ const SPOTIFY_REFRESH_MS = 5000;
 // retries internally. Doubles as the abort deadline for a single attempt,
 // which is far longer than any retry chain a healthy backend produces.
 export const WEATHER_REFRESH_MS = 300000;
+
+// A built-in preset is named "smplFrm" or starts with "smplFrm " (Info, Media,
+// Minimal). The server treats these configs as read-only.
+export function isPresetName(name) {
+  return name === 'smplFrm' || name.startsWith('smplFrm ');
+}
 const IMAGE_QUEUE_LOW_WATER = 2;
 
 const imageContainer = document.getElementById('image-container');
@@ -1703,7 +1709,7 @@ export async function saveConfig() {
     // A preset is read-only, so saving it creates a custom copy. Naming the
     // preset as source_config lets the server give the copy the preset's
     // active state and move every frame group on the preset to the copy.
-    if (configName && configName.startsWith('smplFrm ')) {
+    if (configName && isPresetName(configName)) {
       const createDoc = await fetchJsonApi(buildApiUrl('configs'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/vnd.api+json' },
@@ -2365,7 +2371,7 @@ export async function loadPresets(page = 1) {
 
     body.replaceChildren(
       ...configs.map((c) => {
-        const isManaged = c.name.startsWith('smplFrm ');
+        const isManaged = isPresetName(c.name);
         const row = document.createElement('tr');
         row.append(
           buildPresetCell(c, 'name', c.name, isManaged),

@@ -735,7 +735,7 @@ describe('Settings load failure and save guard', () => {
 
   it('sends the current filter choice back on PUT and on a preset copy', async () => {
     const link = { type: 'library_filters', id: 'flt1' };
-    for (const name of ['custom-test', 'smplFrm Default']) {
+    for (const name of ['custom-test', 'smplFrm']) {
       global.fetch.mockReset();
       global.fetch.mockResolvedValueOnce(okResponse(configResponse({ name })));
 
