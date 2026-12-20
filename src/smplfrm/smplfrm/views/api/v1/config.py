@@ -24,7 +24,7 @@ from smplfrm.services.config_service import (
     ConfigInUse,
     ConfigLimitExceeded,
     ConfigService,
-    PRESET_PREFIX,
+    is_preset_name,
     SourceConfigInvalid,
 )
 from smplfrm.services.library_filter.exceptions import LibraryFilterError
@@ -202,7 +202,7 @@ class ConfigViewSet(viewsets.ModelViewSet):
         source = None
         if value.get("type") == "configs" and isinstance(ext_id, str):
             source = Config.objects.filter(external_id=ext_id, deleted=False).first()
-        if source is None or not source.name.startswith(PRESET_PREFIX):
+        if source is None or not is_preset_name(source.name):
             raise BadRequestError(
                 detail=SourceConfigInvalid.detail, code=SourceConfigInvalid.code
             )
@@ -224,7 +224,7 @@ class ConfigViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         config = self.get_object()
-        if config.name.startswith(PRESET_PREFIX):
+        if is_preset_name(config.name):
             raise PermissionDenied("System-managed configs cannot be deleted")
 
         try:

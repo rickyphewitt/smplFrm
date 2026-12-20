@@ -21,7 +21,7 @@ class TestConfigLibraryFilter(TestCase):
     def setUp(self):
         self.client = APIClient()
         Config.objects.all().delete()
-        self.preset = Config.objects.create(name="smplFrm Default", is_active=True)
+        self.preset = Config.objects.create(name="smplFrm", is_active=True)
         self.custom = Config.objects.create(name="custom-1")
         self.library_filter = LibraryFilter.objects.create(name="frame")
 
@@ -106,7 +106,7 @@ class TestConfigLibraryFilter(TestCase):
         self.assertEqual(Config.objects.count(), count)
         self.preset.refresh_from_db()
         self.assertEqual(self.preset.library_filter, self.library_filter)
-        self.assertEqual(self.preset.name, "smplFrm Default")
+        self.assertEqual(self.preset.name, "smplFrm")
 
         response = self.put(self.preset, self.link(), library_filter_enabled=True)
 

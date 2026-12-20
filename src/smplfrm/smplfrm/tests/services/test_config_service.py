@@ -2,7 +2,11 @@ from django.test import TestCase
 from unittest.mock import patch
 
 from smplfrm.models import Config
-from smplfrm.services.config_service import ConfigService, PRESET_PREFIX, CONFIG_LIMIT
+from smplfrm.services.config_service import (
+    CONFIG_LIMIT,
+    ConfigService,
+    is_preset_name,
+)
 from smplfrm.themes import DEFAULT_THEME_ID
 from smplfrm.tests.themes.fixture_theme import (
     ContractFixtureTheme,
@@ -19,7 +23,7 @@ class TestConfigService(TestCase):
         """Set up test fixtures."""
         Config.objects.all().delete()
         self.config = Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             display_date=True,
             display_clock=True,
@@ -46,7 +50,7 @@ class TestConfigService(TestCase):
 
         self.assertNotEqual(active.external_id, self.config.external_id)
         self.assertTrue(active.is_active)
-        self.assertEqual(active.name, "smplFrm Default")
+        self.assertEqual(active.name, "smplFrm")
         self.assertTrue(created)
 
     def test_get_active_creates_if_none_exist(self):
@@ -58,7 +62,7 @@ class TestConfigService(TestCase):
 
         self.assertIsNotNone(active)
         self.assertTrue(active.is_active)
-        self.assertEqual(active.name, "smplFrm Default")
+        self.assertEqual(active.name, "smplFrm")
         self.assertEqual(Config.objects.count(), 1)
         self.assertTrue(created)
 
@@ -159,6 +163,18 @@ class TestConfigService(TestCase):
         self.assertEqual(retrieved.image_refresh_interval, 60000)
 
 
+class TestIsPresetName(TestCase):
+    """Test suite for is_preset_name()."""
+
+    def test_names_of_built_in_presets(self):
+        for name in ["smplFrm", "smplFrm Info", "smplFrm Media", "smplFrm Minimal"]:
+            self.assertTrue(is_preset_name(name), name)
+
+    def test_other_names_are_not_presets(self):
+        for name in ["custom-20260101", "smplFrmX", "my smplFrm", ""]:
+            self.assertFalse(is_preset_name(name), name)
+
+
 class TestSyncPresets(TestCase):
     """Test suite for ConfigService.sync_presets()."""
 
@@ -170,17 +186,23 @@ class TestSyncPresets(TestCase):
         self.service.sync_presets()
 
         expected = [
-            "smplFrm Default",
+            "smplFrm",
             "smplFrm Info",
             "smplFrm Media",
             "smplFrm Minimal",
         ]
-        names = list(
-            Config.objects.filter(name__startswith=PRESET_PREFIX)
-            .order_by("name")
-            .values_list("name", flat=True)
-        )
+        names = list(Config.objects.order_by("name").values_list("name", flat=True))
         self.assertEqual(names, expected)
+
+    def test_sync_presets_does_not_recreate_the_old_default_name(self):
+        """After the rename, startup finds the renamed row and adds no twin."""
+        self.service.sync_presets()
+        renamed = Config.objects.get(name="smplFrm")
+
+        self.service.sync_presets()
+
+        self.assertEqual(Config.objects.get(name="smplFrm").pk, renamed.pk)
+        self.assertFalse(Config.objects.filter(name="smplFrm Default").exists())
 
     def test_sync_presets_sets_correct_values(self):
         """Test that preset field values match JSON definitions."""
@@ -201,7 +223,7 @@ class TestSyncPresets(TestCase):
         self.service.sync_presets()
 
         for name in [
-            "smplFrm Default",
+            "smplFrm",
             "smplFrm Info",
             "smplFrm Media",
             "smplFrm Minimal",
@@ -212,14 +234,10 @@ class TestSyncPresets(TestCase):
     def test_sync_presets_idempotent(self):
         """Test that running sync_presets twice does not create duplicates."""
         self.service.sync_presets()
-        count_after_first = Config.objects.filter(
-            name__startswith=PRESET_PREFIX
-        ).count()
+        count_after_first = Config.objects.count()
 
         self.service.sync_presets()
-        count_after_second = Config.objects.filter(
-            name__startswith=PRESET_PREFIX
-        ).count()
+        count_after_second = Config.objects.count()
 
         self.assertEqual(count_after_first, count_after_second)
 
@@ -246,7 +264,7 @@ class TestConfigList(TestCase):
         """Test that list returns active first, then managed, then custom."""
         Config.objects.all().delete()
         Config.objects.create(name="custom-20260101", is_active=True)
-        Config.objects.create(name="smplFrm Default", is_active=False)
+        Config.objects.create(name="smplFrm", is_active=False)
         Config.objects.create(name="smplFrm Minimal", is_active=False)
         Config.objects.create(name="custom-20260202", is_active=False)
 
@@ -254,7 +272,7 @@ class TestConfigList(TestCase):
         names = [c.name for c in service.list()]
 
         self.assertEqual(names[0], "custom-20260101")  # active first
-        self.assertEqual(names[1], "smplFrm Default")  # managed
+        self.assertEqual(names[1], "smplFrm")  # managed
         self.assertEqual(names[2], "smplFrm Minimal")  # managed
         self.assertEqual(names[3], "custom-20260202")  # custom last
 
@@ -275,7 +293,7 @@ class TestApplyPreset(TestCase):
         Config.objects.all().delete()
         self.service = ConfigService()
         self.active = Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
             display_date=True,
             display_clock=True,
@@ -326,7 +344,7 @@ class TestActivate(TestCase):
         Config.objects.all().delete()
         self.service = ConfigService()
         self.active = Config.objects.create(
-            name="smplFrm Default",
+            name="smplFrm",
             is_active=True,
         )
         self.other = Config.objects.create(

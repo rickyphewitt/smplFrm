@@ -1064,7 +1064,7 @@ Content-Type: application/vnd.api+json
     {
       "status": "409",
       "code": "library_filter_in_use",
-      "detail": "A configuration uses this library filter. Remove it from these configurations first: custom-20261216120000, smplFrm Default"
+      "detail": "A configuration uses this library filter. Remove it from these configurations first: custom-20261216120000, smplFrm"
     }
   ]
 }

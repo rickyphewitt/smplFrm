@@ -35,7 +35,7 @@ function shownConfig(filtered) {
     data: {
       type: 'configs',
       id: 'cfg-1',
-      attributes: { name: 'smplFrm Default', library_filter_enabled: filtered },
+      attributes: { name: 'smplFrm', library_filter_enabled: filtered },
       relationships: {
         library_filter: {
           data: filtered ? { type: 'library_filters', id: 'filter-0' } : null,
