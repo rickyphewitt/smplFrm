@@ -50,7 +50,7 @@ services:
           - cache
 
     cache:
-        image: redis:8.12.0-alpine
+        image: redis:8.12.2-alpine
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
             - REDIS_PASSWORD=change-me
@@ -213,7 +213,7 @@ If you mount a host folder, copy the file back into that folder instead, while s
 - The container now exits when the web server, Celery worker or Celery beat stops. Set `restart: unless-stopped` on `smpl_frm` so Docker starts it again. Without it, the container stays stopped.
 - New variable `SMPL_FRM_STOP_TIMEOUT` (default `8`) bounds how long the container waits on stop. To give the web server its full 30 seconds, set `SMPL_FRM_STOP_TIMEOUT=35` and `stop_grace_period: 40s` (see [One container](#one-container)).
 - The image moved to `smplfrm/smplfrm`. `dke39vsh3gghs/smplfrm` still gets the same tags; this is planned for two more releases.
-- The examples now use Redis `8.12.0-alpine` (was `7.4`). See the note below if you go back to Redis 7.4.
+- The examples now use Redis `8.12.2-alpine` (was `7.4`). See the note below if you go back to Redis 7.4.
 
 Redis 7.4 cannot read data saved by Redis 8 ("Can't handle RDB format version"). If you keep Redis data in a volume and need to go back to Redis 7.4, remove that volume first. It holds only the image cache, which refills on demand, and queued background tasks, which are lost.
 

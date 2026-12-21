@@ -73,9 +73,9 @@ START_IMAGES = {
     "v0.7.0": "smplfrm/smplfrm@sha256:f1d3bc0f52c23c755d10db9f8c376374bbbb5ebfe57f000b4ffab37ec06a9572",
 }
 
-# Same Redis as docker/compose/compose.yaml. redis:8.12.0-alpine
+# Same Redis as docker/compose/compose.yaml. redis:8.12.2-alpine
 REDIS_IMAGE = (
-    "redis@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483"
+    "redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2"
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

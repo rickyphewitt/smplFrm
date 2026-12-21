@@ -54,7 +54,7 @@ services:
           - cache
 
     cache:
-        image: redis:8.12.0-alpine
+        image: redis:8.12.2-alpine
         command: sh -c "redis-server --requirepass $$REDIS_PASSWORD"
         environment:
             - REDIS_PASSWORD=change-me
