@@ -1,3 +1,5 @@
+import json
+from html.parser import HTMLParser
 from unittest.mock import patch
 
 from django.test import TestCase, override_settings
@@ -424,3 +426,84 @@ class TestIndexViewEmptyLibraryCard(TestCase):
         self.assertIn(
             "Or add photos with its tags, then Settings → Library → Rescan", content
         )
+
+
+class _ScriptCollector(HTMLParser):
+    """Collects every script element of a page as (id, type, text)."""
+
+    def __init__(self):
+        super().__init__()
+        self.scripts = []
+        self._current = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            attributes = dict(attrs)
+            self._current = [attributes.get("id"), attributes.get("type"), ""]
+
+    def handle_data(self, data):
+        if self._current is not None:
+            self._current[2] += data
+
+    def handle_endtag(self, tag):
+        if tag == "script" and self._current is not None:
+            self.scripts.append(tuple(self._current))
+            self._current = None
+
+
+class TestIndexViewPluginListOutput(TestCase):
+    """The active config's plugin list reaches the page as escaped JSON data."""
+
+    PLUGINS = [
+        "weather",
+        "</script><b>x</b>",
+        "a&b",
+        "quote\" and 'apostrophe'",
+        "line\u2028separator\u2029paragraph",
+    ]
+
+    def render(self, plugins):
+        Config.objects.all().delete()
+        Config.objects.create(name="smplFrm", is_active=True, plugins=plugins)
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        collector = _ScriptCollector()
+        collector.feed(content)
+        return content, collector.scripts
+
+    def test_plugin_list_is_in_a_json_data_element(self):
+        _, scripts = self.render(self.PLUGINS)
+        data = [s for s in scripts if s[0] == "smpl-plugins"]
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0][1], "application/json")
+        self.assertEqual(json.loads(data[0][2]), self.PLUGINS)
+
+    def test_no_script_holds_the_special_characters_unescaped(self):
+        content, scripts = self.render(self.PLUGINS)
+        self.assertNotIn("</script><b>", content)
+        self.assertNotIn("<b>x</b>", content)
+        for _, _, text in scripts:
+            for raw in ("<b>", "a&b", "\u2028", "\u2029"):
+                self.assertNotIn(raw, text)
+        data = next(s for s in scripts if s[0] == "smpl-plugins")
+        self.assertNotIn("<", data[2])
+        self.assertNotIn(">", data[2])
+        self.assertNotIn("&", data[2])
+
+    def test_page_config_script_does_not_carry_the_plugin_list(self):
+        _, scripts = self.render(self.PLUGINS)
+        config = [s for s in scripts if "SMPL_CONFIG" in s[2]]
+        self.assertEqual(len(config), 1)
+        self.assertNotIn("plugins", config[0][2])
+        self.assertNotIn("weather", config[0][2])
+
+    def test_normal_plugin_names_round_trip(self):
+        _, scripts = self.render(["weather", "spotify"])
+        data = next(s for s in scripts if s[0] == "smpl-plugins")
+        self.assertEqual(json.loads(data[2]), ["weather", "spotify"])
+
+    def test_empty_plugin_list_renders_an_empty_array(self):
+        _, scripts = self.render([])
+        data = next(s for s in scripts if s[0] == "smpl-plugins")
+        self.assertEqual(json.loads(data[2]), [])
