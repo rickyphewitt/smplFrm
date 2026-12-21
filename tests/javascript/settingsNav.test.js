@@ -1,5 +1,5 @@
 /**
- * Settings window navigation: the tab list is grouped under three headings,
+ * Settings window navigation: the tabs are one flat list in a fixed order,
  * Groups is a tab of its own, the active entry is marked for screen readers,
  * and on a small screen the list sits behind one menu button.
  *
@@ -18,10 +18,17 @@ const TEMPLATE_PATH = resolve(
 );
 const MAIN_PATH = '../../src/smplfrm/smplfrm/static/main.js';
 
-const GROUPS = [
-  ['Frame', ['display', 'images', 'library', 'filters', 'plugins']],
-  ['All frames', ['frames', 'groups', 'presets']],
-  ['System', ['tasks', 'about']],
+const TABS = [
+  'display',
+  'images',
+  'library',
+  'filters',
+  'presets',
+  'frames',
+  'groups',
+  'plugins',
+  'tasks',
+  'about',
 ];
 
 function loadTemplateHtml() {
@@ -93,31 +100,28 @@ describe('settings window navigation', () => {
     vi.resetModules();
   });
 
-  describe('the grouped list', () => {
-    it('has three headed groups holding the tabs in order', () => {
-      const groups = Array.from(document.querySelectorAll('.tab-group'));
-      expect(
-        groups.map((g) => [
-          g.querySelector('.tab-group-heading').textContent,
-          Array.from(g.querySelectorAll('.tab-btn')).map((b) => b.dataset.tab),
-        ]),
-      ).toEqual(GROUPS);
+  describe('the tab list', () => {
+    it('is one flat list in the original order, with Groups after Frames', () => {
+      const tabs = Array.from(
+        $('tab-menu-list').querySelectorAll('.tab-btn'),
+      ).map((b) => b.dataset.tab);
+      expect(tabs).toEqual(TABS);
     });
 
-    it('names each group by its heading for screen readers', () => {
-      document.querySelectorAll('.tab-group').forEach((group) => {
-        expect(group.getAttribute('role')).toBe('group');
-        const heading = document.getElementById(
-          group.getAttribute('aria-labelledby'),
-        );
-        expect(heading).toBe(group.querySelector('.tab-group-heading'));
-      });
+    it('has no headings or groups', () => {
+      const list = $('tab-menu-list');
+      expect(list.children).toHaveLength(TABS.length);
+      expect(
+        Array.from(list.children).every((el) =>
+          el.classList.contains('tab-btn'),
+        ),
+      ).toBe(true);
     });
 
     it('lists only buttons, so every tab can be reached with Tab', () => {
       const list = $('tab-menu-list');
       const tabs = Array.from(list.querySelectorAll('[data-tab]'));
-      expect(tabs).toHaveLength(10);
+      expect(tabs).toHaveLength(TABS.length);
       tabs.forEach((el) => expect(el.tagName).toBe('BUTTON'));
     });
 
@@ -127,7 +131,7 @@ describe('settings window navigation', () => {
       });
     });
 
-    it('makes Groups a tab of its own, after Frames', () => {
+    it('makes Groups a tab of its own, right after Frames', () => {
       expect(tab('groups').textContent).toBe('Groups');
       expect(tab('groups').previousElementSibling).toBe(tab('frames'));
       expect($('tab-groups')).not.toBe($('tab-frames'));
@@ -163,15 +167,12 @@ describe('settings window navigation', () => {
   });
 
   describe('the small-screen menu button', () => {
-    it('starts closed and names the group and the open tab', () => {
+    it('starts closed and names the open tab', () => {
       const button = $('tab-menu-btn');
       expect(button.tagName).toBe('BUTTON');
       expect(button.getAttribute('aria-expanded')).toBe('false');
       expect(button.getAttribute('aria-controls')).toBe('tab-menu-list');
-      expect(button.querySelector('.tab-menu-group').textContent).toBe('Frame');
-      expect(button.querySelector('.tab-menu-current').textContent).toBe(
-        'Display',
-      );
+      expect(button.textContent).toBe('Display');
     });
 
     it('opens and closes the list', () => {
@@ -181,21 +182,18 @@ describe('settings window navigation', () => {
       expect($('tab-menu-btn').getAttribute('aria-expanded')).toBe('false');
     });
 
-    it('shows the group and tab of each pick, and closes on the pick', async () => {
-      for (const [name, group, label] of [
-        ['groups', 'All frames', 'Groups'],
-        ['about', 'System', 'About'],
-        ['plugins', 'Frame', 'Plugins'],
+    it('shows the name of each pick, and closes on the pick', async () => {
+      for (const [name, label] of [
+        ['groups', 'Groups'],
+        ['about', 'About'],
+        ['plugins', 'Plugins'],
       ]) {
         click($('tab-menu-btn'));
         click(tab(name));
         await settle();
         const button = $('tab-menu-btn');
         expect(button.getAttribute('aria-expanded')).toBe('false');
-        expect(button.querySelector('.tab-menu-group').textContent).toBe(group);
-        expect(button.querySelector('.tab-menu-current').textContent).toBe(
-          label,
-        );
+        expect(button.textContent).toBe(label);
       }
     });
 

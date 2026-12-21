@@ -4036,9 +4036,9 @@ export function getFocusableElements(container) {
 }
 
 /**
- * Opens or closes the grouped tab list that the small-screen menu button
- * shows. Where the button is hidden, the list is always shown and this only
- * keeps aria-expanded honest.
+ * Opens or closes the tab list that the small-screen menu button shows.
+ * Where the button is hidden, the list is always shown and this only keeps
+ * aria-expanded honest.
  *
  * @param {boolean} open
  */
@@ -4049,8 +4049,8 @@ function setTabMenuOpen(open) {
 }
 
 /**
- * Marks the active tab for assistive technology and writes its group and
- * name on the small-screen menu button.
+ * Marks the active tab for assistive technology and writes its name on the
+ * small-screen menu button.
  */
 function syncTabMenu() {
   const active = document.querySelector('.tab-btn.active');
@@ -4061,13 +4061,8 @@ function syncTabMenu() {
       btn.removeAttribute('aria-current');
     }
   });
-  const group = document.querySelector('.tab-menu-group');
-  const current = document.querySelector('.tab-menu-current');
-  if (!active || !group || !current) return;
-  group.textContent =
-    active.closest('.tab-group')?.querySelector('.tab-group-heading')
-      ?.textContent ?? '';
-  current.textContent = active.textContent;
+  const menuBtn = document.getElementById('tab-menu-btn');
+  if (active && menuBtn) menuBtn.textContent = active.textContent;
 }
 
 function initSettingsModal() {
@@ -4333,7 +4328,7 @@ function initSettingsModal() {
     .getElementById('plugin-page-next')
     .addEventListener('click', () => loadPlugins(pluginPage + 1));
 
-  // The small-screen menu button opens and closes the grouped tab list.
+  // The small-screen menu button opens and closes the tab list.
   const tabMenuBtn = document.getElementById('tab-menu-btn');
   tabMenuBtn?.addEventListener('click', () =>
     setTabMenuOpen(tabMenuBtn.getAttribute('aria-expanded') !== 'true'),

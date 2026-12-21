@@ -1,16 +1,8 @@
 # Settings
 
-The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The tabs are a menu down the left side of the window, in three groups:
+The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The tabs are a menu down the left side of the window: Display, Images, Library, Filters, Presets, Frames, Groups, Plugins, Tasks, and About. The window reopens on the tab you left it on.
 
-| Group | Tabs |
-|-------|------|
-| Frame | Display, Images, Library, Filters, Plugins |
-| All frames | Frames, Groups, Presets |
-| System | Tasks, About |
-
-Frame holds the settings of one config, which the **Editing** picker chooses. All frames holds what is shared by every frame on this server. System holds the background tasks and the version. The window reopens on the tab you left it on.
-
-On a narrow screen, under 768 pixels wide, the menu is one button that shows the group and the tab you are on. Tap it to open the list, then tap a tab to go there and close the list.
+On a narrow screen, under 768 pixels wide, the menu is one button that shows the name of the tab you are on. Tap it to open the list, then tap a tab to go there and close the list.
 
 ### Which config you are editing
 
@@ -180,50 +172,29 @@ Pick a tag and click **Save**. The Photos column shows how many photos carry eac
 - After any filter change, closing settings reloads the frame so the new selection takes effect.
 - When filtering is on and no photo shows, the frame shows **No photos match this filter** with the filter's name. Edit or turn off the filter, add photos with its tags and rescan, or add photos to the library folder if it is empty. The frame can't tell an empty folder from a filter that matches nothing, so this card covers both.
 
-## Plugins
+## Presets
 
-The Plugins tab shows all registered plugins with enable/disable toggles and per-plugin configuration.
+The Presets tab displays all configuration presets and custom configs. It sets the default config and manages custom ones. The default config is the one every frame outside a frame group shows. Configs are sorted with the default config first, then system-managed presets, then custom configs. Paginated with 5 per page.
 
-![Plugins Settings](images/settings/pluginsSettings.png)
+![Presets Settings](images/settings/presetSettings.png)
 
-| Column | Description |
-|--------|-------------|
-| Name | The plugin name. |
-| Description | Brief description of the plugin. |
-| Configure | Opens the plugin's settings form. |
-| Enabled | Toggle to enable or disable the plugin. Saved with the main Save button, on the config being edited. A frame in a group uses its group's config, so a plugin can be on for some frames and off for others. The plugin's own settings below are shared by every frame. |
+| Column      | Description                                                                                      |
+|-------------|--------------------------------------------------------------------------------------------------|
+| Name        | The config name. Editable inline for custom configs.                                             |
+| Description | A brief description. Editable inline for custom configs.                                         |
+| Status      | A dot and **Default** for the default config, or a **Make default** button for the others.     |
+| Delete      | Delete button (×) for custom configs that are not the default. Lock icon for system-managed configs and the default config. |
 
-### Configure
+### Behavior
 
-Clicking Configure opens a detail view with plugin-specific settings. The form fields are defined by each plugin's schema.
-
-![Plugin Configure](images/settings/pluginConfigure.png)
-
-#### Spotify
-
-| Setting | Description |
-|---------|-------------|
-| Client ID | Spotify API client ID. Masked by default with reveal toggle. |
-| Client Secret | Spotify API client secret. Masked by default with reveal toggle. |
-
-See [Spotify Developer](https://spotipy.readthedocs.io/en/latest/#getting-started) for setup instructions. Configure the Spotify application redirect URI as `{SMPL_FRM_PROTOCOL}{SMPL_FRM_HOST}:{SMPL_FRM_EXTERNAL_PORT}/api/v1/plugins/spotify/callback`.
-
-Spotify refresh tokens expire six months after authorization. When a token expires, the frame displays an amber **Reconnect Spotify** link instead of retrying the expired token. Start and finish the connection flow in the same browser session so the callback can validate its one-time security state.
-
-#### Weather
-
-| Setting | Description |
-|---------|-------------|
-| Coordinates | Lat,Long for weather location. Use 📍 button to open [latlong.net](https://www.latlong.net) for coordinate lookup. |
-| Temperature | Temperature unit: F (Fahrenheit) or C (Celsius). |
-| Precipitation | Precipitation unit: in (inches) or mm (millimeters). |
-| Wind Speed | Wind speed unit: mph, kmh, kn, or ms. |
-
-[Weather data by Open-Meteo.com](https://open-meteo.com)
-
-The displayed temperature advances every 15 minutes, showing the sample for the quarter hour that has just elapsed. Only some of Open-Meteo's weather models publish native 15-minute data; elsewhere, including at the default coordinates, these values are interpolated from the hourly forecast. The value for the current hour is shown only when no 15-minute sample is available, such as from weather data cached before an upgrade, until the next refresh.
-
-If weather data cannot be retrieved, the weather slot on the frame shows a temperature glyph with a warning glyph rather than going blank, so an unavailable plugin is distinguishable from a disabled one. The indicator clears when the page next reloads.
+- **Make default** reloads the page with the new default config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
+- **Each config keeps its own filter and Filtering switch.** Changing the default config changes which photos are shown, as well as how they look.
+- **Editing settings** (Display, Images, Library tabs) of a system-managed config automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
+- **Deleting a config** that a frame group shows is refused until the group shows another config. Groups are managed on the [Groups](#groups) tab.
+- **Other frames pick up a change by themselves.** Each frame checks about once a minute whether the config it shows, its group or its flags changed, and reloads at its next photo change. If the settings window is open on that frame, it waits and shows **Settings changed elsewhere** with a **Reload now** button. It reloads at the next photo after the window closes. A settings window left untouched for 10 minutes closes by itself so the frame can reload.
+- **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
+- **Custom configs** can be renamed, have their description edited, and be deleted (unless it is the default config).
+- A maximum of 10 configs can exist at a time.
 
 ## Frames
 
@@ -284,29 +255,50 @@ Delete (×) asks first: **Delete the group NAME? Its frames move to the default 
 
 - A config that a group shows cannot be deleted on the Presets tab until the group shows another config.
 
-## Presets
+## Plugins
 
-The Presets tab displays all configuration presets and custom configs. It sets the default config and manages custom ones. The default config is the one every frame outside a frame group shows. Configs are sorted with the default config first, then system-managed presets, then custom configs. Paginated with 5 per page.
+The Plugins tab shows all registered plugins with enable/disable toggles and per-plugin configuration.
 
-![Presets Settings](images/settings/presetSettings.png)
+![Plugins Settings](images/settings/pluginsSettings.png)
 
-| Column      | Description                                                                                      |
-|-------------|--------------------------------------------------------------------------------------------------|
-| Name        | The config name. Editable inline for custom configs.                                             |
-| Description | A brief description. Editable inline for custom configs.                                         |
-| Status      | A dot and **Default** for the default config, or a **Make default** button for the others.     |
-| Delete      | Delete button (×) for custom configs that are not the default. Lock icon for system-managed configs and the default config. |
+| Column | Description |
+|--------|-------------|
+| Name | The plugin name. |
+| Description | Brief description of the plugin. |
+| Configure | Opens the plugin's settings form. |
+| Enabled | Toggle to enable or disable the plugin. Saved with the main Save button, on the config being edited. A frame in a group uses its group's config, so a plugin can be on for some frames and off for others. The plugin's own settings below are shared by every frame. |
 
-### Behavior
+### Configure
 
-- **Make default** reloads the page with the new default config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
-- **Each config keeps its own filter and Filtering switch.** Changing the default config changes which photos are shown, as well as how they look.
-- **Editing settings** (Display, Images, Library tabs) of a system-managed config automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
-- **Deleting a config** that a frame group shows is refused until the group shows another config. Groups are managed on the [Groups](#groups) tab.
-- **Other frames pick up a change by themselves.** Each frame checks about once a minute whether the config it shows, its group or its flags changed, and reloads at its next photo change. If the settings window is open on that frame, it waits and shows **Settings changed elsewhere** with a **Reload now** button. It reloads at the next photo after the window closes. A settings window left untouched for 10 minutes closes by itself so the frame can reload.
-- **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
-- **Custom configs** can be renamed, have their description edited, and be deleted (unless it is the default config).
-- A maximum of 10 configs can exist at a time.
+Clicking Configure opens a detail view with plugin-specific settings. The form fields are defined by each plugin's schema.
+
+![Plugin Configure](images/settings/pluginConfigure.png)
+
+#### Spotify
+
+| Setting | Description |
+|---------|-------------|
+| Client ID | Spotify API client ID. Masked by default with reveal toggle. |
+| Client Secret | Spotify API client secret. Masked by default with reveal toggle. |
+
+See [Spotify Developer](https://spotipy.readthedocs.io/en/latest/#getting-started) for setup instructions. Configure the Spotify application redirect URI as `{SMPL_FRM_PROTOCOL}{SMPL_FRM_HOST}:{SMPL_FRM_EXTERNAL_PORT}/api/v1/plugins/spotify/callback`.
+
+Spotify refresh tokens expire six months after authorization. When a token expires, the frame displays an amber **Reconnect Spotify** link instead of retrying the expired token. Start and finish the connection flow in the same browser session so the callback can validate its one-time security state.
+
+#### Weather
+
+| Setting | Description |
+|---------|-------------|
+| Coordinates | Lat,Long for weather location. Use 📍 button to open [latlong.net](https://www.latlong.net) for coordinate lookup. |
+| Temperature | Temperature unit: F (Fahrenheit) or C (Celsius). |
+| Precipitation | Precipitation unit: in (inches) or mm (millimeters). |
+| Wind Speed | Wind speed unit: mph, kmh, kn, or ms. |
+
+[Weather data by Open-Meteo.com](https://open-meteo.com)
+
+The displayed temperature advances every 15 minutes, showing the sample for the quarter hour that has just elapsed. Only some of Open-Meteo's weather models publish native 15-minute data; elsewhere, including at the default coordinates, these values are interpolated from the hourly forecast. The value for the current hour is shown only when no 15-minute sample is available, such as from weather data cached before an upgrade, until the next refresh.
+
+If weather data cannot be retrieved, the weather slot on the frame shows a temperature glyph with a warning glyph rather than going blank, so an unavailable plugin is distinguishable from a disabled one. The indicator clears when the page next reloads.
 
 ## Tasks
 

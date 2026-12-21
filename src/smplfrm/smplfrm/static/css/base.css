@@ -598,26 +598,11 @@ img {
     margin-bottom: 30px;
 }
 
-/* The grouped tab list: a heading over each group's tabs. By default the
- * groups stack and each group's tabs sit in a row. The small-screen menu
- * button is off until a theme turns it on. */
+/* The tab list wrapper adds no box of its own: the tabs lay out as direct
+ * children of .modal-tabs. The small-screen menu button is off until a theme
+ * turns it on. */
 .tab-menu-list {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    width: 100%;
-}
-
-.tab-group {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-}
-
-.tab-group-heading {
-    width: 100%;
-    font-size: 12px;
-    text-transform: uppercase;
+    display: contents;
 }
 
 .tab-menu-btn {

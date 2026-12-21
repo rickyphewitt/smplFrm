@@ -403,7 +403,7 @@ body.photo-changed #spotify-bar {
 
 /* A grid so the title, tab list, and actions stay put and only the active
  * tab's content scrolls. The tab list takes the left column, 172px wide:
- * the 100px of label between its two 36px gutters. The right column is
+ * 100px for the labels between its two 36px gutters. The right column is
  * 468px, the width the whole panel had before the tab list moved to the
  * side. */
 .modal-content {
@@ -456,10 +456,9 @@ body.photo-changed #spotify-bar {
     color: var(--text);
 }
 
-/* Vertical tab list down the left side, in three groups, with a 2px accent
- * marker on the active item. The negative margin pulls the marker into the
- * gutter so the tab labels align with the panel title. Each group's heading
- * reads like a table header. */
+/* Vertical tab list down the left side with a 2px accent marker on the
+ * active item. The negative margin pulls the marker into the gutter so the
+ * tab labels align with the panel title. */
 .modal-tabs {
     flex: none;
     grid-column: 1;
@@ -472,29 +471,6 @@ body.photo-changed #spotify-bar {
     overflow-y: auto;
     scrollbar-color: var(--line-strong) transparent;
     border-right: 1px solid var(--line);
-}
-
-.tab-menu-list {
-    gap: 0;
-}
-
-.tab-group {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    gap: 0;
-}
-
-.tab-group + .tab-group {
-    margin-top: 20px;
-}
-
-.tab-group-heading {
-    margin: 0 0 8px;
-    font-size: 11px;
-    font-weight: 400;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--faint);
 }
 
 .tab-btn {
@@ -1009,9 +985,8 @@ input:checked + .slider:before {
         margin-right: 20px;
     }
 
-    /* The tab list collapses to one button that names the open tab and its
-     * group. Opening it shows the same grouped list, with rows tall enough
-     * to touch. */
+    /* The tab list collapses to one button that names the open tab. Opening
+     * it shows the same list, with rows tall enough to touch. */
     .modal-tabs {
         padding-bottom: 0;
         overflow: visible;
@@ -1020,9 +995,7 @@ input:checked + .slider:before {
     }
 
     .tab-menu-btn {
-        display: flex;
-        align-items: baseline;
-        gap: 12px;
+        display: block;
         width: 100%;
         min-height: 40px;
         padding: 10px 2px;
@@ -1033,19 +1006,13 @@ input:checked + .slider:before {
         border-bottom: 2px solid var(--accent);
     }
 
-    .tab-menu-group {
-        font-size: 11px;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: var(--faint);
-    }
-
     .tab-menu-list {
         display: none;
     }
 
     .tab-menu-btn[aria-expanded='true'] + .tab-menu-list {
-        display: block;
+        display: flex;
+        flex-direction: column;
         padding-top: 20px;
     }
 
