@@ -223,7 +223,7 @@ Health and last seen are read once per frame in the list, so a page of frames ma
 | Device type | Phone, Tablet, Desktop, TV or Unknown. It is read from the browser when the frame first opens. An iPad often reads as Desktop; change it here. Picking a device type fills in that type's usual **Keep awake** and **Touch enabled** switches (all on, except a TV, which has touch off). You can change the switches afterwards. |
 | Keep awake | Keeps the frame's screen on. Turn it off for a device that should sleep. |
 | Touch enabled | Whether touch is turned on for this frame. Nothing uses it yet. |
-| Group | **None (shows the default config)**, or one of the groups. This is the only place a frame joins or leaves a group. |
+| Group | **None (shows the default config)**, or one of the groups. This is the only place a frame joins or leaves a group. A group the list could not show appears as **Unknown group**; it stays selected, so saving does not remove the frame from it. |
 
 **Save** stores all fields at once. **Back** returns to the list. The frame itself picks up the change within about a minute and reloads at its next photo change. Closing the settings window after a save reloads this frame at once, as other saves do.
 

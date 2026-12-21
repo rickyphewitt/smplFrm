@@ -1,6 +1,8 @@
 """Frame registration, credential lookup, status storage and health."""
 
+import re
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
 from django.db import connection
@@ -9,7 +11,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from smplfrm.models import Frame, FrameState, FrameStatus
-from smplfrm.services.frame_service import FrameService, hash_credential
+from smplfrm.services.frame_service import FLAG_DEFAULTS, FrameService, hash_credential
 from smplfrm.tests.services.test_frame_device_type import ANDROID_TABLET, FIRE_TV
 
 IPAD_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15"
@@ -22,6 +24,9 @@ PLAYING = (
     "video_time=advancing;video_muted=0;video_loop=manual;video_visible=1;"
     "video_pip=0;fullscreen=1;standalone=browser;visibility=visible;gesture_age=4"
 )
+
+
+MAIN_JS = Path(__file__).resolve().parents[2] / "static" / "main.js"
 
 
 def at(moment):
@@ -292,3 +297,24 @@ class TestHealthIsNotStored(TestCase):
         }
         for word in ("stale", "asleep", "health"):
             self.assertFalse([c for c in columns if word in c], word)
+
+
+class TestFlagDefaultsCopy(TestCase):
+    """The settings window's copy of the flag defaults matches the server's."""
+
+    def test_main_js_copy_matches_the_server_table(self):
+        source = MAIN_JS.read_text()
+        block = re.search(
+            r"FRAME_FLAG_DEFAULTS = \{(.*?)\n\};", source, flags=re.DOTALL
+        )
+        self.assertIsNotNone(block, "FRAME_FLAG_DEFAULTS not found in main.js")
+        # Lines such as: tv: { keepAwake: true, touchEnabled: false },
+        copy = {
+            device_type: (keep_awake == "true", touch_enabled == "true")
+            for device_type, keep_awake, touch_enabled in re.findall(
+                r"(\w+):\s*\{\s*keepAwake:\s*(true|false),"
+                r"\s*touchEnabled:\s*(true|false)\s*\}",
+                block.group(1),
+            )
+        }
+        self.assertEqual(copy, dict(FLAG_DEFAULTS))

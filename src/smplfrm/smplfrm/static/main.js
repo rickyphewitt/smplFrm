@@ -2645,16 +2645,19 @@ function markChangesSaved() {
 }
 
 /**
- * Rebinds the shared Save/Back bar. Replacing the buttons drops the
- * listeners of the previous view, as the plugin detail view does.
+ * Rebinds a Save/Back bar. Replacing the buttons drops the listeners of the
+ * previous view, as the plugin detail view does. The Filters tab and the
+ * Frames tab each have a bar of their own.
  *
+ * @param {string} saveId - id of the Save button
+ * @param {string} backId - id of the Back button
  * @param {(saveBtn: HTMLButtonElement) => void} onSave
  * @param {() => void} onBack
  * @returns {HTMLButtonElement} The new Save button
  */
-function bindFilterActions(onSave, onBack) {
-  const saveBtn = document.getElementById('filter-detail-save');
-  const backBtn = document.getElementById('filter-detail-back');
+function bindDetailActions(saveId, backId, onSave, onBack) {
+  const saveBtn = document.getElementById(saveId);
+  const backBtn = document.getElementById(backId);
   const newSave = saveBtn.cloneNode(true);
   const newBack = backBtn.cloneNode(true);
   saveBtn.parentNode.replaceChild(newSave, saveBtn);
@@ -2945,7 +2948,12 @@ function applyFilterDetail(resource) {
 
 /** Binds the shared bar for the detail view and shows the detail view. */
 function showFilterDetailView() {
-  bindFilterActions(saveFilter, () => loadFilters(filterPage));
+  bindDetailActions(
+    'filter-detail-save',
+    'filter-detail-back',
+    saveFilter,
+    () => loadFilters(filterPage),
+  );
   showFilterView('detail');
 }
 
@@ -3231,7 +3239,12 @@ export async function openRuleEditor(rule = null) {
   document.getElementById('filter-rule-title').textContent = rule
     ? 'Edit Rule'
     : 'Add Rule';
-  const saveBtn = bindFilterActions(saveRule, showFilterDetailView);
+  const saveBtn = bindDetailActions(
+    'filter-detail-save',
+    'filter-detail-back',
+    saveRule,
+    showFilterDetailView,
+  );
   saveBtn.disabled = filterSelectedTagId === null;
   showFilterView('rule');
   await loadTagPage(1);
@@ -3332,6 +3345,13 @@ let groupToDelete = null;
 let groupDeleteTrigger = null;
 // The configs the open group form lists, so a save can fill the form again.
 let groupFormConfigs = [];
+/**
+ * Counts view changes in the Frames tab. A list or form load takes the number
+ * its view got; when an answer arrives after another view was shown, it is
+ * dropped, so a slow older answer never overwrites a newer one. The same
+ * idea as pickToken for the config picker.
+ */
+let framesViewToken = 0;
 
 /**
  * Shows one view of the Frames tab and the action bar that belongs to it.
@@ -3344,6 +3364,7 @@ export function showFramesView(view) {
   const show = (id, visible) => {
     document.getElementById(id).style.display = visible ? '' : 'none';
   };
+  framesViewToken += 1;
   const listing = view === 'frames' || view === 'groups';
   show('frames-view-switch', listing);
   show('frame-list-view', view === 'frames');
@@ -3363,28 +3384,6 @@ export function showFramesView(view) {
     button.classList.toggle('btn-secondary', !selected);
   });
   hideGroupDeleteConfirm();
-}
-
-/**
- * Rebinds the shared Save/Back bar. Replacing the buttons drops the
- * listeners of the previous form, as the Filters tab does.
- *
- * @param {(saveBtn: HTMLButtonElement) => void} onSave
- * @param {() => void} onBack
- * @returns {HTMLButtonElement} The new Save button
- */
-function bindFramesActions(onSave, onBack) {
-  const saveBtn = document.getElementById('frames-detail-save');
-  const backBtn = document.getElementById('frames-detail-back');
-  const newSave = saveBtn.cloneNode(true);
-  const newBack = backBtn.cloneNode(true);
-  saveBtn.parentNode.replaceChild(newSave, saveBtn);
-  backBtn.parentNode.replaceChild(newBack, backBtn);
-  newSave.addEventListener('click', () => onSave(newSave));
-  newBack.addEventListener('click', onBack);
-  newSave.disabled = false;
-  newSave.textContent = 'Save';
-  return newSave;
 }
 
 /** Builds a table cell holding text. Text goes in through textContent only. */
@@ -3420,6 +3419,23 @@ function buildActionsCell(...buttons) {
   wrap.append(...buttons);
   cell.appendChild(wrap);
   return cell;
+}
+
+/**
+ * Turns the paging buttons of a list off while it loads, so a second click
+ * cannot start a second load.
+ */
+function holdPaging(prefix) {
+  document.getElementById(`${prefix}-page-prev`).disabled = true;
+  document.getElementById(`${prefix}-page-next`).disabled = true;
+}
+
+/**
+ * Turns Prev back on after a failed load of a later page, so the owner can go
+ * back. Next stays off: the page it would open was not read.
+ */
+function releasePagingAfterFailure(prefix, page) {
+  document.getElementById(`${prefix}-page-prev`).disabled = page <= 1;
 }
 
 /** Fills the pagination controls under a list from a list document. */
@@ -3521,6 +3537,8 @@ function buildFrameRow(frame, groupNames, status) {
 export async function loadFrames(page = 1) {
   framePage = page;
   showFramesView('frames');
+  const token = framesViewToken;
+  holdPaging('frame');
   const body = document.getElementById('frame-list-body');
   try {
     const { resources, meta, links } = unwrapResourceList(
@@ -3530,6 +3548,7 @@ export async function loadFrames(page = 1) {
       readGroupNames(),
       Promise.all(resources.map((frame) => readFrameStatus(frame.id))),
     ]);
+    if (token !== framesViewToken) return;
     body.replaceChildren(
       ...resources.map((frame, i) =>
         buildFrameRow(frame, groupNames, statuses[i]),
@@ -3537,6 +3556,8 @@ export async function loadFrames(page = 1) {
     );
     showPagination('frame', page, meta, links);
   } catch (error) {
+    if (token !== framesViewToken) return;
+    releasePagingAfterFailure('frame', page);
     reportError(error, {
       channel: 'view',
       fallback: 'Failed to load frames',
@@ -3566,6 +3587,15 @@ function fillGroupOptions(groups, selectedId) {
       return option;
     }),
   );
+  // A group the list did not return (it was cut off) must not read as None:
+  // Save would then ungroup the frame. Keep its id on a disabled option.
+  if (selectedId && !groups.some((group) => group.id === selectedId)) {
+    const unknown = document.createElement('option');
+    unknown.value = selectedId;
+    unknown.textContent = 'Unknown group';
+    unknown.disabled = true;
+    select.append(unknown);
+  }
   select.value = selectedId ?? '';
 }
 
@@ -3600,8 +3630,14 @@ export async function openFrameEdit(frameId) {
   const view = document.getElementById('frame-detail-view');
   const form = document.getElementById('frame-detail-form');
   clearViewPlaceholder(view);
-  const saveBtn = bindFramesActions(saveFrame, () => loadFrames(framePage));
+  const saveBtn = bindDetailActions(
+    'frames-detail-save',
+    'frames-detail-back',
+    saveFrame,
+    () => loadFrames(framePage),
+  );
   showFramesView('frame-edit');
+  const token = framesViewToken;
   frameEdit = null;
   form.style.display = '';
 
@@ -3616,6 +3652,7 @@ export async function openFrameEdit(frameId) {
     ]);
     if (!resource) throw new Error('Frame not found');
   } catch (error) {
+    if (token !== framesViewToken) return;
     document.getElementById('frame-detail-title').textContent = '';
     form.style.display = 'none';
     // Nothing to save without the frame; Back still works.
@@ -3627,6 +3664,7 @@ export async function openFrameEdit(frameId) {
     });
     return;
   }
+  if (token !== framesViewToken) return;
   applyFrameDetail(resource);
   fillGroupOptions(groups, resource.relationships?.group?.data?.id ?? null);
 }
@@ -3713,16 +3751,13 @@ function buildGroupRow(group, configs) {
 export async function loadGroups(page = 1) {
   groupPage = page;
   showFramesView('groups');
+  const token = framesViewToken;
+  holdPaging('group');
   const body = document.getElementById('group-list-body');
   try {
     const { resources, meta, links } = unwrapResourceList(
       await fetchJsonApi(buildApiUrl(`frame_groups?page[number]=${page}`)),
     );
-    // The last group of a page was deleted: show the page before it.
-    if (resources.length === 0 && page > 1) {
-      await loadGroups(page - 1);
-      return;
-    }
     let configs = null;
     try {
       configs = await readConfigs();
@@ -3732,11 +3767,20 @@ export async function loadGroups(page = 1) {
         fallback: 'Config list failed.',
       });
     }
+    if (token !== framesViewToken) return;
     body.replaceChildren(
       ...resources.map((group) => buildGroupRow(group, configs)),
     );
     showPagination('group', page, meta, links);
   } catch (error) {
+    if (token !== framesViewToken) return;
+    // The last group of the last page was deleted, so the page is past the
+    // end and the server answers 404 (invalid page): show the page before.
+    if (error?.status === 404 && page > 1) {
+      await loadGroups(page - 1);
+      return;
+    }
+    releasePagingAfterFailure('group', page);
     reportError(error, {
       channel: 'view',
       fallback: 'Failed to load groups',
@@ -3773,6 +3817,7 @@ async function deleteGroup() {
   const group = groupToDelete;
   if (!group) return;
   hideGroupDeleteConfirm();
+  const token = framesViewToken;
   try {
     await fetchJsonApi(buildApiUrl(`frame_groups/${group.id}`), {
       method: 'DELETE',
@@ -3787,6 +3832,9 @@ async function deleteGroup() {
     return;
   }
   markChangesSaved();
+  // The owner may have moved to another view while the delete ran; the list
+  // is then read when that view next opens, and is not forced back here.
+  if (token !== framesViewToken) return;
   await loadGroups(groupPage);
   document.getElementById('group-new').focus();
 }
@@ -3836,8 +3884,14 @@ export async function openGroupEdit(groupId = null) {
   const view = document.getElementById('group-detail-view');
   const form = document.getElementById('group-detail-form');
   clearViewPlaceholder(view);
-  const saveBtn = bindFramesActions(saveGroup, () => loadGroups(groupPage));
+  const saveBtn = bindDetailActions(
+    'frames-detail-save',
+    'frames-detail-back',
+    saveGroup,
+    () => loadGroups(groupPage),
+  );
   showFramesView('group-edit');
+  const token = framesViewToken;
   groupEdit = null;
   form.style.display = '';
 
@@ -3854,6 +3908,7 @@ export async function openGroupEdit(groupId = null) {
     ]);
     if (groupId !== null && !resource) throw new Error('Group not found');
   } catch (error) {
+    if (token !== framesViewToken) return;
     document.getElementById('group-detail-title').textContent = '';
     form.style.display = 'none';
     // Nothing to save without the group or the configs; Back still works.
@@ -3865,6 +3920,7 @@ export async function openGroupEdit(groupId = null) {
     });
     return;
   }
+  if (token !== framesViewToken) return;
   groupFormConfigs = configs;
   if (resource) {
     applyGroupDetail(resource, configs);

@@ -86,6 +86,9 @@ MAX_USER_AGENT_LENGTH = 512
 # Desktop is on/on because iPad Safari sends a Mac User-Agent and reads as
 # desktop, and an iPad frame needs both. A TV has no touch screen. The owner
 # can change both flags per frame; frames registered earlier keep theirs.
+# The settings window keeps a copy of this table (FRAME_FLAG_DEFAULTS in
+# static/main.js) to fill in the edit form: change the two together. A test
+# compares them.
 FLAG_DEFAULTS = {
     Frame.DEVICE_PHONE: (True, True),
     Frame.DEVICE_TABLET: (True, True),

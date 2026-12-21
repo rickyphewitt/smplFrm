@@ -91,6 +91,7 @@ function createFakeApi() {
     failGroups: false,
     // Answers the next matching request with this error, once.
     refusals: [],
+    holds: [],
     nextGroup: 7,
   };
   state.groups[1].configId = OTHER_CONFIG;
@@ -135,6 +136,12 @@ function createFakeApi() {
 
   const page = (items, n, toResource) => {
     const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+    // The real server answers a page past the end with 404, not an empty list.
+    if (n > pages) {
+      return {
+        errors: [{ status: '404', code: 'not_found', detail: 'Invalid page.' }],
+      };
+    }
     return {
       data: items.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE).map(toResource),
       links: { prev: n > 1 ? 'prev' : null, next: n < pages ? 'next' : null },
@@ -245,9 +252,23 @@ function createFakeApi() {
     const body = options.body ? JSON.parse(options.body) : undefined;
     state.calls.push({ method, path, query: parsed.search, body });
     const result = handle(method, path, parsed.searchParams, body);
+    // An error document carries its own status, as a page past the end does.
+    const status = Number(result.body?.errors?.[0]?.status) || result.status;
+    // A held request answers only when the test frees it, so a test can make
+    // answers arrive late or out of order.
+    const holdIndex = state.holds.findIndex(
+      (h) =>
+        h.method === method &&
+        h.path === path &&
+        (h.query === undefined || h.query === parsed.search),
+    );
+    if (holdIndex >= 0) {
+      const [hold] = state.holds.splice(holdIndex, 1);
+      await hold.gate;
+    }
     return {
-      ok: result.status >= 200 && result.status < 300,
-      status: result.status,
+      ok: status >= 200 && status < 300,
+      status,
       headers: new Headers({ 'Content-Type': 'application/vnd.api+json' }),
       json: () => Promise.resolve(result.body),
     };
@@ -261,10 +282,17 @@ function createFakeApi() {
       status,
       body: { errors: [{ status: String(status), code, detail }] },
     });
+  /** Holds the next matching request; returns the function that frees it. */
+  const hold = (method, path, query) => {
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    state.holds.push({ method, path, query, gate });
+    return release;
+  };
   const writes = () => state.calls.filter((c) => c.method !== 'GET');
   const reads = (path) =>
     state.calls.filter((c) => c.method === 'GET' && c.path === path);
-  return { state, fetchImpl, writes, reads, refuseNext };
+  return { state, fetchImpl, writes, reads, refuseNext, hold };
 }
 
 describe('Frames tab', () => {
@@ -588,6 +616,30 @@ describe('Frames tab', () => {
       });
     });
 
+    it('keeps a group the list did not return, so Save does not ungroup the frame', async () => {
+      api.state.frames[0].groupId = 'groupmissing0001';
+      await openFrame(0);
+      const select = $('frame-group');
+      expect(select.value).toBe('groupmissing0001');
+      const kept = select.selectedOptions[0];
+      expect(kept.textContent).toBe('Unknown group');
+      expect(kept.disabled).toBe(true);
+      $('frame-description').value = 'Only the note changed';
+      click($('frames-detail-save'));
+      await vi.waitFor(() => expect(api.writes()).toHaveLength(1));
+      expect(api.writes()[0].body.data.relationships).toEqual({
+        group: { data: { type: 'frame_groups', id: 'groupmissing0001' } },
+      });
+    });
+
+    it('adds no Unknown group option when the group is in the list', async () => {
+      await openFrame(0);
+      const labels = Array.from($('frame-group').options).map(
+        (o) => o.textContent,
+      );
+      expect(labels).not.toContain('Unknown group');
+    });
+
     it('marks the window as changed, so closing reloads the frame', async () => {
       await openFrame(0);
       click($('frames-detail-save'));
@@ -872,7 +924,7 @@ describe('Frames tab', () => {
       expect($('settings-modal').dataset.changesSaved).not.toBe('true');
     });
 
-    it('goes to the page before when the last group of a page is deleted', async () => {
+    it('goes to the page before when the last group of the last page is deleted', async () => {
       api.state.groups = api.state.groups.slice(0, 6);
       await openGroups();
       click($('group-page-next'));
@@ -885,6 +937,44 @@ describe('Frames tab', () => {
         expect($('group-page-info').textContent).toBe('Page 1 of 1'),
       );
       expect(rows('group-list-body')).toHaveLength(5);
+      // The server refused the page past the end; that is not shown as a failure.
+      expect(
+        api.reads('frame_groups').some((c) => c.query === '?page[number]=2'),
+      ).toBe(true);
+      expect($('group-list-body').querySelector('.ui-error-placeholder')).toBe(
+        null,
+      );
+      expect($('group-page-prev').disabled).toBe(true);
+      expect($('group-page-next').disabled).toBe(true);
+    });
+
+    it('shows an error when the first page of groups is refused', async () => {
+      await openFramesTab();
+      api.refuseNext('GET', 'frame_groups', 404, 'Invalid page.', 'not_found');
+      // Group names for the frame list were read before; this read is the list.
+      click($('frames-view-groups'));
+      await vi.waitFor(() =>
+        expect($('group-list-body').textContent).toContain('Invalid page.'),
+      );
+    });
+
+    it('does not pull the owner back to the group list after they moved on', async () => {
+      await openGroups();
+      click(deleteButton(0));
+      const release = api.hold('DELETE', 'frame_groups/group00000000001');
+      click($('group-delete-confirm-yes'));
+      await vi.waitFor(() => expect(api.writes()).toHaveLength(1));
+      click($('frames-view-frames'));
+      await vi.waitFor(() =>
+        expect(cells(rows('frame-list-body')[0])[0]).toBe('Frame 1'),
+      );
+      release();
+      await vi.waitFor(() =>
+        expect($('settings-modal').dataset.changesSaved).toBe('true'),
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(visible('frame-list-view')).toBe(true);
+      expect(visible('group-list-view')).toBe(false);
     });
 
     it('closes the question when the view changes', async () => {
@@ -893,6 +983,183 @@ describe('Frames tab', () => {
       click($('frames-view-frames'));
       await vi.waitFor(() => expect(visible('frame-list-view')).toBe(true));
       expect($('group-delete-confirm').hidden).toBe(true);
+    });
+  });
+
+  describe('answers that arrive late or out of order', () => {
+    it('keeps the frame list on the last page asked for', async () => {
+      await openFramesTab();
+      const releaseSlow = api.hold('GET', 'frames', '?page[number]=2');
+      const slow = mod.loadFrames(2);
+      await mod.loadFrames(1);
+      releaseSlow();
+      await slow;
+      expect($('frame-page-info').textContent).toBe('Page 1 of 2');
+      expect(rows('frame-list-body')).toHaveLength(5);
+      expect(cells(rows('frame-list-body')[0])[0]).toBe('Frame 1');
+      // The next click goes to page 2, not page 3.
+      click($('frame-page-next'));
+      await vi.waitFor(() =>
+        expect($('frame-page-info').textContent).toBe('Page 2 of 2'),
+      );
+    });
+
+    it('keeps the group list on the last page asked for', async () => {
+      await openGroups();
+      const releaseSlow = api.hold('GET', 'frame_groups', '?page[number]=2');
+      const slow = mod.loadGroups(2);
+      await mod.loadGroups(1);
+      releaseSlow();
+      await slow;
+      expect($('group-page-info').textContent).toBe('Page 1 of 2');
+      expect(cells(rows('group-list-body')[0])[0]).toBe('Group 1');
+    });
+
+    it('shows no failure for a list page the owner already moved on from', async () => {
+      await openFramesTab();
+      api.refuseNext('GET', 'frames', 500, 'Down');
+      const releaseSlow = api.hold('GET', 'frames', '?page[number]=2');
+      const slow = mod.loadFrames(2);
+      await mod.loadFrames(1);
+      releaseSlow();
+      await slow;
+      expect($('frame-list-body').textContent).not.toContain(
+        'Failed to load frames',
+      );
+      expect(rows('frame-list-body')).toHaveLength(5);
+      expect($('frame-page-next').disabled).toBe(false);
+    });
+
+    it('shows no failure for a group page the owner already moved on from', async () => {
+      await openGroups();
+      api.refuseNext('GET', 'frame_groups', 500, 'Down');
+      const releaseSlow = api.hold('GET', 'frame_groups', '?page[number]=2');
+      const slow = mod.loadGroups(2);
+      await mod.loadGroups(1);
+      releaseSlow();
+      await slow;
+      expect($('group-list-body').textContent).not.toContain(
+        'Failed to load groups',
+      );
+      expect(rows('group-list-body')).toHaveLength(5);
+    });
+
+    it('does not step back a page for an error that is not a missing page', async () => {
+      await openGroups();
+      click($('group-page-next'));
+      await vi.waitFor(() =>
+        expect($('group-page-info').textContent).toBe('Page 2 of 2'),
+      );
+      api.refuseNext('GET', 'frame_groups', 500, 'Down');
+      await mod.loadGroups(2);
+      expect($('group-list-body').textContent).toContain(
+        'Failed to load groups',
+      );
+      expect($('group-page-info').textContent).toBe('Page 2 of 2');
+    });
+
+    it('shows no failure for a group form the owner already left', async () => {
+      await openGroups();
+      api.refuseNext('GET', 'frame_groups/group00000000001', 403, 'Denied');
+      const releaseSlow = api.hold('GET', 'frame_groups/group00000000001');
+      const slow = mod.openGroupEdit('group00000000001');
+      click($('frames-detail-back'));
+      await vi.waitFor(() => expect(visible('group-list-view')).toBe(true));
+      releaseSlow();
+      await slow;
+      expect($('group-detail-view').textContent).not.toContain('Denied');
+    });
+
+    it('fills the frame form from the frame opened last', async () => {
+      await openFramesTab();
+      const releaseSlow = api.hold('GET', `frames/${api.state.frames[0].id}`);
+      const slow = mod.openFrameEdit(api.state.frames[0].id);
+      await mod.openFrameEdit(api.state.frames[1].id);
+      releaseSlow();
+      await slow;
+      expect($('frame-name').value).toBe('Frame 2');
+      expect($('frame-detail-title').textContent).toBe('Frame 2');
+      click($('frames-detail-save'));
+      await vi.waitFor(() => expect(api.writes()).toHaveLength(1));
+      expect(api.writes()[0].path).toBe(`frames/${api.state.frames[1].id}`);
+    });
+
+    it('fills the group form from the group opened last', async () => {
+      await openGroups();
+      const releaseSlow = api.hold('GET', 'frame_groups/group00000000001');
+      const slow = mod.openGroupEdit('group00000000001');
+      await mod.openGroupEdit('group00000000002');
+      releaseSlow();
+      await slow;
+      expect($('group-name').value).toBe('Group 2');
+    });
+
+    it('does not fill a form the owner already left', async () => {
+      await openFramesTab();
+      const releaseSlow = api.hold('GET', `frames/${api.state.frames[0].id}`);
+      const slow = mod.openFrameEdit(api.state.frames[0].id);
+      click($('frames-detail-back'));
+      await vi.waitFor(() => expect(visible('frame-list-view')).toBe(true));
+      releaseSlow();
+      await slow;
+      expect($('frame-name').value).toBe('');
+      expect($('frame-detail-title').textContent).toBe('');
+    });
+
+    it('shows no failure for a form the owner already left', async () => {
+      await openFramesTab();
+      api.refuseNext('GET', `frames/${api.state.frames[0].id}`, 403, 'Denied');
+      const releaseSlow = api.hold('GET', `frames/${api.state.frames[0].id}`);
+      const slow = mod.openFrameEdit(api.state.frames[0].id);
+      click($('frames-detail-back'));
+      await vi.waitFor(() => expect(visible('frame-list-view')).toBe(true));
+      releaseSlow();
+      await slow;
+      expect($('frame-detail-view').textContent).not.toContain('Denied');
+    });
+
+    it('turns the paging buttons off while a page loads', async () => {
+      await openFramesTab();
+      const release = api.hold('GET', 'frames', '?page[number]=2');
+      click($('frame-page-next'));
+      expect($('frame-page-prev').disabled).toBe(true);
+      expect($('frame-page-next').disabled).toBe(true);
+      release();
+      await vi.waitFor(() =>
+        expect($('frame-page-info').textContent).toBe('Page 2 of 2'),
+      );
+      expect($('frame-page-prev').disabled).toBe(false);
+      expect($('frame-page-next').disabled).toBe(true);
+    });
+
+    it('turns the group paging buttons off while a page loads', async () => {
+      await openGroups();
+      const release = api.hold('GET', 'frame_groups', '?page[number]=2');
+      click($('group-page-next'));
+      expect($('group-page-prev').disabled).toBe(true);
+      expect($('group-page-next').disabled).toBe(true);
+      release();
+      await vi.waitFor(() =>
+        expect($('group-page-info').textContent).toBe('Page 2 of 2'),
+      );
+      expect($('group-page-prev').disabled).toBe(false);
+    });
+
+    it('lets the owner go back after a later page fails to load', async () => {
+      await openFramesTab();
+      api.refuseNext('GET', 'frames', 500, 'Down');
+      click($('frame-page-next'));
+      await vi.waitFor(() =>
+        expect($('frame-list-body').textContent).toContain(
+          'Failed to load frames',
+        ),
+      );
+      expect($('frame-page-prev').disabled).toBe(false);
+      expect($('frame-page-next').disabled).toBe(true);
+      click($('frame-page-prev'));
+      await vi.waitFor(() =>
+        expect($('frame-page-info').textContent).toBe('Page 1 of 2'),
+      );
     });
   });
 
