@@ -1,10 +1,12 @@
 # Settings
 
-The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The modal contains tabs for Display, Images, Library, Filters, Presets, Frames, Plugins, Tasks, and About.
+The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The tabs are a menu down the left side of the window: Display, Images, Library, Filters, Presets, Frames, Groups, Plugins, Tasks, and About. The window reopens on the tab you left it on.
+
+On a narrow screen, under 768 pixels wide, the menu is one button that shows the name of the tab you are on. Tap it to open the list, then tap a tab to go there and close the list.
 
 ### Which config you are editing
 
-The **Editing** picker above the tabs names the config the Display, Images, Library, Filters and Plugins tabs change. It opens on the config this frame shows, marked **(this frame)**; the default config is marked **(default)**, or **(this frame, default)** when they are the same. The list shows this frame's config first, then the default config, then the rest. Pick another config to change it from this frame. Picking changes nothing by itself: this frame keeps showing its own config, and no frame group moves. To change which config ungrouped frames show, use **Make default** on the Presets tab. Picking another config drops edits you have not saved. Each time the window opens, the picker starts on this frame's config again. The picker is hidden on the Presets, Frames, Tasks and About tabs.
+The **Editing** picker above the tabs names the config the Display, Images, Library, Filters and Plugins tabs change. It opens on the config this frame shows, marked **(this frame)**; the default config is marked **(default)**, or **(this frame, default)** when they are the same. The list shows this frame's config first, then the default config, then the rest. Pick another config to change it from this frame. Picking changes nothing by itself: this frame keeps showing its own config, and no frame group moves. To change which config ungrouped frames show, use **Make default** on the Presets tab. Picking another config drops edits you have not saved. Each time the window opens, the picker starts on this frame's config again. The picker is hidden on the Frames, Groups, Presets, Tasks and About tabs.
 
 **Cache Timeout** and **Date From File Path** apply to every frame and come from the default config. While another config is picked, they show the default config's values, greyed out, with the line **Set by the default config.** under each. Its **Edit default config** link switches the picker to the default config. If the default config cannot be read, the fields are empty and the line adds **(default config unavailable)**. Saving another config from the settings window leaves these two values as they were.
 
@@ -188,7 +190,7 @@ The Presets tab displays all configuration presets and custom configs. It sets t
 - **Make default** reloads the page with the new default config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
 - **Each config keeps its own filter and Filtering switch.** Changing the default config changes which photos are shown, as well as how they look.
 - **Editing settings** (Display, Images, Library tabs) of a system-managed config automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
-- **Deleting a config** that a frame group shows is refused until the group shows another config. Groups are managed on the [Frames](#frames) tab.
+- **Deleting a config** that a frame group shows is refused until the group shows another config. Groups are managed on the [Groups](#groups) tab.
 - **Other frames pick up a change by themselves.** Each frame checks about once a minute whether the config it shows, its group or its flags changed, and reloads at its next photo change. If the settings window is open on that frame, it waits and shows **Settings changed elsewhere** with a **Reload now** button. It reloads at the next photo after the window closes. A settings window left untouched for 10 minutes closes by itself so the frame can reload.
 - **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
 - **Custom configs** can be renamed, have their description edited, and be deleted (unless it is the default config).
@@ -196,7 +198,7 @@ The Presets tab displays all configuration presets and custom configs. It sets t
 
 ## Frames
 
-The Frames tab lists the frames that have opened this server and lets you name them, set their device type, and put them in frame groups. A frame is one browser on one device that opened the frame page. Frames and groups are two views of the tab: pick **Frames** or **Groups** above the list.
+The Frames tab lists the frames that have opened this server and lets you name them, set their device type, and put them in frame groups. A frame is one browser on one device that opened the frame page. Groups are managed on the [Groups](#groups) tab.
 
 A frame with no group shows the default config. A frame in a group shows its group's config, so a group is how several frames share a look that differs from the default config.
 
@@ -227,7 +229,14 @@ Health and last seen are read once per frame in the list, so a page of frames ma
 
 **Save** stores all fields at once. **Back** returns to the list. The frame itself picks up the change within about a minute and reloads at its next photo change. Closing the settings window after a save reloads this frame at once, as other saves do.
 
-### Groups
+### Notes
+
+- Anyone who can reach the server can change frames and groups. There is no sign-in yet.
+- Frames cannot be approved, blocked or removed from this tab yet.
+
+## Groups
+
+The Groups tab lists the frame groups and lets you create, edit and delete them. A frame joins a group on the [Frames](#frames) tab.
 
 Paginated with 5 per page, in name order.
 
@@ -244,8 +253,6 @@ Delete (×) asks first: **Delete the group NAME? Its frames move to the default 
 
 ### Notes
 
-- Anyone who can reach the server can change frames and groups. There is no sign-in yet.
-- Frames cannot be approved, blocked or removed from this tab yet.
 - A config that a group shows cannot be deleted on the Presets tab until the group shows another config.
 
 ## Plugins

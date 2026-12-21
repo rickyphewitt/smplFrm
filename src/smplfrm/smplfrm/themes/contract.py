@@ -162,6 +162,9 @@ IDS = [
     "frames-detail-actions",
     "frames-detail-save",
     "frames-detail-back",
+    "tab-groups",
+    "tab-menu-btn",
+    "tab-menu-list",
     "middle-section",
     "setup-card-empty",
     "setup-card-filter",
@@ -186,6 +189,8 @@ CLASSES = [
     "fullscreen-btn",
     "setting-hint",
     "edit-default-config",
+    "tab-menu-btn",
+    "tab-menu-list",
 ]
 
 # Shared control classes in templates/index.html. Both shipped themes style

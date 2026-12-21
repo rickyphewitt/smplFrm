@@ -36,7 +36,8 @@ Every theme must meet these rules. Tests check the ones marked **Tested**; revie
 - `.active` marks the selected tab (`.tab-btn.active`) and the shown tab panel (`.tab-content.active`). `.show` marks a visible toast or `#error-message`.
 - On the Presets tab, the default config's status is a `.badge-active` reading **Default**. `base.css` draws a small square mark before it with `#preset-list-body .badge-active::before`; Gallery rounds it into a dot in the accent colour. Set its `background` and `border-radius` to restyle it.
 - While the settings window edits a config other than the default, `#setting-cache-timeout-hint` and `#setting-force-date-path-hint` (class `.setting-hint`) lose their `hidden` attribute. Each holds a `.edit-default-config` button that switches the picker to the default config.
-- On the Frames tab, each frame's health in the list is a `.frame-health` word with one of `.frame-health-ok`, `.frame-health-stale` or `.frame-health-asleep`. Colour them by how much a frame needs a look, and keep the word: it is the text, so colour is never the only signal. `#frames-view-switch` holds the Frames and Groups buttons; the selected one has `aria-pressed="true"` and `.btn-primary`, the other `.btn-secondary`. `#group-delete-confirm` is the question that asks before a group is deleted. It has the `hidden` attribute until it is shown, so style it with `#group-delete-confirm:not([hidden])` and leave `display` to `base.css` while it is hidden.
+- The settings window's tabs are `.tab-btn` buttons inside `#tab-menu-list` (`.tab-menu-list`), in one flat list. The active one has `.active` and `aria-current="true"`. `#tab-menu-btn` (`.tab-menu-btn`) is a button that holds the name of the open tab. It has `aria-expanded` and controls `#tab-menu-list`. `base.css` hides the button and gives the list no box of its own, so the tabs lay out as children of `.modal-tabs`. A theme that wants a menu on narrow screens shows the button, hides `#tab-menu-list`, and shows it again with `#tab-menu-btn[aria-expanded="true"] + #tab-menu-list`. Gallery does this at 767px and below. Every tab, including Groups, has a `.tab-btn[data-tab]` and a `#tab-<name>` panel.
+- On the Frames tab, each frame's health in the list is a `.frame-health` word with one of `.frame-health-ok`, `.frame-health-stale` or `.frame-health-asleep`. Colour them by how much a frame needs a look, and keep the word: it is the text, so colour is never the only signal. Groups is a tab of its own (`#tab-groups`), so `#frames-view-switch`, which holds the Frames and Groups buttons, has the `hidden` attribute. Each button opens the tab of the same name. Style it with `#frames-view-switch:not([hidden])` and leave `display` to `base.css` while it is hidden. `#group-delete-confirm` is the question that asks before a group is deleted. It has the `hidden` attribute until it is shown, so style it with `#group-delete-confirm:not([hidden])` and leave `display` to `base.css` while it is hidden.
 - `#fullscreen-btn` starts with the `hidden` attribute. `keepAwake.js` removes it only when the browser has the Fullscreen API, and swaps its icon and `aria-label` on entering and leaving fullscreen. `base.css` places it below the logo; move it with `top`, `right`, `bottom` and `left`. Leave `display` to `base.css`, which keeps the button hidden where fullscreen cannot work.
 - `#photo-date-group` gets an inline `display: none` when the photo on screen has no date, and when the photo date is turned off. Decoration drawn on the group, such as a rule under the date, therefore never shows with no date above it. Do not set `display` on `#photo-date-group`.
 - `body.cursor-idle` is set after 30 seconds without mouse movement. `base.css` already hides the cursor, so a theme needs no rule.
@@ -195,6 +196,9 @@ Contract version: **1.0**
 - `frames-detail-actions`
 - `frames-detail-save`
 - `frames-detail-back`
+- `tab-groups`
+- `tab-menu-btn`
+- `tab-menu-list`
 - `middle-section`
 - `setup-card-empty`
 - `setup-card-filter`
@@ -217,6 +221,8 @@ Contract version: **1.0**
 - `fullscreen-btn`
 - `setting-hint`
 - `edit-default-config`
+- `tab-menu-btn`
+- `tab-menu-list`
 
 ### Shared control classes
 
