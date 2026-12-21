@@ -960,3 +960,29 @@ input:checked + .slider:before {
 .filter-empty {
     margin: 12px 0;
 }
+
+/* Frames tab: the Frames/Groups switch, the action buttons on each row, and
+ * the question that asks before a group is deleted. */
+#frames-view-switch {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+}
+
+.frames-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#group-delete-confirm:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 15px;
+}
+
+#group-delete-confirm-text {
+    flex: 1 1 100%;
+}

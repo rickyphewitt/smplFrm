@@ -708,6 +708,40 @@ input:checked + .slider:before {
     border-radius: 50%;
 }
 
+/* Frames tab: the health of each frame is a word, coloured by how much it
+ * needs a look. The delete question reads like the settings-changed notice,
+ * with the warning colour on its edge. */
+#frames-view-switch {
+    margin-bottom: 24px;
+}
+
+.frame-health {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.frame-health-ok {
+    color: var(--accent);
+}
+
+.frame-health-stale {
+    color: var(--warn);
+}
+
+.frame-health-asleep {
+    color: var(--faint);
+}
+
+#group-delete-confirm:not([hidden]) {
+    padding: 11px 13px;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--raised);
+    border-left: 2px solid var(--warn);
+}
+
 /* Form error band. Collapsed to nothing while hidden so it never reserves an
  * empty strip at the bottom of the panel. */
 .error-message {
