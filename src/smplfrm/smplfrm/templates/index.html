@@ -88,15 +88,31 @@
         </div>
         
         <div class="modal-tabs">
-            <button class="tab-btn active" data-tab="display">Display</button>
-            <button class="tab-btn" data-tab="images">Images</button>
-            <button class="tab-btn" data-tab="library">Library</button>
-            <button class="tab-btn" data-tab="filters">Filters</button>
-            <button class="tab-btn" data-tab="presets">Presets</button>
-            <button class="tab-btn" data-tab="frames">Frames</button>
-            <button class="tab-btn" data-tab="plugins">Plugins</button>
-            <button class="tab-btn" data-tab="tasks">Tasks</button>
-            <button class="tab-btn" data-tab="about">About</button>
+            <button type="button" class="tab-menu-btn" id="tab-menu-btn" aria-expanded="false" aria-controls="tab-menu-list">
+                <span class="tab-menu-group">Frame</span>
+                <span class="tab-menu-current">Display</span>
+            </button>
+            <div class="tab-menu-list" id="tab-menu-list">
+                <div class="tab-group" role="group" aria-labelledby="tab-group-frame">
+                    <div class="tab-group-heading" id="tab-group-frame">Frame</div>
+                    <button class="tab-btn active" data-tab="display" aria-current="true">Display</button>
+                    <button class="tab-btn" data-tab="images">Images</button>
+                    <button class="tab-btn" data-tab="library">Library</button>
+                    <button class="tab-btn" data-tab="filters">Filters</button>
+                    <button class="tab-btn" data-tab="plugins">Plugins</button>
+                </div>
+                <div class="tab-group" role="group" aria-labelledby="tab-group-all-frames">
+                    <div class="tab-group-heading" id="tab-group-all-frames">All frames</div>
+                    <button class="tab-btn" data-tab="frames">Frames</button>
+                    <button class="tab-btn" data-tab="groups">Groups</button>
+                    <button class="tab-btn" data-tab="presets">Presets</button>
+                </div>
+                <div class="tab-group" role="group" aria-labelledby="tab-group-system">
+                    <div class="tab-group-heading" id="tab-group-system">System</div>
+                    <button class="tab-btn" data-tab="tasks">Tasks</button>
+                    <button class="tab-btn" data-tab="about">About</button>
+                </div>
+            </div>
         </div>
         
         <div class="tab-content active" id="tab-display">
@@ -335,7 +351,7 @@
         </div>
         
         <div class="tab-content" id="tab-frames">
-            <div id="frames-view-switch" role="group" aria-label="Show frames or frame groups">
+            <div id="frames-view-switch" role="group" hidden aria-label="Show frames or frame groups">
                 <button type="button" class="btn btn-primary btn-sm" id="frames-view-frames" aria-pressed="true">Frames</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="frames-view-groups" aria-pressed="false">Groups</button>
             </div>
@@ -357,33 +373,6 @@
                     <button class="btn btn-secondary btn-sm" id="frame-page-prev" disabled>&laquo; Prev</button>
                     <span id="frame-page-info"></span>
                     <button class="btn btn-secondary btn-sm" id="frame-page-next" disabled>Next &raquo;</button>
-                </div>
-            </div>
-            <div class="settings-section" id="group-list-view" style="display: none;">
-                <h3>Frame Groups</h3>
-                <table class="task-table">
-                    <thead>
-                        <tr>
-                            <th title="Group name">Name</th>
-                            <th title="The config every frame in this group shows">Config</th>
-                            <th title="Number of frames in this group">Frames</th>
-                            <th title="Edit or delete this group">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="group-list-body"></tbody>
-                </table>
-                <div id="group-delete-confirm" role="alert" hidden>
-                    <span id="group-delete-confirm-text"></span>
-                    <button type="button" class="btn btn-secondary btn-sm" id="group-delete-confirm-yes">Delete group</button>
-                    <button type="button" class="btn btn-secondary btn-sm" id="group-delete-confirm-no">Keep group</button>
-                </div>
-                <div class="task-pagination">
-                    <button class="btn btn-secondary btn-sm" id="group-page-prev" disabled>&laquo; Prev</button>
-                    <span id="group-page-info"></span>
-                    <button class="btn btn-secondary btn-sm" id="group-page-next" disabled>Next &raquo;</button>
-                </div>
-                <div class="filter-list-actions">
-                    <button class="btn btn-secondary btn-sm" id="group-new">+ New Group</button>
                 </div>
             </div>
             <div class="settings-section" id="frame-detail-view" style="display: none;">
@@ -425,6 +414,36 @@
                         <label for="frame-group" title="A frame with no group shows the default config. A frame in a group shows the group's config">Group</label>
                         <select id="frame-group" class="select-input"></select>
                     </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tab-content" id="tab-groups">
+            <div class="settings-section" id="group-list-view" style="display: none;">
+                <h3>Frame Groups</h3>
+                <table class="task-table">
+                    <thead>
+                        <tr>
+                            <th title="Group name">Name</th>
+                            <th title="The config every frame in this group shows">Config</th>
+                            <th title="Number of frames in this group">Frames</th>
+                            <th title="Edit or delete this group">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="group-list-body"></tbody>
+                </table>
+                <div id="group-delete-confirm" role="alert" hidden>
+                    <span id="group-delete-confirm-text"></span>
+                    <button type="button" class="btn btn-secondary btn-sm" id="group-delete-confirm-yes">Delete group</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="group-delete-confirm-no">Keep group</button>
+                </div>
+                <div class="task-pagination">
+                    <button class="btn btn-secondary btn-sm" id="group-page-prev" disabled>&laquo; Prev</button>
+                    <span id="group-page-info"></span>
+                    <button class="btn btn-secondary btn-sm" id="group-page-next" disabled>Next &raquo;</button>
+                </div>
+                <div class="filter-list-actions">
+                    <button class="btn btn-secondary btn-sm" id="group-new">+ New Group</button>
                 </div>
             </div>
             <div class="settings-section" id="group-detail-view" style="display: none;">

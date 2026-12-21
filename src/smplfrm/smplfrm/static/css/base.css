@@ -598,6 +598,37 @@ img {
     margin-bottom: 30px;
 }
 
+/* The grouped tab list: a heading over each group's tabs. By default the
+ * groups stack and each group's tabs sit in a row. The small-screen menu
+ * button is off until a theme turns it on. */
+.tab-menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+}
+
+.tab-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.tab-group-heading {
+    width: 100%;
+    font-size: 12px;
+    text-transform: uppercase;
+}
+
+.tab-menu-btn {
+    display: none;
+    padding: 0;
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+}
+
 .tab-btn {
     padding: 10px 20px;
     background: none;
@@ -961,9 +992,10 @@ input:checked + .slider:before {
     margin: 12px 0;
 }
 
-/* Frames tab: the Frames/Groups switch, the action buttons on each row, and
- * the question that asks before a group is deleted. */
-#frames-view-switch {
+/* Frames and Groups tabs: the Frames/Groups switch (hidden, since each view
+ * has its own tab), the action buttons on each row, and the question that
+ * asks before a group is deleted. */
+#frames-view-switch:not([hidden]) {
     display: flex;
     gap: 8px;
     margin-bottom: 20px;

@@ -95,7 +95,13 @@ let pickToken = 0;
 let formLoading = false;
 
 /** Tabs whose settings do not belong to one config hide the picker. */
-const CONFIG_PICKER_HIDDEN_TABS = ['presets', 'frames', 'tasks', 'about'];
+const CONFIG_PICKER_HIDDEN_TABS = [
+  'presets',
+  'frames',
+  'groups',
+  'tasks',
+  'about',
+];
 
 /**
  * shortcut: a collection longer than this many pages is cut off by
@@ -4029,6 +4035,41 @@ export function getFocusableElements(container) {
   );
 }
 
+/**
+ * Opens or closes the grouped tab list that the small-screen menu button
+ * shows. Where the button is hidden, the list is always shown and this only
+ * keeps aria-expanded honest.
+ *
+ * @param {boolean} open
+ */
+function setTabMenuOpen(open) {
+  document
+    .getElementById('tab-menu-btn')
+    ?.setAttribute('aria-expanded', String(open));
+}
+
+/**
+ * Marks the active tab for assistive technology and writes its group and
+ * name on the small-screen menu button.
+ */
+function syncTabMenu() {
+  const active = document.querySelector('.tab-btn.active');
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    if (btn === active) {
+      btn.setAttribute('aria-current', 'true');
+    } else {
+      btn.removeAttribute('aria-current');
+    }
+  });
+  const group = document.querySelector('.tab-menu-group');
+  const current = document.querySelector('.tab-menu-current');
+  if (!active || !group || !current) return;
+  group.textContent =
+    active.closest('.tab-group')?.querySelector('.tab-group-heading')
+      ?.textContent ?? '';
+  current.textContent = active.textContent;
+}
+
 function initSettingsModal() {
   const modal = document.getElementById('settings-modal');
   const logoIcon = document.getElementById('logo-icon');
@@ -4042,6 +4083,7 @@ function initSettingsModal() {
     modal.dataset.changesSaved = 'false';
     pickedConfigId = null;
     showConfigPickerFor(document.querySelector('.tab-btn.active')?.dataset.tab);
+    setTabMenuOpen(false);
     liveSettings?.windowOpened();
     cancelBtn.textContent = 'Cancel';
     cancelBtn.classList.remove('btn-primary');
@@ -4058,7 +4100,14 @@ function initSettingsModal() {
     document.getElementById('plugin-list-view').style.display = '';
     document.getElementById('main-actions').style.display = '';
     showFilterView('list');
-    showFramesView('frames');
+    // The open tab is kept from last time, so a Groups tab opens on its list.
+    const openFramesView = () =>
+      showFramesView(
+        document.querySelector('.tab-btn.active')?.dataset.tab === 'groups'
+          ? 'groups'
+          : 'frames',
+      );
+    openFramesView();
 
     const activeTab = document.querySelector('.tab-content.active');
     const sections = activeTab.querySelectorAll('.settings-section');
@@ -4081,7 +4130,7 @@ function initSettingsModal() {
     document.getElementById('plugin-detail-actions').style.display = 'none';
     // The section restore above also revealed every Filters and Frames view.
     showFilterView('list');
-    showFramesView('frames');
+    openFramesView();
   });
 
   const closeModal = () => {
@@ -4143,6 +4192,14 @@ function initSettingsModal() {
       const leftTab = document.querySelector('.tab-btn.active')?.dataset.tab;
       tabBtns.forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
+      syncTabMenu();
+      // Picking a row closes the small-screen list. That row is hidden now,
+      // so focus moves to the menu button rather than being lost.
+      const menuBtn = document.getElementById('tab-menu-btn');
+      if (menuBtn?.getAttribute('aria-expanded') === 'true') {
+        setTabMenuOpen(false);
+        menuBtn.focus();
+      }
       showConfigPickerFor(tabName);
       // Presets can rename, delete or add configs, so the picker reads the
       // list again before it shows.
@@ -4172,6 +4229,16 @@ function initSettingsModal() {
         spinner.className = 'spinner';
         framesTab.appendChild(spinner);
         await loadFrames();
+        spinner.remove();
+      }
+
+      if (tabName === 'groups') {
+        const groupsTab = document.getElementById('tab-groups');
+        document.getElementById('group-list-view').style.display = 'none';
+        const spinner = document.createElement('div');
+        spinner.className = 'spinner';
+        groupsTab.appendChild(spinner);
+        await loadGroups();
         spinner.remove();
       }
 
@@ -4266,13 +4333,24 @@ function initSettingsModal() {
     .getElementById('plugin-page-next')
     .addEventListener('click', () => loadPlugins(pluginPage + 1));
 
-  // Frames tab controls
+  // The small-screen menu button opens and closes the grouped tab list.
+  const tabMenuBtn = document.getElementById('tab-menu-btn');
+  tabMenuBtn?.addEventListener('click', () =>
+    setTabMenuOpen(tabMenuBtn.getAttribute('aria-expanded') !== 'true'),
+  );
+
+  // Frames and Groups tab controls. The Frames and Groups buttons are kept
+  // for themes that show them; they open the tab with the same name.
   document
     .getElementById('frames-view-frames')
-    .addEventListener('click', () => loadFrames(1));
+    .addEventListener('click', () =>
+      document.querySelector('.tab-btn[data-tab="frames"]').click(),
+    );
   document
     .getElementById('frames-view-groups')
-    .addEventListener('click', () => loadGroups(1));
+    .addEventListener('click', () =>
+      document.querySelector('.tab-btn[data-tab="groups"]').click(),
+    );
   document
     .getElementById('frame-page-prev')
     .addEventListener('click', () => loadFrames(framePage - 1));

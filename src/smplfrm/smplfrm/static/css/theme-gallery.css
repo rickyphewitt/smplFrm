@@ -401,19 +401,23 @@ body.photo-changed #spotify-bar {
     background: var(--backdrop);
 }
 
-/* A flex column so the title, tab list, and actions stay put and only the
- * active tab's content scrolls. */
+/* A grid so the title, tab list, and actions stay put and only the active
+ * tab's content scrolls. The tab list takes the left column, 172px wide:
+ * the 100px of label between its two 36px gutters. The right column is
+ * 468px, the width the whole panel had before the tab list moved to the
+ * side. */
 .modal-content {
     position: absolute;
     top: 0;
     bottom: 0;
     left: 0;
-    width: min(468px, 100%);
+    width: min(640px, 100%);
     max-width: none;
     max-height: none;
     padding: 0;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 172px minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
     overflow: hidden;
     background: var(--bg);
     border-right: 1px solid var(--line);
@@ -429,6 +433,8 @@ body.photo-changed #spotify-bar {
 
 .modal-header {
     flex: none;
+    grid-column: 1 / -1;
+    grid-row: 1;
     align-items: baseline;
     margin-bottom: 0;
     padding: 40px 36px 20px;
@@ -450,16 +456,45 @@ body.photo-changed #spotify-bar {
     color: var(--text);
 }
 
-/* Vertical tab list with a 2px accent marker on the active item. The
- * negative margin pulls the marker into the gutter so the tab labels align
- * with the panel title. */
+/* Vertical tab list down the left side, in three groups, with a 2px accent
+ * marker on the active item. The negative margin pulls the marker into the
+ * gutter so the tab labels align with the panel title. Each group's heading
+ * reads like a table header. */
 .modal-tabs {
     flex: none;
+    grid-column: 1;
+    grid-row: 3 / 6;
     flex-direction: column;
     gap: 0;
     margin-bottom: 0;
     padding: 0 36px 20px;
-    border-bottom: 1px solid var(--line);
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-color: var(--line-strong) transparent;
+    border-right: 1px solid var(--line);
+}
+
+.tab-menu-list {
+    gap: 0;
+}
+
+.tab-group {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0;
+}
+
+.tab-group + .tab-group {
+    margin-top: 20px;
+}
+
+.tab-group-heading {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--faint);
 }
 
 .tab-btn {
@@ -484,6 +519,8 @@ body.photo-changed #spotify-bar {
 }
 
 .tab-content {
+    grid-column: 2;
+    grid-row: 4;
     padding: 30px 36px;
 }
 
@@ -659,6 +696,8 @@ input:checked + .slider:before {
 
 .modal-actions {
     flex: none;
+    grid-column: 2;
+    grid-row: 5;
     margin-top: 0;
     padding: 20px 36px 30px;
     border-top: 1px solid var(--line);
@@ -666,6 +705,8 @@ input:checked + .slider:before {
 
 #settings-changed-notice:not([hidden]) {
     flex: none;
+    grid-column: 1 / -1;
+    grid-row: 2;
     margin: 0 36px 20px;
     padding: 11px 13px;
     font-size: 13px;
@@ -676,6 +717,8 @@ input:checked + .slider:before {
 
 #config-picker-item {
     flex: none;
+    grid-column: 2;
+    grid-row: 3;
     margin: 0 36px 20px;
 }
 
@@ -711,10 +754,6 @@ input:checked + .slider:before {
 /* Frames tab: the health of each frame is a word, coloured by how much it
  * needs a look. The delete question reads like the settings-changed notice,
  * with the warning colour on its edge. */
-#frames-view-switch {
-    margin-bottom: 24px;
-}
-
 .frame-health {
     font-size: 11px;
     font-weight: 500;
@@ -947,6 +986,8 @@ input:checked + .slider:before {
     }
 
     .modal-content {
+        display: flex;
+        flex-direction: column;
         width: 100%;
         border-right: 0;
     }
@@ -968,27 +1009,48 @@ input:checked + .slider:before {
         margin-right: 20px;
     }
 
-    /* The tab list becomes a horizontally scrollable row with a bottom
-     * marker instead of a left one. */
+    /* The tab list collapses to one button that names the open tab and its
+     * group. Opening it shows the same grouped list, with rows tall enough
+     * to touch. */
     .modal-tabs {
-        flex-direction: row;
-        gap: 16px;
         padding-bottom: 0;
-        overflow-x: auto;
-        scrollbar-width: none;
+        overflow: visible;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+    }
+
+    .tab-menu-btn {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        width: 100%;
+        min-height: 40px;
+        padding: 10px 2px;
+        text-align: left;
+        font: inherit;
+        font-size: 14px;
+        color: var(--text);
+        border-bottom: 2px solid var(--accent);
+    }
+
+    .tab-menu-group {
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--faint);
+    }
+
+    .tab-menu-list {
+        display: none;
+    }
+
+    .tab-menu-btn[aria-expanded='true'] + .tab-menu-list {
+        display: block;
+        padding-top: 20px;
     }
 
     .tab-btn {
-        flex: none;
-        margin: 0;
-        padding: 10px 2px;
-        white-space: nowrap;
-        border-left: 0;
-        border-bottom: 2px solid transparent;
-    }
-
-    .tab-btn.active {
-        border-bottom-color: var(--accent);
+        min-height: 40px;
     }
 
     .timezone-input {

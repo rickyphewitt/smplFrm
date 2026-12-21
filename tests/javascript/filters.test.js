@@ -414,13 +414,13 @@ describe('Filters tab', () => {
   });
 
   describe('tab', () => {
-    it('sits between Library and Presets', () => {
+    it('sits between Library and Plugins', () => {
       const tabs = Array.from(document.querySelectorAll('.tab-btn')).map(
         (b) => b.dataset.tab,
       );
 
       expect(tabs.indexOf('filters')).toBe(tabs.indexOf('library') + 1);
-      expect(tabs.indexOf('presets')).toBe(tabs.indexOf('filters') + 1);
+      expect(tabs.indexOf('plugins')).toBe(tabs.indexOf('filters') + 1);
       expect(
         document.querySelector('.tab-btn[data-tab="filters"]').textContent,
       ).toBe('Filters');

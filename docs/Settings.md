@@ -1,10 +1,20 @@
 # Settings
 
-The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The modal contains tabs for Display, Images, Library, Filters, Presets, Frames, Plugins, Tasks, and About.
+The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The tabs are a menu down the left side of the window, in three groups:
+
+| Group | Tabs |
+|-------|------|
+| Frame | Display, Images, Library, Filters, Plugins |
+| All frames | Frames, Groups, Presets |
+| System | Tasks, About |
+
+Frame holds the settings of one config, which the **Editing** picker chooses. All frames holds what is shared by every frame on this server. System holds the background tasks and the version. The window reopens on the tab you left it on.
+
+On a narrow screen, under 768 pixels wide, the menu is one button that shows the group and the tab you are on. Tap it to open the list, then tap a tab to go there and close the list.
 
 ### Which config you are editing
 
-The **Editing** picker above the tabs names the config the Display, Images, Library, Filters and Plugins tabs change. It opens on the config this frame shows, marked **(this frame)**; the default config is marked **(default)**, or **(this frame, default)** when they are the same. The list shows this frame's config first, then the default config, then the rest. Pick another config to change it from this frame. Picking changes nothing by itself: this frame keeps showing its own config, and no frame group moves. To change which config ungrouped frames show, use **Make default** on the Presets tab. Picking another config drops edits you have not saved. Each time the window opens, the picker starts on this frame's config again. The picker is hidden on the Presets, Frames, Tasks and About tabs.
+The **Editing** picker above the tabs names the config the Display, Images, Library, Filters and Plugins tabs change. It opens on the config this frame shows, marked **(this frame)**; the default config is marked **(default)**, or **(this frame, default)** when they are the same. The list shows this frame's config first, then the default config, then the rest. Pick another config to change it from this frame. Picking changes nothing by itself: this frame keeps showing its own config, and no frame group moves. To change which config ungrouped frames show, use **Make default** on the Presets tab. Picking another config drops edits you have not saved. Each time the window opens, the picker starts on this frame's config again. The picker is hidden on the Frames, Groups, Presets, Tasks and About tabs.
 
 **Cache Timeout** and **Date From File Path** apply to every frame and come from the default config. While another config is picked, they show the default config's values, greyed out, with the line **Set by the default config.** under each. Its **Edit default config** link switches the picker to the default config. If the default config cannot be read, the fields are empty and the line adds **(default config unavailable)**. Saving another config from the settings window leaves these two values as they were.
 
@@ -170,84 +180,6 @@ Pick a tag and click **Save**. The Photos column shows how many photos carry eac
 - After any filter change, closing settings reloads the frame so the new selection takes effect.
 - When filtering is on and no photo shows, the frame shows **No photos match this filter** with the filter's name. Edit or turn off the filter, add photos with its tags and rescan, or add photos to the library folder if it is empty. The frame can't tell an empty folder from a filter that matches nothing, so this card covers both.
 
-## Presets
-
-The Presets tab displays all configuration presets and custom configs. It sets the default config and manages custom ones. The default config is the one every frame outside a frame group shows. Configs are sorted with the default config first, then system-managed presets, then custom configs. Paginated with 5 per page.
-
-![Presets Settings](images/settings/presetSettings.png)
-
-| Column      | Description                                                                                      |
-|-------------|--------------------------------------------------------------------------------------------------|
-| Name        | The config name. Editable inline for custom configs.                                             |
-| Description | A brief description. Editable inline for custom configs.                                         |
-| Status      | A dot and **Default** for the default config, or a **Make default** button for the others.     |
-| Delete      | Delete button (×) for custom configs that are not the default. Lock icon for system-managed configs and the default config. |
-
-### Behavior
-
-- **Make default** reloads the page with the new default config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
-- **Each config keeps its own filter and Filtering switch.** Changing the default config changes which photos are shown, as well as how they look.
-- **Editing settings** (Display, Images, Library tabs) of a system-managed config automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
-- **Deleting a config** that a frame group shows is refused until the group shows another config. Groups are managed on the [Frames](#frames) tab.
-- **Other frames pick up a change by themselves.** Each frame checks about once a minute whether the config it shows, its group or its flags changed, and reloads at its next photo change. If the settings window is open on that frame, it waits and shows **Settings changed elsewhere** with a **Reload now** button. It reloads at the next photo after the window closes. A settings window left untouched for 10 minutes closes by itself so the frame can reload.
-- **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
-- **Custom configs** can be renamed, have their description edited, and be deleted (unless it is the default config).
-- A maximum of 10 configs can exist at a time.
-
-## Frames
-
-The Frames tab lists the frames that have opened this server and lets you name them, set their device type, and put them in frame groups. A frame is one browser on one device that opened the frame page. Frames and groups are two views of the tab: pick **Frames** or **Groups** above the list.
-
-A frame with no group shows the default config. A frame in a group shows its group's config, so a group is how several frames share a look that differs from the default config.
-
-### Frames
-
-Paginated with 5 per page.
-
-| Column | Description |
-|--------|-------------|
-| Name | The frame name. A new frame gets a name from its device type and browser, such as **Tablet (Safari) 4KQ7MZ**. |
-| Group | The frame's group, or **None** when it shows the default config. |
-| Health | **OK** when the frame was seen recently. **Stale** when it has not been seen for longer than three photo intervals or two minutes, whichever is longer: its page may be closed or the device off. **Asleep** when it was seen recently but its page is hidden. A dash when the status could not be read. |
-| Last seen | When the frame last asked this server for anything, in your browser's time zone, or **Never**. |
-| Actions | **Edit** opens the frame. |
-
-Health and last seen are read once per frame in the list, so a page of frames makes one extra request per row.
-
-### Editing a frame
-
-| Field | Description |
-|-------|-------------|
-| Name | Required, up to 100 characters. Must be different from every other frame's name. |
-| Description | Optional, up to 200 characters, such as where the frame hangs. |
-| Device type | Phone, Tablet, Desktop, TV or Unknown. It is read from the browser when the frame first opens. An iPad often reads as Desktop; change it here. Picking a device type fills in that type's usual **Keep awake** and **Touch enabled** switches (all on, except a TV, which has touch off). You can change the switches afterwards. |
-| Keep awake | Keeps the frame's screen on. Turn it off for a device that should sleep. |
-| Touch enabled | Whether touch is turned on for this frame. Nothing uses it yet. |
-| Group | **None (shows the default config)**, or one of the groups. This is the only place a frame joins or leaves a group. A group the list could not show appears as **Unknown group**; it stays selected, so saving does not remove the frame from it. |
-
-**Save** stores all fields at once. **Back** returns to the list. The frame itself picks up the change within about a minute and reloads at its next photo change. Closing the settings window after a save reloads this frame at once, as other saves do.
-
-### Groups
-
-Paginated with 5 per page, in name order.
-
-| Column | Description |
-|--------|-------------|
-| Name | The group name. |
-| Config | The config every frame in the group shows. **(default)** marks the default config. |
-| Frames | How many frames are in the group. |
-| Actions | **Edit** opens the group. Delete (×) removes it. |
-
-Use **+ New Group** to create one. The group form has a **Name** (required, up to 100 characters, different from every other group's name) and a **Config** (required; it starts on the default config). The form says how many frames the group has. It cannot add or remove frames: open a frame and set its **Group** field.
-
-Delete (×) asks first: **Delete the group NAME? Its frames move to the default config.** Choose **Delete group** to go on or **Keep group** to cancel. Deleting a group never deletes its frames: they stay, with no group.
-
-### Notes
-
-- Anyone who can reach the server can change frames and groups. There is no sign-in yet.
-- Frames cannot be approved, blocked or removed from this tab yet.
-- A config that a group shows cannot be deleted on the Presets tab until the group shows another config.
-
 ## Plugins
 
 The Plugins tab shows all registered plugins with enable/disable toggles and per-plugin configuration.
@@ -292,6 +224,89 @@ Spotify refresh tokens expire six months after authorization. When a token expir
 The displayed temperature advances every 15 minutes, showing the sample for the quarter hour that has just elapsed. Only some of Open-Meteo's weather models publish native 15-minute data; elsewhere, including at the default coordinates, these values are interpolated from the hourly forecast. The value for the current hour is shown only when no 15-minute sample is available, such as from weather data cached before an upgrade, until the next refresh.
 
 If weather data cannot be retrieved, the weather slot on the frame shows a temperature glyph with a warning glyph rather than going blank, so an unavailable plugin is distinguishable from a disabled one. The indicator clears when the page next reloads.
+
+## Frames
+
+The Frames tab lists the frames that have opened this server and lets you name them, set their device type, and put them in frame groups. A frame is one browser on one device that opened the frame page. Groups are managed on the [Groups](#groups) tab.
+
+A frame with no group shows the default config. A frame in a group shows its group's config, so a group is how several frames share a look that differs from the default config.
+
+### Frames
+
+Paginated with 5 per page.
+
+| Column | Description |
+|--------|-------------|
+| Name | The frame name. A new frame gets a name from its device type and browser, such as **Tablet (Safari) 4KQ7MZ**. |
+| Group | The frame's group, or **None** when it shows the default config. |
+| Health | **OK** when the frame was seen recently. **Stale** when it has not been seen for longer than three photo intervals or two minutes, whichever is longer: its page may be closed or the device off. **Asleep** when it was seen recently but its page is hidden. A dash when the status could not be read. |
+| Last seen | When the frame last asked this server for anything, in your browser's time zone, or **Never**. |
+| Actions | **Edit** opens the frame. |
+
+Health and last seen are read once per frame in the list, so a page of frames makes one extra request per row.
+
+### Editing a frame
+
+| Field | Description |
+|-------|-------------|
+| Name | Required, up to 100 characters. Must be different from every other frame's name. |
+| Description | Optional, up to 200 characters, such as where the frame hangs. |
+| Device type | Phone, Tablet, Desktop, TV or Unknown. It is read from the browser when the frame first opens. An iPad often reads as Desktop; change it here. Picking a device type fills in that type's usual **Keep awake** and **Touch enabled** switches (all on, except a TV, which has touch off). You can change the switches afterwards. |
+| Keep awake | Keeps the frame's screen on. Turn it off for a device that should sleep. |
+| Touch enabled | Whether touch is turned on for this frame. Nothing uses it yet. |
+| Group | **None (shows the default config)**, or one of the groups. This is the only place a frame joins or leaves a group. A group the list could not show appears as **Unknown group**; it stays selected, so saving does not remove the frame from it. |
+
+**Save** stores all fields at once. **Back** returns to the list. The frame itself picks up the change within about a minute and reloads at its next photo change. Closing the settings window after a save reloads this frame at once, as other saves do.
+
+### Notes
+
+- Anyone who can reach the server can change frames and groups. There is no sign-in yet.
+- Frames cannot be approved, blocked or removed from this tab yet.
+
+## Groups
+
+The Groups tab lists the frame groups and lets you create, edit and delete them. A frame joins a group on the [Frames](#frames) tab.
+
+Paginated with 5 per page, in name order.
+
+| Column | Description |
+|--------|-------------|
+| Name | The group name. |
+| Config | The config every frame in the group shows. **(default)** marks the default config. |
+| Frames | How many frames are in the group. |
+| Actions | **Edit** opens the group. Delete (×) removes it. |
+
+Use **+ New Group** to create one. The group form has a **Name** (required, up to 100 characters, different from every other group's name) and a **Config** (required; it starts on the default config). The form says how many frames the group has. It cannot add or remove frames: open a frame and set its **Group** field.
+
+Delete (×) asks first: **Delete the group NAME? Its frames move to the default config.** Choose **Delete group** to go on or **Keep group** to cancel. Deleting a group never deletes its frames: they stay, with no group.
+
+### Notes
+
+- A config that a group shows cannot be deleted on the Presets tab until the group shows another config.
+
+## Presets
+
+The Presets tab displays all configuration presets and custom configs. It sets the default config and manages custom ones. The default config is the one every frame outside a frame group shows. Configs are sorted with the default config first, then system-managed presets, then custom configs. Paginated with 5 per page.
+
+![Presets Settings](images/settings/presetSettings.png)
+
+| Column      | Description                                                                                      |
+|-------------|--------------------------------------------------------------------------------------------------|
+| Name        | The config name. Editable inline for custom configs.                                             |
+| Description | A brief description. Editable inline for custom configs.                                         |
+| Status      | A dot and **Default** for the default config, or a **Make default** button for the others.     |
+| Delete      | Delete button (×) for custom configs that are not the default. Lock icon for system-managed configs and the default config. |
+
+### Behavior
+
+- **Make default** reloads the page with the new default config applied. It changes every frame that is not in a frame group; a frame in a group shows its group's config.
+- **Each config keeps its own filter and Filtering switch.** Changing the default config changes which photos are shown, as well as how they look.
+- **Editing settings** (Display, Images, Library tabs) of a system-managed config automatically creates a custom copy. The original preset is never modified. Frame groups that showed the preset move to the copy, so their frames show the edit too.
+- **Deleting a config** that a frame group shows is refused until the group shows another config. Groups are managed on the [Groups](#groups) tab.
+- **Other frames pick up a change by themselves.** Each frame checks about once a minute whether the config it shows, its group or its flags changed, and reloads at its next photo change. If the settings window is open on that frame, it waits and shows **Settings changed elsewhere** with a **Reload now** button. It reloads at the next photo after the window closes. A settings window left untouched for 10 minutes closes by itself so the frame can reload.
+- **System-managed presets** (prefixed with `smplFrm`) cannot be edited or deleted. They are synced from JSON files on app startup.
+- **Custom configs** can be renamed, have their description edited, and be deleted (unless it is the default config).
+- A maximum of 10 configs can exist at a time.
 
 ## Tasks
 

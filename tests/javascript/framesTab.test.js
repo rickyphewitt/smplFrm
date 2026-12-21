@@ -318,11 +318,11 @@ describe('Frames tab', () => {
   }
 
   async function openGroups() {
-    await openFramesTab();
-    click($('frames-view-groups'));
-    await vi.waitFor(() =>
-      expect(rows('group-list-body').length).toBeGreaterThan(0),
-    );
+    click(document.querySelector('.tab-btn[data-tab="groups"]'));
+    await vi.waitFor(() => {
+      expect(document.querySelector('#tab-groups .spinner')).toBeNull();
+      expect(rows('group-list-body').length).toBeGreaterThan(0);
+    });
   }
 
   async function openFrame(rowIndex) {
@@ -377,11 +377,11 @@ describe('Frames tab', () => {
   });
 
   describe('the tab', () => {
-    it('sits after Presets and hides the config picker', async () => {
+    it('sits before Groups and hides the config picker', async () => {
       const tabs = Array.from(document.querySelectorAll('.tab-btn')).map(
         (b) => b.dataset.tab,
       );
-      expect(tabs.indexOf('frames')).toBe(tabs.indexOf('presets') + 1);
+      expect(tabs.indexOf('groups')).toBe(tabs.indexOf('frames') + 1);
       await openFramesTab();
       expect($('config-picker-item').style.display).toBe('none');
     });
@@ -687,20 +687,29 @@ describe('Frames tab', () => {
     });
   });
 
-  describe('the Groups view', () => {
-    it('switches between Frames and Groups', async () => {
+  describe('the Groups tab', () => {
+    it('is its own tab with its own panel', async () => {
       await openFramesTab();
-      expect($('frames-view-frames').getAttribute('aria-pressed')).toBe('true');
+      expect($('tab-frames').classList.contains('active')).toBe(true);
+      click(document.querySelector('.tab-btn[data-tab="groups"]'));
+      await vi.waitFor(() => expect(visible('group-list-view')).toBe(true));
+      expect($('tab-groups').classList.contains('active')).toBe(true);
+      expect($('tab-frames').classList.contains('active')).toBe(false);
+      expect($('tab-groups').contains($('group-list-body'))).toBe(true);
+      expect($('tab-groups').contains($('group-detail-view'))).toBe(true);
+      expect($('tab-frames').contains($('frame-list-body'))).toBe(true);
+      expect($('config-picker-item').style.display).toBe('none');
+    });
+
+    it('keeps the hidden Frames and Groups buttons working', async () => {
+      await openFramesTab();
+      expect($('frames-view-switch').hidden).toBe(true);
       click($('frames-view-groups'));
       await vi.waitFor(() => expect(visible('group-list-view')).toBe(true));
-      expect(visible('frame-list-view')).toBe(false);
-      expect($('frames-view-groups').getAttribute('aria-pressed')).toBe('true');
-      expect($('frames-view-frames').getAttribute('aria-pressed')).toBe(
-        'false',
-      );
-      expect($('frames-view-groups').classList.contains('btn-primary')).toBe(
-        true,
-      );
+      expect($('tab-groups').classList.contains('active')).toBe(true);
+      click($('frames-view-frames'));
+      await vi.waitFor(() => expect(visible('frame-list-view')).toBe(true));
+      expect($('tab-frames').classList.contains('active')).toBe(true);
     });
 
     it('lists name, config and frame count', async () => {
@@ -896,7 +905,7 @@ describe('Frames tab', () => {
         true,
       );
       expect(api.state.frames).toHaveLength(6);
-      click($('frames-view-frames'));
+      click(document.querySelector('.tab-btn[data-tab="frames"]'));
       await vi.waitFor(() =>
         expect(cells(rows('frame-list-body')[0])[1]).toBe('None'),
       );
@@ -952,7 +961,7 @@ describe('Frames tab', () => {
       await openFramesTab();
       api.refuseNext('GET', 'frame_groups', 404, 'Invalid page.', 'not_found');
       // Group names for the frame list were read before; this read is the list.
-      click($('frames-view-groups'));
+      click(document.querySelector('.tab-btn[data-tab="groups"]'));
       await vi.waitFor(() =>
         expect($('group-list-body').textContent).toContain('Invalid page.'),
       );
@@ -964,7 +973,7 @@ describe('Frames tab', () => {
       const release = api.hold('DELETE', 'frame_groups/group00000000001');
       click($('group-delete-confirm-yes'));
       await vi.waitFor(() => expect(api.writes()).toHaveLength(1));
-      click($('frames-view-frames'));
+      click(document.querySelector('.tab-btn[data-tab="frames"]'));
       await vi.waitFor(() =>
         expect(cells(rows('frame-list-body')[0])[0]).toBe('Frame 1'),
       );
@@ -980,7 +989,7 @@ describe('Frames tab', () => {
     it('closes the question when the view changes', async () => {
       await openGroups();
       click(deleteButton(0));
-      click($('frames-view-frames'));
+      click(document.querySelector('.tab-btn[data-tab="frames"]'));
       await vi.waitFor(() => expect(visible('frame-list-view')).toBe(true));
       expect($('group-delete-confirm').hidden).toBe(true);
     });
@@ -1189,11 +1198,21 @@ describe('Frames tab', () => {
     });
 
     it('opens on the frame list each time the window opens', async () => {
-      await openGroups();
+      await openFrame(0);
       click($('logo-icon'));
       await vi.waitFor(() => expect(visible('frame-list-view')).toBe(true));
-      expect(visible('group-list-view')).toBe(false);
+      expect(visible('frame-detail-view')).toBe(false);
       expect(visible('frames-detail-actions')).toBe(false);
+    });
+
+    it('opens on the group list when the window opens on Groups', async () => {
+      await openGroup(0);
+      click($('logo-icon'));
+      await vi.waitFor(() => expect(visible('group-list-view')).toBe(true));
+      expect($('tab-groups').classList.contains('active')).toBe(true);
+      expect(visible('group-detail-view')).toBe(false);
+      expect(visible('frames-detail-actions')).toBe(false);
+      expect(visible('main-actions')).toBe(true);
     });
   });
 });

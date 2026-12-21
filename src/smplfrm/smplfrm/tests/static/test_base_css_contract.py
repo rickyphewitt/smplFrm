@@ -98,3 +98,25 @@ class TestIdleCursor(SimpleTestCase):
         css = re.sub(r"\s+", " ", css)
         value = _declaration(css, "body.cursor-idle, body.cursor-idle *", "cursor")
         self.assertEqual(value, "none !important")
+
+
+class TestSettingsTabList(SimpleTestCase):
+    """base.css lists every tab group and leaves the small-screen menu button off.
+
+    A theme with no menu of its own would otherwise show a button that opens
+    nothing, or hide the tabs behind one.
+    """
+
+    def setUp(self):
+        css = re.sub(r"/\*.*?\*/", "", BASE_CSS_PATH.read_text(), flags=re.S)
+        self.css = re.sub(r"\s+", " ", css)
+
+    def test_menu_button_is_hidden_by_default(self):
+        self.assertEqual(_declaration(self.css, ".tab-menu-btn", "display"), "none")
+
+    def test_tab_list_is_never_collapsed(self):
+        self.assertEqual(_declaration(self.css, ".tab-menu-list", "display"), "flex")
+        self.assertEqual(_declaration(self.css, ".tab-group", "display"), "flex")
+
+    def test_hidden_view_switch_stays_hidden(self):
+        self.assertIn("#frames-view-switch:not([hidden])", self.css)
