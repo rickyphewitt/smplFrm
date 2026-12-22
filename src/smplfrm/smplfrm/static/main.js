@@ -47,6 +47,17 @@ const progressBar = document.getElementById('progress-bar');
 const config = window.SMPL_CONFIG;
 
 /**
+ * Reads the active config's plugin list from the page's JSON data element.
+ * Without the element the list on window.SMPL_CONFIG is kept.
+ */
+function readPluginList() {
+  const element = document.getElementById('smpl-plugins');
+  return element ? JSON.parse(element.textContent) : config.plugins;
+}
+
+config.plugins = readPluginList();
+
+/**
  * Browser-local queue of image objects for continuous display.
  * Each entry contains { id: string, ...attributes }.
  * @type {Array<{id: string, name: string, [key: string]: any}>}

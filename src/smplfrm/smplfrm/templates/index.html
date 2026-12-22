@@ -573,10 +573,10 @@
         displayDate: {{display_date}},
         displayClock: {{display_clock}},
         imageZoomEffect: {{image_zoom_effect}},
-        imageTransitionType: '{{image_transition_type}}',
-        plugins: {{plugins|safe}}
+        imageTransitionType: '{{image_transition_type}}'
     };
 </script>
+{{ plugins|json_script:"smpl-plugins" }}
 
 <script type="module">
     import { init } from "{% static '/main.js' %}";
