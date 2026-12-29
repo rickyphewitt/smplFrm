@@ -4,6 +4,8 @@ smplFrm exposes a REST API under `/api/v1/` following **JSON:API 1.1 with a docu
 
 **NOTE: These API standards are for internal API's used by the smplFrm frontend and not intended for external api client use. Breaking changes will occur without warning.**
 
+Planned for v1.0.0 (design, not built yet): every route except the [anonymous list](#anonymous-routes) will need a login session, or an approved frame for the routes a frame page reads. See [Authentication](#authentication).
+
 
 ## Profile Summary
 
@@ -109,6 +111,141 @@ Writable relationships are part of the complete representation too: a config `PU
 - Request bodies must use `Content-Type: application/vnd.api+json`
 - Exempt endpoints (binary, OAuth) use their native media types
 
+## Authentication
+
+> **Design for v1.0.0. Not built yet.** This section describes the access rules planned for v1.0.0. Today no route needs a login: every route answers as the rest of this document says. Cookies, headers, error codes and limits marked "new" below do not exist yet. This banner is removed when the feature ships.
+
+From v1.0.0 every route has one scope. A route needs a login session, or an approved frame for the routes a frame page reads, unless it is on the [anonymous list](#anonymous-routes). A route that declares no scope needs the `admin` role, so a forgotten route is closed, not open.
+
+### Scopes
+
+| Scope | Who passes | How |
+|-------|------------|-----|
+| `anonymous` | Anyone | Nothing. The list is short and fixed (see [Anonymous routes](#anonymous-routes)). |
+| `display` | An active frame, or a session whose user has the `admin` role | Cookie `smplfrm_frame` names an active frame. A session with the `admin` role also passes when the request has no frame cookie that names a live frame, so the settings window and scripts can read display data. Reads cover the caller's own frame, config and filter only. |
+| `user` | Any logged-in user | Cookie `smplfrm_session`. Own records only: the caller's own sessions, password and user record. Another id answers `403`. |
+| `admin` | A logged-in user who has the `admin` role | The same session cookie. The role is read at every request. |
+
+`admin` is the only role for now. More roles can be added later.
+
+The username is an email address, at most 150 characters, stored in lower case so login ignores case. The first account is created by setup and gets the `admin` role.
+
+### Anonymous routes
+
+| Route | Notes |
+|-------|-------|
+| `GET /` | The frame page. Always `200`, never `401`. It sets the `smplfrm_csrf` cookie, and for a browser without a frame cookie it registers a pending frame. |
+| Static files | Unchanged. |
+| `GET /health`, `GET /ready` | Unchanged. See [Health checks](Docker#health-checks). |
+| `POST /api/v1/login` | Starts a session. `POST` only; there is no `GET` on this URL. |
+| `POST /api/v1/setup` | Creates the first account. It works only while no user has the `admin` role and answers `404` after that. |
+
+Setup creates the first account, which gets the `admin` role. The person doing it proves access to the server with a setup code printed once in the server log. Login starts a session for an existing account. Both are documented with the resources.
+
+### Cookies
+
+Three cookies. All use `SameSite=Lax` and `Path=/`. `Secure` is set only when `SMPL_FRM_PROTOCOL=https://`. It follows that setting, not the request.
+
+| Cookie | Today | Set by | Lifetime | `HttpOnly` | Purpose |
+|--------|-------|--------|----------|------------|---------|
+| `smplfrm_frame` | Exists. The lifetime changes. | `GET /`. Set again on any response when the cookie is older than 1 day. | 400 days (`Max-Age=34560000`). Today the cookie is set for 10 years. | Yes | The frame credential: a 43-character random token. The server keeps only its SHA-256 hash. |
+| `smplfrm_session` | New | Setup and login | 7 days idle (`Max-Age=604800`). Set again at most once a day while the session is used. | Yes | The login session: a 43-character random token. The server keeps only its SHA-256 hash. |
+| `smplfrm_csrf` | New | `GET /`, every `401` of a protected route, setup and login | One year (Django's default `CSRF_COOKIE_AGE`) | No, the page script reads it | The CSRF secret. It is not a login credential. |
+
+- `smplfrm_session` is cleared by logout, by deleting the caller's own session, and by any `401` that finds the cookie unknown or expired.
+- On plain http (`SMPL_FRM_PROTOCOL=http://`) login works, and the cookies cross the network in clear text. On https, a visit by plain http gets no cookies, because browsers drop `Secure` cookies on http.
+- The names differ from Django's `sessionid` and `csrftoken` on purpose. Cookies are not separated by port, so another app on the same host would overwrite them.
+- Spotify authorization also uses Django's `sessionid` cookie for its OAuth `state`. That cookie is not a login.
+
+### CSRF token and Origin
+
+| Header | When | If missing or wrong |
+|--------|------|---------------------|
+| `X-CSRFToken: <value of the smplfrm_csrf cookie>` | Every `POST`, `PUT`, `PATCH` and `DELETE` sent with `smplfrm_session`, and setup and login. Never on `GET`, `HEAD` or `OPTIONS`. | `403` `csrf_failed` |
+| `Origin` | Browsers send it on writes. Scripts need not add it. | When present on any `POST`, `PUT`, `PATCH` or `DELETE`, it must match `SMPL_FRM_PROTOCOL` + `SMPL_FRM_HOST` + `SMPL_FRM_EXTERNAL_PORT`, or the answer is `403` `csrf_failed`. Absent: allowed. |
+
+- The token is the value of the `smplfrm_csrf` cookie, copied into the header. The value changes at setup and login, so read the cookie again after them.
+- A write sent with only the frame cookie (the image preload task) needs no token. That cookie is `SameSite=Lax` and the JSON media type forces a preflight. It still gets the `Origin` check, so a wrong proxy setting also stops the frame's preload.
+- A script gets its first `smplfrm_csrf` cookie from the `401` of its first call.
+- Order of checks on a write: media type, query, authentication (`401`), CSRF (`403`), scope (`403`), throttle (`429`), body (`400`). A caller with no session gets `401` before the CSRF check, so a script learns "log in" first.
+
+### Who gets which answer
+
+Each cell is a status and a code. A frame row means a frame cookie that names a live frame and no session. `display` routes and the state of the caller's own frame are the routes a frame page reads.
+
+| Caller | `anonymous` routes | `user` routes | `admin` routes | `display` routes | State of the caller's own frame (`frame_states`) |
+|--------|--------------------|---------------|----------------|------------------|--------------------------------------------------|
+| No cookie | `200` | `401` `authentication_required` | `401` `authentication_required` | `401` `frame_not_registered` | `401` `frame_not_registered` |
+| Frame cookie that names no live frame | `200` | `401` `authentication_required` | `401` `authentication_required` | `401` `frame_not_registered` | `401` `frame_not_registered` |
+| `active` frame | `200` | `401` `authentication_required` | `403` `forbidden` | `200` | `200` |
+| `pending` frame | `200` | `401` `authentication_required` | `403` `forbidden` | `401` `frame_not_paired` | `200` |
+| `blocked` frame | `200` | `401` `authentication_required` | `403` `forbidden` | `401` `frame_blocked` | `200` |
+| Session, no `admin` role | `200` | `200`, own records. Another id: `403` `forbidden` | `403` `forbidden` | A live frame cookie decides (see below). Otherwise `401` `frame_not_registered` | `200` for its own live frame in any state. Otherwise `401` `frame_not_registered` |
+| Session with the `admin` role | `200` | `200`, own records | `200` | A live frame cookie decides (see below). Otherwise `200` | `200`, any frame |
+
+- **Before the first admin exists.** While no user has the `admin` role, the `user` and `admin` columns answer `401` `setup_required` instead of `401` `authentication_required`. A frame cookie of any kind on an `admin` route also answers `401` `setup_required`, not `403`. The `403` for a frame on an `admin` route applies only once an admin exists. The `display` column does not change, so active frames keep working. The page uses the code to show the first-account step instead of the login form.
+- **A session and a frame cookie together.** On `display` routes, a cookie that names a live frame decides by that frame's state, even when the request also carries a session: `active` gives `200`, `pending` gives `401` `frame_not_paired`, `blocked` gives `401` `frame_blocked`. A block therefore stops a frame at once, also in a browser where an admin is logged in. With no cookie for a live frame, the role decides, as in the table. On `user` and `admin` routes the session decides.
+- **When the check cannot run.** If the server cannot check who the caller is (a database or cache error), every protected route answers `503` `service_unavailable` instead of any cell above. This comes before any `401` or `403`.
+- **One `403` for three cases.** No scope, another record's id and an unknown id all answer the same `403` `forbidden` document, detail `Access denied`. The scope check runs before the lookup, so a caller cannot learn which ids exist.
+- **Block and removal.** A block or removal of a frame takes effect on its next request.
+- **Image bytes.** `GET /api/v1/images/{id}/display` gives the same statuses, but its `401` has an empty body (see [Protocol Exemptions](#protocol-exemptions)).
+- **User records.** The `admin` role may also read any user record. The users list is an `admin` route.
+
+### Headers on 401 and 403
+
+- Every `401` of a protected route carries `WWW-Authenticate: Session realm="smplfrm"` and `Cache-Control: no-store`, and sets the `smplfrm_csrf` cookie. This holds for the JSON answers, the frame codes, the empty image `401` and the HTML page of the Spotify callback. An existing cookie value is reused, so repeating the call is safe. `Session` is not a scheme browsers know, so they show no password box.
+- The `401` `invalid_credentials` of a wrong login is not on a protected route. It has no `WWW-Authenticate` header.
+- A `403` carries no extra header and does not set `smplfrm_csrf`. Its caller already holds the cookie from the page load or the login.
+
+### Shared answers
+
+Every protected route can give these. The bodies are in [Error Handling](#authentication-and-access-errors).
+
+| Status | Code | When |
+|--------|------|------|
+| `401` | `authentication_required` | A `user` route with no valid session, whatever frame cookie is present. An `admin` route with no session and no frame cookie that names a live frame. A session cookie that is unknown or expired. |
+| `401` | `setup_required` | A `user` or `admin` route with no valid session while no user has the `admin` role. |
+| `401` | `frame_not_registered`, `frame_not_paired`, `frame_blocked` | A `display` route, or the state of the caller's own frame, as in the table above. |
+| `403` | `forbidden` | Valid credentials with too little scope, another record's id, or an unknown id. |
+| `403` | `csrf_failed` | A missing or wrong `X-CSRFToken`, or a wrong `Origin`. |
+| `429` | `rate_limited` | A limit in the next section. `Retry-After` gives the wait. |
+| `503` | `service_unavailable` | The login counters cannot be read, or the credential check cannot run. The request is refused, never let through. |
+
+### Rate limits
+
+| Limit | Applies to | Rate | Today |
+|-------|-----------|------|-------|
+| Callers with no session | Every caller with no session, frames included. One shared bucket. | `SMPL_FRM_THROTTLE_ANON_RATE`, default 500/minute | Exists |
+| Callers with a session | Every caller with a session. One shared bucket. | `SMPL_FRM_THROTTLE_USER_RATE`, default 120/minute | Exists |
+| Wrong passwords per username | Login, and a password change with a wrong current password | After 5 wrong passwords in 15 minutes the username is locked for 15 minutes, counted from the 5th failure. The 6th try answers `429`, even with the right password. | New |
+| Login, all usernames | Login | 60 per minute | New |
+| Wrong setup codes | Setup | After 5 wrong codes in 15 minutes setup is locked for 15 minutes, counted from the 5th failure. One counter for the whole route. The 6th try answers `429`, even with the right code. | New |
+| Frame pairing | Approving a frame by its code | `SMPL_FRM_THROTTLE_PAIRING_RATE`, 10/minute | New |
+| Task creation | `POST /api/v1/tasks` | `SMPL_FRM_THROTTLE_TASK_RATE`, default 10/minute | Exists |
+
+- A refusal answers `429` with `Retry-After: <whole seconds>`. For a lock, the value is the seconds until the lock ends: 900 right after the lock, then counting down. The body says only `Request was throttled.`. The wait time is in the header only.
+- The key of the username lock is the lower-cased email address, so a username that does not exist is counted like a real one.
+- The three login-type counters (wrong passwords per username, login for all usernames, wrong setup codes) fail closed. If the cache fails, the route answers `503`. The other limits fail open, as they do today.
+- Login limits do not affect display requests.
+- A `401` does not use up a bucket, because permission checks run before limits.
+- No `X-RateLimit-*` header is sent.
+
+### Settings window flow
+
+The frame page always answers `200` and sets `smplfrm_csrf`, so the settings window loads on every frame, also one that is not approved yet.
+
+1. The user opens the settings window. If the page holds no session, it calls `GET /api/v1/sessions` as a probe.
+2. `200`: the user is logged in and the settings show.
+3. `401` `authentication_required`: an admin exists, so the window shows the login form. The page sends `POST /api/v1/login` with `X-CSRFToken`. The `201` sets `smplfrm_session` and a new `smplfrm_csrf`.
+4. `401` `setup_required`: no admin exists, so the window shows the first-account step (email address, password, setup code from the server log). The page sends `POST /api/v1/setup`. The `201` is handled as in step 3.
+5. `429` or `503`: the window shows the error and offers a retry.
+6. A later `401`, or a `403` on an `admin` call, means the session ended. The page goes back to step 1.
+7. Log out: `POST /api/v1/logout` answers `204` and the window shows the login form.
+
+A frame needs no login. An unapproved frame loads the page with its pairing card, and its own API calls answer `401` `frame_not_paired` until an admin approves it. The routes in this flow are documented with the resources.
+
+A script calls any protected route first, for example `GET /api/v1/sessions`, and keeps the `smplfrm_csrf` cookie of the `401`. It then sends `POST /api/v1/login` with that cookie and `X-CSRFToken`, and calls any route with the session cookie.
+
 ## Strict Query Policy
 
 The API enforces a closed query surface:
@@ -151,6 +288,134 @@ Related resources are expressed as identifier-only linkage objects:
 - No raw exceptions, filesystem paths, database details, tokens, or secrets in error responses
 - Unexpected server errors return a generic `500` with a stable code
 
+### Authentication and access errors
+
+> **Design for v1.0.0. Not built yet.** The codes below marked "new" do not exist today. `forbidden` and `rate_limited` exist today. The detail of `rate_limited` changes: it no longer names the wait time. Who gets which code is in [Authentication](#authentication).
+
+- Every `401` of a protected route carries `WWW-Authenticate: Session realm="smplfrm"` and `Cache-Control: no-store`, and sets the `smplfrm_csrf` cookie. The `401` `invalid_credentials` of a wrong login is not on a protected route and has none of these.
+- A `403` carries no extra header.
+- If the server cannot check a credential (a database or cache error), every protected route answers `503` `service_unavailable`, before any `401` or `403`. The weather route keeps its own `503` for a missing or failing weather service.
+- All bodies use `Content-Type: application/vnd.api+json`, except the bodyless `401` of the image bytes route (see [Protocol Exemptions](#protocol-exemptions)).
+
+| Status | Code | Detail | Returned by |
+|--------|------|--------|-------------|
+| `401` | `authentication_required` (new) | `Authentication Required` | A protected route with no valid session |
+| `401` | `setup_required` (new) | `No account exists yet. Create the first account with the setup code from the server log.` | A `user` or `admin` route while no user has the `admin` role |
+| `401` | `frame_not_registered` (new) | `This browser is not registered as a frame. Reload the page.` | A `display` route with no frame cookie, or one that names no live frame |
+| `401` | `frame_not_paired` (new) | `This frame is not approved yet. Enter its pairing code in settings.` | A `display` route called by a `pending` frame |
+| `401` | `frame_blocked` (new) | `This frame has been blocked.` | A `display` route called by a `blocked` frame |
+| `401` | `invalid_credentials` (new) | `The username or password is wrong.` | Login: a wrong username, a wrong password, no such account, or a username that is not an email address. One document for all of them |
+| `403` | `forbidden` | `Access denied` | Too little scope, another record's id, or an unknown id |
+| `403` | `csrf_failed` (new) | `CSRF check failed. Reload the page and try again.` | A missing or wrong `X-CSRFToken`, or a wrong `Origin` |
+| `403` | `setup_code_invalid` (new) | `The setup code is wrong.` | Setup, with a wrong setup code |
+| `409` | `setup_conflict` (new) | `Setup was completed by another request.` | Setup, when two calls ran at once and the other won |
+| `400` | `username_invalid` (new) | `Enter a valid email address.` | Setup, when the username is not an email address or is longer than 150 characters |
+| `400` | `password_invalid` (new) | The message of the failed password rule, one error per rule | Setup and password change, with a password that breaks the rules |
+| `400` | `current_password_invalid` (new) | `The current password is wrong.` | Password change, with a wrong current password |
+| `400` | `pairing_code_invalid` (new) | `The pairing code is wrong or has expired.` | Frame pairing, with a wrong, malformed, expired or used code |
+| `429` | `rate_limited` | `Request was throttled.` | A rate limit. The wait time is in the `Retry-After` header only |
+| `503` | `service_unavailable` (new) | `The server cannot check this request right now. Try again later.` | The login counters cannot be read, or the credential check cannot run |
+
+The routes named in the last column are documented with the resources.
+
+Example bodies, one per code:
+
+`authentication_required`
+
+```json
+{ "errors": [ { "status": "401", "code": "authentication_required", "detail": "Authentication Required" } ] }
+```
+
+`setup_required`
+
+```json
+{ "errors": [ { "status": "401", "code": "setup_required", "detail": "No account exists yet. Create the first account with the setup code from the server log." } ] }
+```
+
+`frame_not_registered`
+
+```json
+{ "errors": [ { "status": "401", "code": "frame_not_registered", "detail": "This browser is not registered as a frame. Reload the page." } ] }
+```
+
+`frame_not_paired`
+
+```json
+{ "errors": [ { "status": "401", "code": "frame_not_paired", "detail": "This frame is not approved yet. Enter its pairing code in settings." } ] }
+```
+
+`frame_blocked`
+
+```json
+{ "errors": [ { "status": "401", "code": "frame_blocked", "detail": "This frame has been blocked." } ] }
+```
+
+`invalid_credentials`
+
+```json
+{ "errors": [ { "status": "401", "code": "invalid_credentials", "detail": "The username or password is wrong." } ] }
+```
+
+`forbidden`
+
+```json
+{ "errors": [ { "status": "403", "code": "forbidden", "detail": "Access denied" } ] }
+```
+
+`csrf_failed`
+
+```json
+{ "errors": [ { "status": "403", "code": "csrf_failed", "detail": "CSRF check failed. Reload the page and try again." } ] }
+```
+
+`setup_code_invalid`
+
+```json
+{ "errors": [ { "status": "403", "code": "setup_code_invalid", "detail": "The setup code is wrong.", "source": { "pointer": "/data/attributes/setup_code" } } ] }
+```
+
+`setup_conflict`
+
+```json
+{ "errors": [ { "status": "409", "code": "setup_conflict", "detail": "Setup was completed by another request." } ] }
+```
+
+`username_invalid`
+
+```json
+{ "errors": [ { "status": "400", "code": "username_invalid", "detail": "Enter a valid email address.", "source": { "pointer": "/data/attributes/username" } } ] }
+```
+
+`password_invalid` (the pointer is `/data/attributes/new_password` on a password change)
+
+```json
+{ "errors": [ { "status": "400", "code": "password_invalid", "detail": "This password is too common.", "source": { "pointer": "/data/attributes/password" } } ] }
+```
+
+`current_password_invalid`
+
+```json
+{ "errors": [ { "status": "400", "code": "current_password_invalid", "detail": "The current password is wrong.", "source": { "pointer": "/data/attributes/current_password" } } ] }
+```
+
+`pairing_code_invalid`
+
+```json
+{ "errors": [ { "status": "400", "code": "pairing_code_invalid", "detail": "The pairing code is wrong or has expired." } ] }
+```
+
+`rate_limited` (with the header `Retry-After: 900` right after a lock)
+
+```json
+{ "errors": [ { "status": "429", "code": "rate_limited", "detail": "Request was throttled." } ] }
+```
+
+`service_unavailable`
+
+```json
+{ "errors": [ { "status": "503", "code": "service_unavailable", "detail": "The server cannot check this request right now. Try again later." } ] }
+```
+
 ## Protocol Exemptions
 
 The following routes retain their native protocol and bypass JSON:API negotiation:
@@ -159,7 +424,9 @@ The following routes retain their native protocol and bypass JSON:API negotiatio
 |-------|----------|--------|
 | `/api/v1/images/{id}/display` | Binary `image/jpeg` | Frame image delivery with resize parameters |
 | `/api/v1/images/{id}/display` (`403`) | Empty body | Anti-enumeration: unknown `external_id` and a missing source file are collapsed into one indistinguishable, bodyless `403` because the route is consumed as an `<img>` source that cannot read a response body. The `400` dimension-validation response on this same route remains JSON:API (`errors` array, `application/vnd.api+json`) and is not exempt. |
+| `/api/v1/images/{id}/display` (`401`) | Empty body | Planned for v1.0.0, not built yet. A caller with no frame cookie, one whose cookie names no live frame, or a `pending` or `blocked` frame gets a bodyless `401`, because the route is consumed as an `<img>` source that cannot read a response body. The status is the signal. It carries the same headers as every `401` of a protected route (see [Authentication](#authentication)). The bodyless `403` for an unknown id stays. |
 | `/api/v1/plugins/spotify/callback` | OAuth2 redirect/HTML | OAuth code/state exchange and error recovery |
+| `/api/v1/plugins/spotify/callback` (`401`) | HTML recovery page | Planned for v1.0.0, not built yet. A callback with no login session answers `401` with the existing HTML recovery page and the text "Log in to smplFrm, then connect Spotify again." It carries the same headers as every `401` of a protected route. |
 | Any `204` response | Empty body | Delete confirmations and similar |
 | `/health`, `/ready` | Plain JSON, `200` or `503` | Docker health probes outside `/api/v1`, with no login and no rate limit. See [Health checks](Docker#health-checks). |
 
