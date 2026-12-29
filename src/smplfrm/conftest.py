@@ -5,7 +5,9 @@ from leaking between tests.
 """
 
 import pytest
+from django.contrib.auth.models import Group, User
 from django.core.cache import cache
+from rest_framework.test import APIClient
 
 
 @pytest.fixture(autouse=True)
@@ -14,3 +16,24 @@ def _clear_cache():
     cache.clear()
     yield
     cache.clear()
+
+
+@pytest.fixture
+def logged_in_client(db):
+    """An API client that acts as a logged-in administrator.
+
+    Tests that need a signed-in caller take this fixture instead of building
+    their own user, so there is one place to change when the way a caller signs
+    in changes. Today no route checks who the caller is, so the client is
+    treated like any other; it only carries a user that holds the `admin`
+    group, which is how the administrator role is stored. Because the client
+    is signed in, requests count against the signed-in throttle bucket, not the
+    anonymous one.
+    """
+    user = User.objects.create_user(
+        username="admin@example.com", password="test-password-not-used"
+    )
+    user.groups.add(Group.objects.get_or_create(name="admin")[0])
+    client = APIClient()
+    client.force_authenticate(user=user)
+    return client
