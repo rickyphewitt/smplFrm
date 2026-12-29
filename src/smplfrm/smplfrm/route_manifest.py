@@ -15,6 +15,14 @@ Access levels (the `scope` of a row):
 `own` is set on a `display` row that only lets a frame read its own record
 (for example its own config). The administrator may read any.
 
+`frame_may_send` is set on a row that is `admin` for everything except one kind
+of request body that a frame still has to make. The frame page asks the server
+to preload its photo cache by posting a task of that type, so a rule that only
+read the row would stop frames from preloading. The rows that carry it are
+listed by the access checks so that whoever enforces access has to handle them.
+This file is the access manifest. It is not the API contract manifest named in
+the API standards, which classifies routes by response format.
+
 A method is listed when the URL configuration hands it to a handler. A method
 that is not listed (for example DELETE on a read-only list) gets the same
 access level as the route it belongs to. HEAD and OPTIONS follow GET, so they
@@ -41,10 +49,13 @@ class Route(NamedTuple):
     route: str
     scope: str
     own: bool = False
+    frame_may_send: tuple = ()
 
 
-def _rows(route, scope, methods, own=False):
-    return [Route(method, route, scope, own) for method in methods.split()]
+def _rows(route, scope, methods, own=False, frame_may_send=()):
+    return [
+        Route(method, route, scope, own, frame_may_send) for method in methods.split()
+    ]
 
 
 ROUTES = [
@@ -72,9 +83,16 @@ ROUTES = [
     *_rows("/api/v1/configs", ADMIN, "GET POST"),
     *_rows("/api/v1/configs/{id}", DISPLAY, "GET", own=True),
     *_rows("/api/v1/configs/{id}", ADMIN, "PUT PATCH DELETE"),
-    # Tasks. One task type (preloading the image cache) is allowed for a frame
-    # later; the route itself stays admin.
-    *_rows("/api/v1/tasks", ADMIN, "GET POST"),
+    # Tasks. Starting a task is an admin action, except that a frame may start
+    # the preload of its own photo cache. A row holds one access level, so the
+    # exception is carried in `frame_may_send`.
+    *_rows("/api/v1/tasks", ADMIN, "GET"),
+    *_rows(
+        "/api/v1/tasks",
+        ADMIN,
+        "POST",
+        frame_may_send=("preload_image_cache_tasks",),
+    ),
     *_rows("/api/v1/tasks/{id}", ADMIN, "GET PUT PATCH DELETE"),
     # Plugin settings hold credentials and the weather location.
     *_rows("/api/v1/plugins", ADMIN, "GET POST"),

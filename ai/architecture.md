@@ -26,6 +26,8 @@ src/smplfrm/smplfrm/
   tasks/           # Core Celery tasks (non-plugin)
   management/      # manage.py commands (wait_for_migrations)
   scheduler.py     # Celery beat scheduler that writes the beat heartbeat
+  route_manifest.py  # Access manifest: every route and method with the access level it
+                   # should need. Separate from the API contract manifest in ai/api-standards.md
   templates/       # Django HTML templates
   static/          # JS, CSS, and static assets
     css/           # base.css (structural, theme-neutral) plus one file per theme
@@ -39,6 +41,7 @@ src/smplfrm/smplfrm/
     views/
     tasks/
     docker/        # Contract tests for docker/images scripts
+    access/        # Report-only checks of the access manifest against the real URL conf
 ```
 
 ## Plugin System

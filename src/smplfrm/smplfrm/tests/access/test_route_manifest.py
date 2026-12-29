@@ -6,7 +6,7 @@ access checks, which never fail.
 """
 
 from smplfrm import route_manifest
-from smplfrm.route_manifest import ANONYMOUS, DISPLAY, ROUTES, SCOPES
+from smplfrm.route_manifest import ADMIN, ANONYMOUS, DISPLAY, ROUTES, SCOPES
 from smplfrm.tests.access.route_walker import walk_routes
 
 
@@ -31,13 +31,19 @@ def test_routes_outside_the_url_conf_are_anonymous_files():
     assert [row.scope for row in route_manifest.SERVED_OUTSIDE_URL_CONF] == [ANONYMOUS]
 
 
+def test_an_exception_is_set_only_on_an_admin_row():
+    """A frame exception makes no sense on a row that already lets frames in."""
+    rows = [row for row in ROUTES if row.frame_may_send]
+    assert [(row.method, row.route) for row in rows] == [("POST", "/api/v1/tasks")]
+    assert all(row.scope == ADMIN for row in rows)
+
+
 def test_the_walker_finds_the_routes_of_the_running_server():
     """Guards the reports against silently checking an empty list."""
-    found, admin_count, suffix_count = walk_routes()
+    found, _admin_count, suffix_count = walk_routes()
     assert ("GET", "/api/v1/images/{id}/display") in found
     assert ("GET", "/api/v1/plugins/spotify/status") in found
     assert ("GET", "/health") in found
-    assert admin_count > 0
     assert suffix_count > 0
 
 

@@ -1,15 +1,16 @@
 """Report-only access checks.
 
 Each check prints what a later release, which will deny callers without the
-right access, would reject or find out of line. None of them fails the build
-and none changes how a route answers. Findings appear in the pytest warnings
-summary; run with `-s` to also see one line per route.
+right access, would reject or find out of line. A finding never fails a test
+and none of the checks changes how a route answers. Findings appear in the
+pytest warnings summary; run with `-s` to also see one line per route.
 
 1. Every route and method the server answers is in the route manifest, and
    every manifest row is a real route.
 2. The anonymous routes are exactly a fixed, short list written out below.
-3. What each route answers today to a caller with no credentials, set against
-   what the manifest says it should answer.
+3. What each list and read route answers today to an unknown caller, set
+   against what the manifest says it should answer. Record and write routes
+   are not measured; the check's docstring says why.
 4. Deny by default: the settings and the views do not open a route to everyone
    by accident.
 """
@@ -38,10 +39,6 @@ ANONYMOUS_ROUTES = [
     ("GET", "/ready"),
     ("GET", "/static/"),
 ]
-
-# A made-up id. Routes that look a record up answer 403 for an id they do not
-# know, so this never touches a real record.
-UNKNOWN_ID = "0123456789abcdef"
 
 APP_ROOT = Path(settings.BASE_DIR) / "smplfrm"
 SOURCE_PATTERNS = {
@@ -89,35 +86,64 @@ def test_the_anonymous_list_is_short_and_fixed():
 
 
 @pytest.mark.django_db
-def test_what_each_route_answers_with_no_credentials():
-    """Check 3: lists the routes a later release would answer 401 to.
+def test_what_each_open_read_route_answers_with_no_credentials():
+    """Check 3: lists the list and read routes an unknown caller can open today.
 
-    Every route is called once with no cookie and no login, so the numbers
-    show what an unknown caller can do today. Nothing here is a failure.
-    The readiness check is replaced so the test does not need Redis.
+    Each GET route that has no record id in its path is called once by a fresh
+    client, so it carries no cookie from an earlier call: it is an unknown
+    caller. A route the manifest does not mark anonymous is a route a later
+    release would answer 401; the finding shows what it answers today (200
+    means it is open).
+
+    Routes with a record id and every write are not called, and say nothing
+    about whether a route is open. A record route answers 403 for an id it does
+    not know, whoever asks, and a write with an empty body answers 400 or 405
+    before any question of access. Opening them needs a real record per type
+    and a real body, which is left to the release that denies callers.
+
+    Nothing here fails: an error raised by a view is caught and printed as a
+    finding. The readiness check is replaced so the test does not need Redis.
     """
-    client = APIClient()
-    today = Counter()
+    measured = Counter()
+    lines = []
     for row in ROUTES:
-        path = row.route.replace("{id}", UNKNOWN_ID)
-        with mock.patch("smplfrm.views.health.ready_failures", return_value=[]):
-            response = client.generic(row.method, path)
-        status = response.status_code
-        if row.scope == ANONYMOUS:
-            outcome = "anonymous route, answers %d" % status
+        label = f"{row.method:6} {row.route:50} {row.scope:9}"
+        if row.method != "GET" or "{id}" in row.route:
+            print(f"{label} not measured (record or write route)")
+            continue
+        client = APIClient(raise_request_exception=False)
+        try:
+            with mock.patch("smplfrm.views.health.ready_failures", return_value=[]):
+                status = client.get(row.route).status_code
+        except Exception as error:
+            lines.append(f"{row.method} {row.route}: raised {error!r}")
+            continue
+        print(f"{label} answers {status} today")
+        if status >= 500:
+            lines.append(f"{row.method} {row.route}: answers {status}, the view failed")
+        elif row.scope == ANONYMOUS:
             if status in (401, 403):
-                report(
-                    "anonymous route is denied", [f"{row.method} {row.route}: {status}"]
+                lines.append(
+                    f"{row.method} {row.route}: anonymous but answers {status}"
                 )
         else:
-            outcome = "would be denied (401), answers %d today" % status
-            today[status] += 1
-        print(f"{row.method:6} {row.route:50} {row.scope:9} {outcome}")
-    lines = [
-        f"answers {status} today: {count} route(s)"
-        for status, count in sorted(today.items())
+            measured[status] += 1
+    lines += [
+        f"would be denied; answers {status} today: {count} route(s)"
+        for status, count in sorted(measured.items())
     ]
-    report("routes a later release would deny with 401", lines)
+    report("read routes a later release would deny with 401", lines)
+
+
+def test_routes_with_an_exception_are_listed():
+    """Lists every row that is stricter than it looks, so enforcement sees it."""
+    lines = [
+        f"{row.method} {row.route} is {row.scope}, but a frame may send: "
+        + ", ".join(row.frame_may_send)
+        for row in ROUTES
+        if row.frame_may_send
+    ]
+    report("routes with an exception", lines)
 
 
 def test_deny_by_default_holds():
@@ -138,3 +164,24 @@ def test_deny_by_default_holds():
                 line_number = text.count("\n", 0, match.start()) + 1
                 lines.append(f"{name} in {relative}:{line_number}")
     report("deny by default", lines)
+
+
+def test_each_source_pattern_matches_the_mistake_it_looks_for():
+    """A pattern that silently stopped matching would switch the scan off."""
+    samples = {
+        "AllowAny": "from rest_framework.permissions import AllowAny",
+        "empty permission_classes": "    permission_classes = []",
+        "empty authentication_classes": "    authentication_classes = ()",
+        "csrf_exempt": "@csrf_exempt",
+    }
+    assert set(samples) == set(SOURCE_PATTERNS)
+    for name, line in samples.items():
+        assert SOURCE_PATTERNS[name].search(line), name
+    # A normal line, and a list that is not empty, must not match.
+    for line in (
+        "    permission_classes = [IsAdmin]",
+        "    authentication_classes = (FrameAuthentication,)",
+        "class Images(viewsets.ModelViewSet):",
+    ):
+        for name, pattern in SOURCE_PATTERNS.items():
+            assert not pattern.search(line), (name, line)
