@@ -1,10 +1,15 @@
 """The user service: users by public id, who may log in, password checks."""
 
+from unittest import mock
+
 import pytest
 from accounts.models import User
 from django.contrib.auth.models import Group
 
+from smplfrm.jsonapi.exceptions import PasswordInvalidError, UsernameInvalidError
+from smplfrm.models import SetupGrant
 from smplfrm.services.base_service import BaseService
+from smplfrm.services.setup_service import SetupService
 from smplfrm.services.user_service import UserService
 
 pytestmark = pytest.mark.django_db
@@ -215,3 +220,121 @@ class TestCheckCredentials:
         service.check_credentials("owner@example.com", "x" * 257)
 
         assert hashed == []
+
+
+class TestCheckUsername:
+    def test_the_name_is_lower_cased(self):
+        assert UserService.check_username("Owner@Example.COM") == "owner@example.com"
+
+    @pytest.mark.parametrize("name", ["", "plain", "a@", "a b@example.com"])
+    def test_a_name_that_is_not_an_email_address_is_refused(self, name):
+        with pytest.raises(UsernameInvalidError):
+            UserService.check_username(name)
+
+    def test_a_name_longer_than_the_column_is_refused(self):
+        with pytest.raises(UsernameInvalidError):
+            UserService.check_username("a" * 140 + "@example.com")
+
+
+class TestCheckNewPassword:
+    @pytest.mark.parametrize(
+        "password",
+        ["short", "elevenchar1", "password1234", "123456789012345", "x" * 257, ""],
+    )
+    def test_a_password_that_breaks_a_rule_is_refused_with_one_text(self, password):
+        with pytest.raises(PasswordInvalidError) as raised:
+            UserService.check_new_password(password)
+
+        assert "12 to 256 characters" in str(raised.value.detail)
+
+    def test_a_password_close_to_the_user_name_is_refused(self, service):
+        user = service.create({"username": "ricky.owner@example.com"})
+
+        with pytest.raises(PasswordInvalidError):
+            UserService.check_new_password("ricky.owner@example.com", user)
+
+    def test_a_good_password_passes_at_both_ends_of_the_length_rule(self):
+        UserService.check_new_password("aB3$" * 3)
+        UserService.check_new_password("aB3$" * 64)
+
+    def test_a_huge_value_is_refused_before_any_validator_reads_it(self):
+        with mock.patch(
+            "smplfrm.services.user_service.validate_password"
+        ) as validators:
+            with pytest.raises(PasswordInvalidError):
+                UserService.check_new_password("a" * 100_000)
+
+        validators.assert_not_called()
+
+
+class TestCreateFirstAdmin:
+    @pytest.fixture
+    def grant(self):
+        return SetupService().create({})
+
+    def test_the_user_has_the_admin_role_a_lower_case_name_and_no_password(
+        self, service, grant
+    ):
+        user = service.create_first_admin("Boss@Example.com", grant)
+
+        assert user.username == "boss@example.com"
+        assert user.email == ""
+        assert list(user.groups.values_list("name", flat=True)) == ["admin"]
+        assert not user.has_usable_password()
+        grant.refresh_from_db()
+        assert grant.user_id == user.pk
+
+    def test_an_administrator_left_without_a_password_is_replaced(self, service, grant):
+        first = service.create_first_admin("one@example.com", grant)
+
+        second = service.create_first_admin("one@example.com", grant)
+
+        assert User.objects.count() == 1
+        assert second.pk != first.pk
+
+    def test_a_user_with_a_password_is_never_replaced(self, service, grant):
+        keeper = service.create({"username": "keep@example.com", "password": PASSWORD})
+        make_admin(keeper)
+
+        with pytest.raises(UsernameInvalidError, match="already in use"):
+            service.create_first_admin("KEEP@example.com", grant)
+
+        assert User.objects.filter(pk=keeper.pk).exists()
+
+    def test_a_refusal_undoes_the_removal_of_the_leftover(self, service, grant):
+        service.create_first_admin("left@example.com", grant)
+        taken = service.create({"username": "taken@example.com", "password": PASSWORD})
+
+        with pytest.raises(UsernameInvalidError):
+            service.create_first_admin("taken@example.com", grant)
+
+        assert User.objects.filter(username="left@example.com").exists()
+        assert SetupGrant.objects.get().user.username == "left@example.com"
+        assert taken.pk
+
+
+class TestRoles:
+    def test_only_groups_that_are_roles_are_read(self, service):
+        user = make_admin(service.create({"username": "a@example.com"}))
+        user.groups.add(Group.objects.create(name="visitors"))
+
+        loaded = UserService.with_roles(User.objects.filter(pk=user.pk)).get()
+
+        assert [group.name for group in loaded.groups.all()] == ["admin"]
+
+    def test_the_admin_role_is_read_from_the_group(self, service):
+        user = service.create({"username": "a@example.com"})
+        assert not UserService.has_admin_role(user)
+
+        make_admin(user)
+
+        assert UserService.has_admin_role(user)
+
+
+class TestFindByUsername:
+    def test_it_ignores_case_and_may_find_more_than_one(self, service):
+        service.create({"username": "a@example.com"})
+        User.objects.create_user(username="A@example.com", password=PASSWORD)
+
+        assert UserService.find_by_username("a@EXAMPLE.com").count() == 2
+        assert UserService.find_by_username("nobody").count() == 0

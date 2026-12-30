@@ -675,7 +675,8 @@ class TestProbe:
         assert error(response) == (
             401,
             "setup_required",
-            "No account exists yet.",
+            "No account exists yet. Create the first account with the setup code "
+            "from the server log.",
         )
 
     def test_an_administrator_without_a_usable_password_does_not_count(

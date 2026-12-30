@@ -31,6 +31,13 @@ Runs one upgrade on this machine with Docker, the same way CI does:
    GET /health and GET /ready answer 200, Docker reports the web container
    healthy, and every candidate container is still running.
 
+A start image can also be given by name with --from-image instead of --from,
+for a build that no release tag holds. That run, the frame run, also seeds two
+frames in the old install (two page loads with no cookie, each of which makes
+a frame and sets its own cookie), upgrades, and checks that each cookie still
+reads the same photos from GET /api/v1/images and that both frames are active.
+It is how the upgrade is shown to keep every screen that was showing photos.
+
 On failure it prints the candidate's logs. It always removes what it
 created (containers, network and volume, by exact name) unless --keep is
 given. It never removes images.
@@ -39,6 +46,7 @@ Usage:
     python3 scripts/upgrade_test.py --from v0.6.0 --to smplfrm-local:latest
     python3 scripts/upgrade_test.py --from v0.7.0 --to smplfrm-local:latest --split
     python3 scripts/upgrade_test.py --from v0.6.0 --to smplfrm-local:latest --active-preset
+    python3 scripts/upgrade_test.py --from-image smplfrm-start:local --to smplfrm-local:latest
 
 The containers cannot reach the weather API (api.open-meteo.com points to
 their own loopback address), so the test makes no real weather request.
@@ -225,6 +233,31 @@ def pull(image, tries=PULL_TRIES, backoff=PULL_BACKOFF, sleep=time.sleep):
             sleep(backoff * attempt)
 
 
+FRAME_COOKIE = "smplfrm_frame"
+
+
+def cookies_set(set_cookie_headers):
+    """{name: value} of the cookies in a list of Set-Cookie header values."""
+    found = {}
+    for header in set_cookie_headers:
+        pair = header.split(";", 1)[0]
+        name, _, value = pair.partition("=")
+        found[name.strip()] = value.strip()
+    return found
+
+
+def photo_list_problems(label, got, want):
+    """What is wrong with the photos one frame reads, as a list.
+
+    ``got`` and ``want`` are sorted file names: what the frame lists now, and
+    what it listed before the upgrade. A frame that was reading photos must
+    still read the same ones.
+    """
+    if got != want:
+        return [f"{label} lists {got}, want {want}"]
+    return []
+
+
 class Api:
     """JSON:API calls to one container's published port.
 
@@ -236,13 +269,13 @@ class Api:
         self.base = f"http://127.0.0.1:{port}"
         self.host = f"localhost:{port}"
 
-    def call(self, method, path, body=None, timeout=10):
+    def call(self, method, path, body=None, timeout=10, cookie=None):
         data = json.dumps(body).encode() if body is not None else None
+        headers = {"Host": self.host, "Accept": JSONAPI, "Content-Type": JSONAPI}
+        if cookie:
+            headers["Cookie"] = cookie
         req = urllib.request.Request(
-            self.base + path,
-            data=data,
-            method=method,
-            headers={"Host": self.host, "Accept": JSONAPI, "Content-Type": JSONAPI},
+            self.base + path, data=data, method=method, headers=headers
         )
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -255,18 +288,31 @@ class Api:
             except ValueError:
                 return e.code, raw.decode(errors="replace")
 
-    def ok(self, method, path, body=None):
-        status, doc = self.call(method, path, body)
+    def page_cookies(self, path="/", timeout=10):
+        """The cookies a page load sets, as {name: value}.
+
+        The frame page registers a frame for a browser that sends no cookie
+        and answers with that frame's own cookie.
+        """
+        req = urllib.request.Request(
+            self.base + path, headers={"Host": self.host}, method="GET"
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            resp.read()
+            return cookies_set(resp.headers.get_all("Set-Cookie") or [])
+
+    def ok(self, method, path, body=None, cookie=None):
+        status, doc = self.call(method, path, body, cookie=cookie)
         if status >= 300:
             raise UpgradeFailed(f"{method} {path} returned {status}: {doc}")
         return doc
 
-    def all(self, path):
+    def all(self, path, cookie=None):
         """Every resource of a paginated list."""
         items, page = [], 1
         sep = "&" if "?" in path else "?"
         while True:
-            doc = self.ok("GET", f"{path}{sep}page%5Bnumber%5D={page}")
+            doc = self.ok("GET", f"{path}{sep}page%5Bnumber%5D={page}", cookie=cookie)
             items += doc["data"]
             if not (doc.get("links") or {}).get("next"):
                 return items
@@ -445,10 +491,22 @@ def wait_for(what, check, timeout, interval=2):
 
 
 class UpgradeTest:
-    def __init__(self, start, candidate, split, prefix, timeout, active_preset=False):
-        self.start = start
+    def __init__(
+        self,
+        start,
+        candidate,
+        split,
+        prefix,
+        timeout,
+        active_preset=False,
+        from_image=None,
+    ):
+        # A start image given by name is a frame run: it stands for a build
+        # no release holds, and it seeds frames the releases cannot hold.
+        self.local_start = from_image is not None
+        self.start = "the start image" if self.local_start else start
         self.active_preset = active_preset
-        self.old_image = START_IMAGES[start]
+        self.old_image = from_image or START_IMAGES[start]
         self.candidate = candidate
         self.split = split
         self.timeout = timeout
@@ -543,7 +601,12 @@ class UpgradeTest:
     def pull_old(self):
         # Pulled here, with retries, so `docker run` never pulls and the
         # pull time is not counted as start-up.
-        pull(self.old_image)
+        if self.local_start:
+            # Built on this machine; there is nothing to pull.
+            if not docker("image", "inspect", "--format", "{{.Id}}", self.old_image):
+                raise UpgradeFailed(f"image {self.old_image} not found")
+        else:
+            pull(self.old_image)
         pull(REDIS_IMAGE)
 
     def start_old(self):
@@ -646,6 +709,8 @@ class UpgradeTest:
             self.seed_filter(api)
 
         self.seeded["images"] = self.image_names(api)
+        if self.local_start:
+            self.seed_frames(api)
         self.seeded["task_ids"] = {t["id"] for t in api.all("/api/v1/tasks")}
         log(
             f"{self.start} lists {len(self.seeded['images'])} photos: {', '.join(self.seeded['images'])}"
@@ -671,8 +736,40 @@ class UpgradeTest:
         )
 
     @staticmethod
-    def image_names(api):
-        return sorted(i["attributes"]["file_name"] for i in api.all("/api/v1/images"))
+    def image_names(api, cookie=None):
+        return sorted(
+            i["attributes"]["file_name"]
+            for i in api.all("/api/v1/images", cookie=cookie)
+        )
+
+    def seed_frames(self, api):
+        """Two frames, each from its own page load with no cookie.
+
+        The old install lets a frame of any state read photos, so each frame
+        is shown reading the seeded list before the upgrade.
+        """
+        cookies = []
+        for _ in range(2):
+            value = api.page_cookies().get(FRAME_COOKIE)
+            if not value:
+                raise UpgradeFailed(
+                    f"{self.start}: a page load with no cookie set no {FRAME_COOKIE}"
+                )
+            cookies.append(f"{FRAME_COOKIE}={value}")
+        if cookies[0] == cookies[1]:
+            raise UpgradeFailed(f"{self.start}: two page loads made one frame")
+        for number, cookie in enumerate(cookies, 1):
+            problems = photo_list_problems(
+                f"frame {number} before the upgrade",
+                self.image_names(api, cookie),
+                self.seeded["images"],
+            )
+            if problems:
+                raise UpgradeFailed("; ".join(problems))
+        self.seeded["frame_cookies"] = cookies
+        log(
+            f"seeded {len(cookies)} frames that read {len(self.seeded['images'])} photos"
+        )
 
     def filter_settings(self, api):
         return api.all("/api/v1/library_filter_settings")[0]
@@ -879,6 +976,9 @@ class UpgradeTest:
                     f"want {self.seeded['all_images']}"
                 )
 
+        if self.local_start:
+            problems += self.frame_problems(api)
+
         for path in ("/health", "/ready"):
             status, doc = api.call("GET", path, timeout=5)
             if status != 200:
@@ -916,6 +1016,30 @@ class UpgradeTest:
                 if count:
                     problems.append(f"{count} x {word!r} in {name} logs")
 
+        return problems
+
+    def frame_problems(self, api):
+        """Each seeded frame still reads the same photos, and is active.
+
+        The upgrade approves every frame that was waiting, so none may be
+        answered with a 401 for a frame that is not paired yet.
+        """
+        problems = []
+        for number, cookie in enumerate(self.seeded["frame_cookies"], 1):
+            label = f"frame {number} after the upgrade"
+            try:
+                names = self.image_names(api, cookie)
+            except UpgradeFailed as e:
+                problems.append(f"{label} cannot read photos: {e}")
+                continue
+            problems += photo_list_problems(label, names, self.seeded["images"])
+        for frame in api.all("/api/v1/frames"):
+            state_id = frame["relationships"]["state"]["data"]["id"]
+            state = api.ok("GET", f"/api/v1/frame_states/{state_id}")["data"]
+            if state["attributes"]["state"] != "active":
+                problems.append(
+                    f"frame {frame['id']} is {state['attributes']['state']}, want active"
+                )
         return problems
 
     def logs(self, name):
@@ -964,12 +1088,18 @@ class UpgradeTest:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument(
+    origin = parser.add_mutually_exclusive_group(required=True)
+    origin.add_argument(
         "--from",
         dest="start",
-        required=True,
         choices=sorted(START_IMAGES),
         help="release to upgrade from",
+    )
+    origin.add_argument(
+        "--from-image",
+        dest="from_image",
+        help="a start image on this machine, for a build no release holds; "
+        "seeds two frames and checks they still read photos",
     )
     parser.add_argument(
         "--to",
@@ -1006,7 +1136,8 @@ def main():
     mode = ("split" if args.split else "aio") + (
         "-preset" if args.active_preset else ""
     )
-    prefix = args.name or f"smplfrm-upgrade-{args.start.replace('.', '-')}-{mode}"
+    label = "frames" if args.from_image else args.start.replace(".", "-")
+    prefix = args.name or f"smplfrm-upgrade-{label}-{mode}"
     test = UpgradeTest(
         args.start,
         args.candidate,
@@ -1014,6 +1145,7 @@ def main():
         prefix,
         args.timeout,
         active_preset=args.active_preset,
+        from_image=args.from_image,
     )
     try:
         return test.run()

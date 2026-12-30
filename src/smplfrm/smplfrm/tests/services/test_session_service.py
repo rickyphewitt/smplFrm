@@ -301,3 +301,42 @@ class TestClearExpired:
 
         assert removed == 3
         assert list(LoginSession.objects.values_list("pk", flat=True)) == [live.pk]
+
+
+class TestEndOthersAndRenewCookie:
+    def make(self, user):
+        return SessionService().create(
+            {"user": user, "ip": "10.0.0.1", "user_agent": "x"}
+        )
+
+    def test_every_session_but_the_one_kept_ends(self, email_user):
+        keep, other, third = (self.make(email_user) for _ in range(3))
+        stranger = self.make(User.objects.create_user(username="two@example.com"))
+
+        ended = SessionService.end_others(email_user, keep=keep)
+
+        assert ended == 2
+        assert set(LoginSession.objects.values_list("pk", flat=True)) == {
+            keep.pk,
+            stranger.pk,
+        }
+        assert other.pk and third.pk
+
+    def test_with_nothing_kept_every_session_of_the_user_ends(self, email_user):
+        self.make(email_user)
+        self.make(email_user)
+
+        assert SessionService.end_others(email_user) == 2
+
+    def test_a_new_cookie_value_keeps_the_id_and_the_end_time(self, email_user):
+        session = self.make(email_user)
+        old = session.cookie_value
+        service = SessionService()
+
+        new = service.renew_cookie(session)
+
+        assert new != old
+        assert service.find(old) is None
+        found = service.find(new)
+        assert found.external_id == session.external_id
+        assert found.expires_at == session.expires_at

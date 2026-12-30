@@ -9,7 +9,7 @@ src/smplfrm/accounts/   # Own Django app that holds the user model (accounts.Use
 src/smplfrm/smplfrm/
   models/          # Django models (Config, Image, Task, Frame, FrameGroup, FrameStatus, FrameState, LoginSession, etc.);
                    # a frame's current state is its newest live FrameState row
-  services/        # Core business logic (ImageService, CacheService, SessionService, UserService, etc.);
+  services/        # Core business logic (ImageService, CacheService, SessionService, UserService, SetupService, etc.);
                    # services/exceptions.py is the base for service errors
   middleware/      # Request middleware (frame from its cookie, display status log)
   views/           # Django views and DRF viewsets
@@ -25,9 +25,11 @@ src/smplfrm/smplfrm/
     contract.py    # Theme DOM contract: the hook list, published as docs/Themes.md
   presets/         # Config preset JSON files
   tasks/           # Core Celery tasks (non-plugin)
-  management/      # manage.py commands (wait_for_migrations)
+  management/      # manage.py commands (wait_for_migrations, make_setup_code, reset_password)
   scheduler.py     # Celery beat scheduler that writes the beat heartbeat
   session_access.py  # Login sessions on the wire: cookie authentication, the CSRF and Origin check, the 401 answers
+  setup_access.py  # First-run setup on the wire: the setup grant cookie, who may take part, the call limits
+  login_lock.py    # Counts wrong passwords per user name and locks a name (shared with the password change)
   secret_key.py    # The install's own secret key, made on first start and kept in the db folder
   route_manifest.py  # Access manifest: every route and method with the access level it
                    # should need. Separate from the API contract manifest in ai/api-standards.md
@@ -57,8 +59,17 @@ src/smplfrm/smplfrm/
 
 ## Users
 - The user model is `accounts.User` (`AUTH_USER_MODEL`). It lives in its own app because Django ties the user table to the model, so the model has to exist from the first migration that points at it. It extends `ModelBase` and `AbstractUser`: it has a unique 16-character `external_id`, which is the only user id the API shows, and the user name is the email address. Roles are Django groups; the one in use is `admin`
-- `UserService` is the one place that reads users: by public id (`read`), who may log in (`can_log_in`), whether an administrator can log in (`admin_exists`), and the password check (`check_credentials`). `SessionService` and the views go through it
+- `UserService` is the one place that reads users: by public id (`read`), who may log in (`can_log_in`), whether an administrator can log in (`admin_exists`), the password check (`check_credentials`), the rules for a new password and for a user name, and making the first administrator. `SessionService` and the views go through it
+- `GET /api/v1/users` (administrators only) and `GET /api/v1/users/{id}` (your own, or any for an administrator) share one serializer with the answer that makes the first user. A user shows the user name and the roles, which are the Django groups listed in `ROLE_NAMES`. A password is a resource of its own and is never read
 - The Django admin site is not installed and has no route
+
+## First-run Setup
+- Setup is four calls and only the last makes a session: `POST /api/v1/setups` trades the setup code for a grant, `POST /api/v1/users` makes the first account (an administrator with no password yet), `PUT /api/v1/passwords/{id}` sets its password and closes setup, and `POST /api/v1/login` logs in. Setup is open while no active user in the `admin` group has a usable password; once one has, `POST /setups` and `POST /users` answer 403
+- The setup code is made by `manage.py make_setup_code`, which `docker/images/entrypoint.sh` runs once per start of the `web` role and of the all-in-one container, after `migrate` and before Gunicorn. It is printed once to the log. Only its hash is stored (`SetupCode`), so every Gunicorn worker accepts it. It works until setup is finished or the next start makes a new one
+- The grant is a `SetupGrant` row held in the HttpOnly cookie `smplfrm_setup` (30 minutes, hash only). It is not a login: it opens only `POST /users` and the setup case of `PUT /passwords/{id}`, at most 10 calls. `setup_access.py` holds its checks
+- Wrong setup codes are counted in the database (`SetupFailure`), not in the cache, because Redis keeps nothing across a restart and a restart must not reset the count. The login lock (`login_lock.py`) and the login bucket (`LoginBucketThrottle`) live in the cache and fail closed: a cache error answers 503
+- The last setup step approves the frame of the browser that did setup through `FrameService.approve`. The upgrade migration (`0025`) uses the same row and drops the cached copy of each frame it changes, so a frame that was reading photos keeps reading them
+- `manage.py reset_password <username>` sets a password from the host, ends that user's sessions and lifts the lock on the name
 
 ## Plugin System
 Plugins are self-contained modules under `plugins/`. Each plugin:

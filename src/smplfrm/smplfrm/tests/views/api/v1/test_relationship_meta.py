@@ -7,6 +7,7 @@ here.
 """
 
 from accounts.models import User
+from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import URLResolver, get_resolver, reverse
 from rest_framework import status
@@ -51,9 +52,11 @@ class TestRelationshipMeta(TestCase):
         self.library_filter = activate_filter("frame", "beach")
         self.frame, _ = FrameService().register(IPHONE, "10.0.0.2")
         Task.objects.create(task_type=TaskType.CLEAR_CACHE)
-        # The sessions list is the one list that needs a login, so this client
-        # carries a session cookie. Every other route ignores it.
+        # The sessions and users lists need a login, and the users list needs an
+        # administrator, so this client carries the session cookie of one. Every
+        # other route ignores it.
         user = User.objects.create(username="owner@example.com")
+        user.groups.add(Group.objects.get_or_create(name="admin")[0])
         session = SessionService().create(
             {"user": user, "ip": "10.0.0.2", "user_agent": IPHONE}
         )

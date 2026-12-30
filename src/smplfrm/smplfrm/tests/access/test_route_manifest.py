@@ -67,3 +67,21 @@ def test_the_session_routes_have_their_scopes():
         ("DELETE", "/api/v1/sessions/{id}"),
     ]:
         assert scopes[key] == USER, key
+
+
+def test_the_setup_user_and_password_routes_have_their_scopes():
+    """Trading the code is open; the rest of setup and the users routes are not."""
+    scopes = {(row.method, row.route): row.scope for row in ROUTES}
+    assert scopes[("POST", "/api/v1/setups")] == ANONYMOUS
+    assert scopes[("GET", "/api/v1/users")] == ADMIN
+    assert scopes[("POST", "/api/v1/users")] == ADMIN
+    assert scopes[("GET", "/api/v1/users/{id}")] == USER
+    assert scopes[("PUT", "/api/v1/passwords/{id}")] == USER
+
+
+def test_every_new_route_is_in_the_manifest_and_nothing_else_is_missing():
+    """The manifest and the real routes list the same methods and paths."""
+    routed, _ = walk_routes()
+    listed = {(row.method, row.route) for row in ROUTES}
+    assert routed - listed == set()
+    assert listed - routed == set()

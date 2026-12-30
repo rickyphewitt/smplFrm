@@ -13,7 +13,8 @@ from django.urls import URLPattern, URLResolver, get_resolver
 # The router also publishes every API route again with a format suffix, such as
 # /api/v1/images.json. The suffix pattern is recognised by this group name.
 FORMAT_SUFFIX = re.compile(r"\(\?P<format>")
-RECORD_ID = re.compile(r"\(\?P<external_id>\[\^/\.\]\+\)")
+# A record id in a router pattern, or in a plain path with the same name.
+RECORD_ID = re.compile(r"\(\?P<external_id>\[\^/\.\]\+\)|<str:external_id>")
 
 # Methods that follow GET and are not listed in the manifest.
 FOLLOWS_GET = {"head", "options", "trace"}

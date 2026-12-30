@@ -17,16 +17,16 @@ from django.db import DatabaseError
 from django.http import Http404
 from django.middleware.csrf import rotate_token
 from rest_framework import mixins, status, viewsets
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, Throttled
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from smplfrm.jsonapi.exceptions import (
     BadRequestError,
     InvalidCredentialsError,
-    InvalidQueryParameterError,
     ServiceUnavailableError,
 )
+from smplfrm import login_lock
 from smplfrm.services.session_service import SessionService, cookie_max_age
 from smplfrm.services.user_service import UserService
 from smplfrm.session_access import (
@@ -36,6 +36,11 @@ from smplfrm.session_access import (
     SessionRouteMixin,
     clear_session_cookie,
     set_session_cookie,
+)
+from smplfrm.throttles import (
+    GlobalAnonThrottle,
+    GlobalAuthenticatedThrottle,
+    LoginBucketThrottle,
 )
 from smplfrm.views.serializers.v1.session_serializer import (
     LoginSerializer,
@@ -58,19 +63,31 @@ class LoginView(SessionRouteMixin, APIView):
     # the generic 409.
     defer_type_validation = True
     permission_classes = [CsrfChecked]
+    throttle_classes = [
+        GlobalAnonThrottle,
+        GlobalAuthenticatedThrottle,
+        LoginBucketThrottle,
+    ]
 
     def post(self, request):
         LoginSerializer.check_members(request.data)
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        username = serializer.validated_data["username"]
+        locked_for = login_lock.seconds_left(username)
+        if locked_for:
+            # Even the right password is refused while the name is locked.
+            raise Throttled(wait=locked_for)
         try:
             user = UserService.check_credentials(
-                serializer.validated_data["username"],
+                username,
                 # Spaces around a password are dropped everywhere in the API.
                 serializer.validated_data["password"].strip(),
             )
             if user is None:
+                login_lock.record_failure(username)
                 raise InvalidCredentialsError()
+            login_lock.clear_failures(username)
             session = SessionService().create(
                 {
                     "user": user,
@@ -131,13 +148,6 @@ class SessionViewSet(
     def allowed_query_params(self):
         """Only the list is paged; ending a session takes no query at all."""
         return {"page[number]"} if self.action == "list" else set()
-
-    def _validate_query_params(self, request):
-        """Rejects every filter[...] parameter: none is approved here."""
-        for param in request.query_params:
-            if param.startswith("filter[") and param.endswith("]"):
-                raise InvalidQueryParameterError(param)
-        super()._validate_query_params(request)
 
     def get_queryset(self):
         return SessionService().list_for(self.request.user, self.request.auth)

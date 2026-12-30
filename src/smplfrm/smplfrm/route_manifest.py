@@ -69,6 +69,17 @@ ROUTES = [
     *_rows("/api/v1/logout", USER, "POST"),
     *_rows("/api/v1/sessions", USER, "GET"),
     *_rows("/api/v1/sessions/{id}", USER, "DELETE"),
+    # First-run setup. Trading the setup code is open to anyone while setup is
+    # open (and answers 403 once it is closed). Making the first account is an
+    # administrator action that the grant bought with the setup code may also
+    # do, while setup is open and nobody else can. Setting a password is a user
+    # route that also accepts that grant, for the account the grant made.
+    *_rows("/api/v1/setups", ANONYMOUS, "POST"),
+    # Users. Only the first account can be made, and only through setup. A user
+    # reads their own record; an administrator reads any.
+    *_rows("/api/v1/users", ADMIN, "GET POST"),
+    *_rows("/api/v1/users/{id}", USER, "GET"),
+    *_rows("/api/v1/passwords/{id}", USER, "PUT"),
     # Plugin routes. The Spotify callback is the browser coming back from
     # Spotify and finishes the connection for the whole install.
     *_rows("/api/v1/plugins/spotify/auth", ADMIN, "GET"),

@@ -10,10 +10,14 @@ from typing import Any, Dict, Optional
 
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
+from django.contrib.auth.models import Group
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
-from django.db.models import QuerySet
+from django.db import IntegrityError, transaction
+from django.db.models import Prefetch, QuerySet
 
+from smplfrm.jsonapi.exceptions import PasswordInvalidError, UsernameInvalidError
 from smplfrm.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -21,6 +25,9 @@ logger = logging.getLogger(__name__)
 User = get_user_model()
 
 ADMIN_GROUP = "admin"
+# Every role a user can hold, by group name. A group that is not listed here
+# grants nothing and is not shown.
+ROLE_NAMES = (ADMIN_GROUP,)
 
 # A user name is an email address. 150 is the width of the user name column,
 # so a longer value cannot name any stored user and is refused without a
@@ -72,6 +79,27 @@ class UserService(BaseService):
         User.objects.filter(external_id=ext_id).delete()
 
     @staticmethod
+    def with_roles(users: QuerySet[User]) -> QuerySet[User]:
+        """Reads the roles of the users in one extra query, for the serializer.
+
+        Only groups that are roles are read: any other group grants nothing.
+        """
+        return users.prefetch_related(
+            Prefetch("groups", queryset=Group.objects.filter(name__in=ROLE_NAMES))
+        )
+
+    @staticmethod
+    def find_for_update(pk) -> Optional[User]:
+        """The user with this database key, locked until the surrounding step
+        ends, or None when the user is gone. Call it inside a transaction."""
+        return User.objects.select_for_update().filter(pk=pk).first()
+
+    @staticmethod
+    def has_admin_role(user: User) -> bool:
+        """Whether the user is in the ``admin`` group."""
+        return user.groups.filter(name=ADMIN_GROUP).exists()
+
+    @staticmethod
     def can_log_in(user: User) -> bool:
         """Whether this account may be used: it is switched on and not deleted."""
         return user.is_active and not user.deleted
@@ -110,3 +138,98 @@ class UserService(BaseService):
             User().set_password(password)
             return None
         return authenticate(username=username, password=password)
+
+    @staticmethod
+    def find_by_username(username: str) -> QuerySet[User]:
+        """Every user whose name matches, ignoring capital letters.
+
+        A name stored by other means can have capitals, so a lookup by name
+        compares without case. More than one row can match.
+        """
+        return User.objects.filter(username__iexact=username)
+
+    @staticmethod
+    def check_username(username: str) -> str:
+        """The lower-cased user name, once it is known to be allowed.
+
+        Raises:
+            UsernameInvalidError: it is not an email address, or it is longer
+                than the user name column holds
+        """
+        username = username.lower()
+        try:
+            if len(username) > MAX_USERNAME_LENGTH:
+                raise ValidationError("too long")
+            validate_email(username)
+        except ValidationError:
+            raise UsernameInvalidError() from None
+        return username
+
+    @staticmethod
+    def check_new_password(password: str, user: Optional[User] = None) -> None:
+        """Refuses a password that breaks the rules.
+
+        The rules: 12 to 256 characters, and the validators in the settings
+        (not too like the user's name, not common, not only digits). The length
+        is looked at first, so a huge value never reaches a validator that
+        would spend time on it. One error for every rule: the answer does not
+        say which rule a password broke.
+
+        Raises:
+            PasswordInvalidError: the password is not allowed
+        """
+        if len(password) > MAX_PASSWORD_LENGTH:
+            raise PasswordInvalidError()
+        try:
+            validate_password(password, user)
+        except ValidationError:
+            raise PasswordInvalidError() from None
+
+    @staticmethod
+    def passwordless_admins() -> QuerySet[User]:
+        """Administrators with no usable password: what a setup that stopped
+        after its second step leaves behind."""
+        return User.objects.filter(groups__name=ADMIN_GROUP).filter(
+            password__startswith=UNUSABLE_PASSWORD_PREFIX
+        )
+
+    def create_first_admin(self, username: str, grant) -> User:
+        """Makes the first administrator, with no password yet.
+
+        Runs as one step: a failure leaves no user, no role and no change to
+        the grant. An administrator left by an earlier setup that stopped
+        before a password was set is replaced, so setup can be started again.
+
+        Args:
+            username: the email address, as sent
+            grant: the setup grant of the caller, which is bound to the new user
+
+        Raises:
+            UsernameInvalidError: the name is not allowed, or another user
+                already has it
+        """
+        username = self.check_username(username)
+        try:
+            with transaction.atomic():
+                # The leftover goes first, so its own address can be used again.
+                self.passwordless_admins().delete()
+                if User.objects.filter(username__iexact=username).exists():
+                    raise UsernameInvalidError(
+                        detail="This email address is already in use."
+                    )
+                user = self.create({"username": username})
+                user.groups.add(Group.objects.get_or_create(name=ADMIN_GROUP)[0])
+                grant.user = user
+                grant.save(update_fields=["user", "updated"])
+        except IntegrityError:
+            # Another request took the address between the check and the write.
+            raise UsernameInvalidError(
+                detail="This email address is already in use."
+            ) from None
+        return user
+
+    @staticmethod
+    def set_password(user: User, password: str) -> None:
+        """Stores a new password, already checked by the caller."""
+        user.set_password(password)
+        user.save(update_fields=["password", "updated"])

@@ -318,3 +318,56 @@ class TestFlagDefaultsCopy(TestCase):
             )
         }
         self.assertEqual(copy, dict(FLAG_DEFAULTS))
+
+
+class TestApprove(TestCase):
+    """The one step that turns a pending frame into an active one."""
+
+    def test_a_pending_frame_gets_one_active_row_with_the_time_of_approval(self):
+        frame, _ = FrameService().register("Browser", "10.0.0.1")
+        before = timezone.now()
+
+        changed = FrameService().approve(frame)
+
+        self.assertTrue(changed)
+        states = list(FrameState.objects.filter(frame=frame).order_by("created", "pk"))
+        self.assertEqual([s.state for s in states], ["pending", "active"])
+        self.assertIsNone(states[0].approved_at)
+        self.assertGreaterEqual(states[1].approved_at, before)
+
+    def test_a_frame_that_is_not_pending_is_left_alone(self):
+        for state in (FrameState.STATE_ACTIVE, FrameState.STATE_BLOCKED):
+            frame, _ = FrameService().register("Browser", "10.0.0.1")
+            FrameState.objects.create(frame=frame, state=state)
+
+            self.assertFalse(FrameService().approve(frame))
+            self.assertEqual(FrameState.objects.filter(frame=frame).count(), 2)
+
+    def test_the_state_comes_from_the_database_and_not_from_the_frame_object(self):
+        frame, credential = FrameService().register("Browser", "10.0.0.1")
+        cached = FrameService().from_credential(credential)
+        FrameState.objects.create(frame=frame, state=FrameState.STATE_BLOCKED)
+
+        # The cached copy still says pending; the database says blocked.
+        self.assertFalse(FrameService().approve(cached))
+
+    def test_the_cached_copy_is_dropped_so_the_next_read_sees_active(self):
+        frame, credential = FrameService().register("Browser", "10.0.0.1")
+        FrameService().from_credential(credential)  # cache it as pending
+
+        with self.captureOnCommitCallbacks(execute=True):
+            FrameService().approve(frame)
+
+        fresh = FrameService().from_credential(credential)
+        self.assertEqual(fresh.current_state.state, FrameState.STATE_ACTIVE)
+
+    def test_a_pending_copy_in_the_cache_stays_until_the_row_is_stored(self):
+        frame, credential = FrameService().register("Browser", "10.0.0.1")
+        FrameService().from_credential(credential)
+
+        # Inside a step that has not committed, the cache is not dropped yet,
+        # so a request cannot cache a copy of the old state in between.
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            FrameService().approve(frame)
+
+        self.assertEqual(len(callbacks), 1)

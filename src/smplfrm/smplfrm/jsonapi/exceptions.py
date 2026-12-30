@@ -24,9 +24,11 @@ class JsonApiError(APIException):
     default_code = "error"
     default_detail = "An error occurred"
 
-    def __init__(self, detail: str = None, code: str = None):
+    def __init__(self, detail: str = None, code: str = None, pointer: str = None):
         super().__init__(detail=detail or self.default_detail)
         self.code = code or self.default_code
+        # JSON pointer to the member of the request that caused the error.
+        self.pointer = pointer
 
 
 class WeatherUnavailableError(JsonApiError):
@@ -84,7 +86,10 @@ class SetupRequiredError(AuthenticationRequiredError):
     """A 401 for a caller with no login while no administrator account exists."""
 
     default_code = "setup_required"
-    default_detail = "No account exists yet."
+    default_detail = (
+        "No account exists yet. Create the first account with the setup code "
+        "from the server log."
+    )
 
 
 class InvalidCredentialsError(JsonApiError):
@@ -113,6 +118,58 @@ class ServiceUnavailableError(JsonApiError):
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     default_code = "service_unavailable"
     default_detail = "The server cannot check this request right now. Try again later."
+
+
+class SetupCodeInvalidError(JsonApiError):
+    """Raised when the setup code is wrong."""
+
+    status_code = status.HTTP_403_FORBIDDEN
+    default_code = "setup_code_invalid"
+    default_detail = "The setup code is wrong."
+
+    def __init__(self, detail: str = None):
+        super().__init__(detail=detail, pointer="/data/attributes/setup_code")
+
+
+class UsernameInvalidError(JsonApiError):
+    """Raised when a new user name is not allowed."""
+
+    status_code = status.HTTP_400_BAD_REQUEST
+    default_code = "username_invalid"
+    default_detail = "Enter a valid email address."
+
+    def __init__(self, detail: str = None):
+        super().__init__(detail=detail, pointer="/data/attributes/username")
+
+
+class PasswordInvalidError(JsonApiError):
+    """Raised when a new password breaks the password rules.
+
+    The text is the same whichever rule failed, so the answer never tells a
+    caller which of the rules a password is close to. One text is allowed to
+    differ: a new password equal to the current one.
+    """
+
+    status_code = status.HTTP_400_BAD_REQUEST
+    default_code = "password_invalid"
+    default_detail = (
+        "This password is not allowed. Use 12 to 256 characters and avoid "
+        "common or numeric passwords."
+    )
+
+    def __init__(self, detail: str = None):
+        super().__init__(detail=detail, pointer="/data/attributes/new_password")
+
+
+class CurrentPasswordInvalidError(JsonApiError):
+    """Raised when the current password sent with a password change is wrong."""
+
+    status_code = status.HTTP_400_BAD_REQUEST
+    default_code = "current_password_invalid"
+    default_detail = "The current password is wrong."
+
+    def __init__(self, detail: str = None):
+        super().__init__(detail=detail, pointer="/data/attributes/current_password")
 
 
 class InternalError(JsonApiError):
@@ -178,6 +235,7 @@ def jsonapi_exception_handler(exc: Exception, context: dict) -> Response | None:
             status_code=exc.status_code,
             code=exc.code,
             detail=str(exc.detail),
+            source={"pointer": exc.pointer} if exc.pointer else None,
         )
         return Response(
             format_jsonapi_errors_response([error]),

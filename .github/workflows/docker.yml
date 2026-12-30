@@ -30,6 +30,11 @@ env:
   # "Copy tags to the old image name (transition)" below, and the old-name
   # rollback command in CONTRIBUTING.md ("Upgrade tests").
   OLD_IMAGE: dke39vsh3gghs/smplfrm
+  # The commit the frame run of upgrade_test starts from: the last one before
+  # first-run setup existed, when every frame read photos with no approval. No
+  # release tag has the frame tables, so that run builds this commit instead of
+  # pulling a release. Never move it: the run is about this exact upgrade.
+  FRAME_START_COMMIT: 35c536e1d2f85fd045521b6fb581fc3d0ae36c46
 
 jobs:
   # Every PR to this repo (same-repo branches, forks, Dependabot) builds here
@@ -265,6 +270,9 @@ jobs:
   # A failure on a PR fails this workflow, so docker-pr-publish.yml does
   # not push that PR image.
   #
+  # The `frames` leg is not a release: it builds FRAME_START_COMMIT, seeds two
+  # frames in it and checks that both still read photos after the upgrade.
+  #
   # To add a start release: add it to START_IMAGES in the script and to
   # `from` below (see CONTRIBUTING.md).
   upgrade_test:
@@ -281,7 +289,8 @@ jobs:
     runs-on: ubuntu-26.04
     permissions:
       contents: read
-    timeout-minutes: 15
+    # The frames leg also builds an image, which takes longer than a pull.
+    timeout-minutes: ${{ matrix.mode == 'frames' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -295,11 +304,25 @@ jobs:
             mode: split
           - from: v0.6.0
             mode: preset
+          - from: the start commit
+            mode: frames
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check out the start commit of the frame run
+        if: matrix.mode == 'frames'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.FRAME_START_COMMIT }}
+          path: frame-start
+          persist-credentials: false
+
+      - name: Build the start image of the frame run
+        if: matrix.mode == 'frames'
+        run: docker build -f frame-start/docker/images/Dockerfile -t smplfrm-frame-start:local frame-start
 
       - name: Download the PR image
         if: github.event_name == 'pull_request'
@@ -343,7 +366,8 @@ jobs:
           MODE: ${{ matrix.mode }}
           CANDIDATE: ${{ steps.candidate.outputs.image }}
         run: |
-          flags=()
-          if [[ "$MODE" == split ]]; then flags=(--split); fi
-          if [[ "$MODE" == preset ]]; then flags=(--active-preset); fi
-          python3 scripts/upgrade_test.py --from "$FROM" --to "$CANDIDATE" "${flags[@]}"
+          flags=(--from "$FROM")
+          if [[ "$MODE" == split ]]; then flags+=(--split); fi
+          if [[ "$MODE" == preset ]]; then flags+=(--active-preset); fi
+          if [[ "$MODE" == frames ]]; then flags=(--from-image smplfrm-frame-start:local); fi
+          python3 scripts/upgrade_test.py "${flags[@]}" --to "$CANDIDATE"

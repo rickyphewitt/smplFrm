@@ -33,6 +33,9 @@ from smplfrm.views.api.v1 import (
     library_filter_rules,
     library_filter_settings,
     sessions,
+    setups,
+    users,
+    passwords,
 )
 from smplfrm.views import health
 from smplfrm.views.index_view import IndexView
@@ -76,6 +79,7 @@ api_v1_router.register(
 )
 
 api_v1_router.register(r"sessions", sessions.SessionViewSet, basename="sessions")
+api_v1_router.register(r"users", users.UserViewSet, basename="users")
 
 api_v1_plugins_router = get_plugin_router()
 
@@ -87,6 +91,12 @@ urlpatterns = [
     path("ready", health.ready, name="ready"),
     path("api/v1/login", sessions.LoginView.as_view(), name="login"),
     path("api/v1/logout", sessions.LogoutView.as_view(), name="logout"),
+    path("api/v1/setups", setups.SetupView.as_view(), name="setups"),
+    path(
+        "api/v1/passwords/<str:external_id>",
+        passwords.PasswordView.as_view(),
+        name="passwords",
+    ),
     path("api/v1/plugins/", include(api_v1_plugins_router.urls)),
     path("api/v1/", include(api_v1_router.urls)),
     path("", IndexView.as_view()),
