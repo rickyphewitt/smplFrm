@@ -103,7 +103,7 @@ class LogoutView(SessionRouteMixin, APIView):
             raise BadRequestError(
                 detail="This route takes no request body.", code="validation_error"
             )
-        request.auth.delete()
+        SessionService().end(request.auth)
         response = Response(status=status.HTTP_204_NO_CONTENT)
         clear_session_cookie(response)
         return response
@@ -152,7 +152,7 @@ class SessionViewSet(
         cookie is cleared too."""
         session = self.get_object()
         own = session.pk == request.auth.pk
-        session.delete()
+        SessionService().end(session)
         response = Response(status=status.HTTP_204_NO_CONTENT)
         if own:
             clear_session_cookie(response)

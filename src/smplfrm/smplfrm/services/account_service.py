@@ -35,12 +35,13 @@ class AccountService:
     def admin_exists() -> bool:
         """Whether an administrator who can log in exists.
 
-        That is a user in the ``admin`` group whose password is usable. An
-        account created without a password yet does not count, so a first-run
-        setup that stopped half way can be run again.
+        That is an active user in the ``admin`` group whose password is usable.
+        An account created without a password yet does not count, so a
+        first-run setup that stopped half way can be run again. An account
+        that is switched off does not count either: it cannot log in.
         """
         return (
-            User.objects.filter(groups__name=ADMIN_GROUP)
+            User.objects.filter(groups__name=ADMIN_GROUP, is_active=True)
             .exclude(password__startswith=UNUSABLE_PASSWORD_PREFIX)
             .exists()
         )

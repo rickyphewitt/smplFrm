@@ -84,10 +84,7 @@ class SetupRequiredError(AuthenticationRequiredError):
     """A 401 for a caller with no login while no administrator account exists."""
 
     default_code = "setup_required"
-    default_detail = (
-        "No account exists yet. Create the first account with the setup code "
-        "from the server log."
-    )
+    default_detail = "No account exists yet."
 
 
 class InvalidCredentialsError(JsonApiError):

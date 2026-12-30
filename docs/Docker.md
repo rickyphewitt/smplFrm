@@ -155,6 +155,8 @@ Back up the database first. An update runs database migrations. A rollback needs
 
 Keep the backup until the new version works.
 
+The file `db/secret_key` (smplFrm's own secret key, see [Environment Variables](Environment-Variables#infrastructure)) is optional to back up. If it is missing after a restore, smplFrm makes a new key, which only ends login sessions and a half-done Spotify sign-in.
+
 Without a DB mount (see [Volume Mounts](#volume-mounts)), every update starts with an empty database and your settings are lost.
 
 ### Restore a backup
@@ -182,6 +184,8 @@ Use `up -d` here, not `start`. `start` runs the new image again, which migrates 
 
 If you mount a host folder, copy the file back into that folder instead, while smplFrm is stopped.
 
+You do not need to restore `db/secret_key`; leave the file that is there.
+
 ### Upgrade notes
 
 #### Next release
@@ -200,6 +204,8 @@ If you mount a host folder, copy the file back into that folder instead, while s
 - **Settings can edit any config.** The settings window has an **Editing** picker. It opens on the config the frame shows; pick another to change it. Picking links nothing. The Filters tab now changes the picked config's filter and Filtering switch; before, it always changed the default config. The screens now say **default config** where they said active config: the Presets tab shows **Default** and **Make default** instead of Active and Activate. The API keeps `is_active`.
 - **Frames reload by themselves when their settings change.** A frame checks about once a minute and reloads at its next photo change; an open settings window holds the reload. A plugin is now on or off by the config each frame shows, so a group can show Spotify while the default config does not.
 - **API: saving a preset can move its groups.** `POST /api/v1/configs` takes an optional `source_config` relationship naming the preset being copied; the copy takes the preset's active state, and every group on the preset moves to the copy. `DELETE /api/v1/configs/{id}` answers `409 config_in_use` while a group shows the config.
+- **Sessions and a secret key of its own.** New migration `0023` adds the tables for login sessions and user ids. New routes `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/sessions` and `DELETE /api/v1/sessions/{id}`; no older route changes, and a frame still needs no login. Nothing can create a user through the app yet, so login does not work for an owner yet. Writes on these routes check that the address in the browser is the one set in `SMPL_FRM_PROTOCOL`, `SMPL_FRM_HOST` and `SMPL_FRM_EXTERNAL_PORT` (see [Environment Variables](Environment-Variables#choosing-smpl_frm_host)).
+- **A secret key is made for each install.** While `DJANGO_SECRET_KEY` is unset or `change-me`, smplFrm makes its own key on first start and keeps it in `db/secret_key` in the database volume. An install that ran on the shipped key or `change-me` gets a new key at this upgrade: a half-done Spotify sign-in and `/admin/` browser sessions end. Frames, settings and photos are not affected. A key you set yourself is used as it is.
 
 #### 0.7.0
 

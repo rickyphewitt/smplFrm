@@ -84,9 +84,45 @@ def test_a_folder_that_cannot_be_written_says_so(tmp_path):
         load_secret_key(None, blocker)
 
 
-def test_an_empty_file_is_an_error_not_an_empty_key(tmp_path, monkeypatch):
-    monkeypatch.setattr(secret_key, "_READ_WAIT_SECONDS", 0)
+def test_an_empty_file_is_an_error_that_says_so(tmp_path):
     (tmp_path / KEY_FILE_NAME).write_text("")
+
+    with pytest.raises(RuntimeError, match="is empty"):
+        load_secret_key(None, tmp_path)
+
+
+def test_no_temporary_file_is_left_behind(tmp_path):
+    load_secret_key(None, tmp_path)
+    load_secret_key(None, tmp_path)
+
+    assert [p.name for p in tmp_path.iterdir()] == [KEY_FILE_NAME]
+
+
+def test_a_creator_that_loses_the_race_keeps_the_winners_key(tmp_path, monkeypatch):
+    """The key is published with a link, which fails when the file exists."""
+    real_link = os.link
+
+    def link_after_a_rival_won(source, target):
+        (tmp_path / KEY_FILE_NAME).write_text("the-winners-key")
+        return real_link(source, target)
+
+    monkeypatch.setattr(secret_key.os, "link", link_after_a_rival_won)
+
+    assert load_secret_key(None, tmp_path) == "the-winners-key"
+    assert [p.name for p in tmp_path.iterdir()] == [KEY_FILE_NAME]
+
+
+def test_a_crash_while_writing_leaves_no_key_file(tmp_path, monkeypatch):
+    """A process that dies before the link leaves no file a later start trips on."""
+
+    def die(_fd):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(secret_key.os, "fsync", die)
 
     with pytest.raises(RuntimeError, match="DJANGO_SECRET_KEY"):
         load_secret_key(None, tmp_path)
+
+    assert list(tmp_path.iterdir()) == []
+    monkeypatch.undo()
+    assert load_secret_key(None, tmp_path)

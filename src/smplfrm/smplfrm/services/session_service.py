@@ -96,7 +96,7 @@ class SessionService:
         with transaction.atomic():
             old = self.find(replacing_token)
             if old is not None:
-                old.delete()
+                self.end(old)
             live = self.live().filter(user=user)
             surplus = live.count() - (MAX_LIVE_SESSIONS - 1)
             if surplus > 0:
@@ -117,6 +117,11 @@ class SessionService:
             session.last_seen = session.cookie_sent = session.created
             session.save(update_fields=["last_seen", "cookie_sent"])
         return session, token
+
+    @staticmethod
+    def end(session: LoginSession) -> None:
+        """Ends a session: its row is deleted, so its cookie stops working."""
+        session.delete()
 
     def find(self, token: Optional[str]) -> Optional[LoginSession]:
         """The live session holding this cookie value, or None.

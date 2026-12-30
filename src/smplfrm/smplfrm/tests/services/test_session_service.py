@@ -102,6 +102,24 @@ class TestStart:
         assert LoginSession.objects.count() == MAX_LIVE_SESSIONS + 1
 
 
+class TestEnd:
+    def test_deletes_the_row_so_the_cookie_stops_working(self, service, user):
+        session, token = service.start(user, "", "")
+
+        service.end(session)
+
+        assert not LoginSession.objects.filter(pk=session.pk).exists()
+        assert service.find(token) is None
+
+    def test_leaves_the_users_other_sessions(self, service, user):
+        first, _ = service.start(user, "", "")
+        _, other_token = service.start(user, "", "")
+
+        service.end(first)
+
+        assert service.find(other_token) is not None
+
+
 class TestFind:
     def test_finds_a_live_session_with_its_user(self, service, user):
         session, token = service.start(user, "", "")

@@ -80,12 +80,12 @@ def _configured_origin(protocol: str, host: str, port: int) -> str:
 
     Built from SMPL_FRM_PROTOCOL, SMPL_FRM_HOST and SMPL_FRM_EXTERNAL_PORT.
     Browsers leave the port out of an ``Origin`` when it is the default for
-    the scheme, so this does too.
+    the scheme, and send the host in lower case, so this does both.
     """
     scheme = "https" if protocol.startswith("https") else "http"
     default_port = 443 if scheme == "https" else 80
     suffix = "" if port == default_port else f":{port}"
-    return f"{scheme}://{host}{suffix}"
+    return f"{scheme}://{host.lower()}{suffix}"
 
 
 def _parse_cron_schedule(

@@ -670,8 +670,7 @@ class TestProbe:
         assert error(response) == (
             401,
             "setup_required",
-            "No account exists yet. Create the first account with the setup code "
-            "from the server log.",
+            "No account exists yet.",
         )
 
     def test_an_administrator_without_a_usable_password_does_not_count(
@@ -680,6 +679,16 @@ class TestProbe:
         make_admin(email_user)
         email_user.set_unusable_password()
         email_user.save()
+
+        response = anonymous_client.fetch_csrf_cookie()
+
+        assert error(response)[1] == "setup_required"
+
+    def test_an_administrator_who_is_switched_off_does_not_count(
+        self, anonymous_client, email_user
+    ):
+        make_admin(email_user)
+        User.objects.filter(pk=email_user.pk).update(is_active=False)
 
         response = anonymous_client.fetch_csrf_cookie()
 
@@ -790,6 +799,42 @@ class TestProbe:
             response = session_client.send("get", SESSIONS)
 
         assert error(response)[:2] == (503, "service_unavailable")
+
+
+class TestSessionsAreEndedThroughTheService:
+    @staticmethod
+    def watch_end():
+        """Calls the real `end` and records the id of each session it ended."""
+        ended = []
+        real_end = SessionService.end
+
+        def end(session):
+            ended.append(session.pk)
+            real_end(session)
+
+        return ended, mock.patch.object(SessionService, "end", staticmethod(end))
+
+    def test_logout_ends_the_session_through_the_service(self, session_client):
+        row = LoginSession.objects.get()
+        ended, patch = self.watch_end()
+
+        with patch:
+            response = session_client.send("post", LOGOUT)
+
+        assert response.status_code == 204
+        assert ended == [row.pk]
+
+    def test_revoking_a_session_ends_it_through_the_service(
+        self, session_client, email_user
+    ):
+        _, row = start_session(email_user)
+        ended, patch = self.watch_end()
+
+        with patch:
+            response = session_client.send("delete", f"{SESSIONS}/{row.external_id}")
+
+        assert response.status_code == 204
+        assert ended == [row.pk]
 
 
 class TestEndingASession:
