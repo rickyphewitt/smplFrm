@@ -63,6 +63,12 @@ ROUTES = [
     *_rows("/", ANONYMOUS, "GET"),
     *_rows("/health", ANONYMOUS, "GET"),
     *_rows("/ready", ANONYMOUS, "GET"),
+    # Sessions. Logging in is open to anyone who can pass the CSRF check. Ending
+    # or listing sessions needs a login, and only ever shows the caller's own.
+    *_rows("/api/v1/login", ANONYMOUS, "POST"),
+    *_rows("/api/v1/logout", USER, "POST"),
+    *_rows("/api/v1/sessions", USER, "GET"),
+    *_rows("/api/v1/sessions/{id}", USER, "DELETE"),
     # Plugin routes. The Spotify callback is the browser coming back from
     # Spotify and finishes the connection for the whole install.
     *_rows("/api/v1/plugins/spotify/auth", ADMIN, "GET"),

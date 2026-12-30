@@ -38,6 +38,7 @@ ANONYMOUS_ROUTES = [
     ("GET", "/health"),
     ("GET", "/ready"),
     ("GET", "/static/"),
+    ("POST", "/api/v1/login"),
 ]
 
 APP_ROOT = Path(settings.BASE_DIR) / "smplfrm"

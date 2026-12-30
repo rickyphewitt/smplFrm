@@ -68,6 +68,56 @@ class ConflictError(JsonApiError):
     default_detail = "The request conflicts with the current state"
 
 
+class AuthenticationRequiredError(JsonApiError):
+    """A 401: the route needs a login and the caller has none.
+
+    The answer carries the headers that tell a caller how to log in; see
+    ``smplfrm.session_access``.
+    """
+
+    status_code = status.HTTP_401_UNAUTHORIZED
+    default_code = "authentication_required"
+    default_detail = "Authentication Required"
+
+
+class SetupRequiredError(AuthenticationRequiredError):
+    """A 401 for a caller with no login while no administrator account exists."""
+
+    default_code = "setup_required"
+    default_detail = (
+        "No account exists yet. Create the first account with the setup code "
+        "from the server log."
+    )
+
+
+class InvalidCredentialsError(JsonApiError):
+    """A 401 for a login with a wrong name or password.
+
+    One text for every reason, so an answer never says which part was wrong.
+    It is not the 401 of a protected route and carries no login hint.
+    """
+
+    status_code = status.HTTP_401_UNAUTHORIZED
+    default_code = "invalid_credentials"
+    default_detail = "The username or password is wrong."
+
+
+class CsrfFailedError(JsonApiError):
+    """A 403 for a write whose CSRF token or ``Origin`` header is not right."""
+
+    status_code = status.HTTP_403_FORBIDDEN
+    default_code = "csrf_failed"
+    default_detail = "CSRF check failed. Reload the page and try again."
+
+
+class ServiceUnavailableError(JsonApiError):
+    """A 503: the server cannot check who the caller is, so it refuses."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_code = "service_unavailable"
+    default_detail = "The server cannot check this request right now. Try again later."
+
+
 class InternalError(JsonApiError):
     """Generic internal error for unexpected failures."""
 

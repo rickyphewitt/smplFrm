@@ -1,6 +1,7 @@
 import logging
 
 from celery import shared_task, signals
+from django.core.management import call_command
 
 from smplfrm.celery import app
 from smplfrm.services import (
@@ -10,6 +11,7 @@ from smplfrm.services import (
     LibraryService,
 )
 from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
+from smplfrm.services.session_service import SessionService
 from smplfrm.services.task_service import TaskService
 
 logger = logging.getLogger(__name__)
@@ -36,6 +38,18 @@ def clear_cache(task_id=None, **kwargs):
 @shared_task(name="clear_old_tasks")
 def clear_old_tasks():
     TaskService().clear_old_tasks()
+
+
+@shared_task(name="clear_expired_sessions")
+def clear_expired_sessions():
+    """Deletes the rows of ended sessions.
+
+    A session that is idle too long or past its hard stop is already refused
+    when presented, so this only keeps the tables small. Django's own session
+    table, which holds the Spotify sign-in state, is cleaned too.
+    """
+    call_command("clearsessions")
+    SessionService().clear_expired()
 
 
 def cache_images(images_ext_ids: list, height: str, width: str, config_id: str = None):

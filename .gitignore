@@ -61,6 +61,8 @@ cover/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+# The install's own secret key, made on first start when no key is set.
+src/smplfrm/db/secret_key
 
 # Flask stuff:
 instance/
