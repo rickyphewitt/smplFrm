@@ -110,6 +110,11 @@ class TestPluginEnabledFor(TestCase):
 
 
 class TestPluginsTakeNoFrame(TestCase):
+    def test_plugins_have_no_install_wide_switch(self):
+        for cls in (BasePlugin, *PLUGIN_REGISTRY):
+            with self.subTest(plugin=cls.__name__):
+                self.assertFalse(hasattr(cls, "is_enabled"))
+
     def test_every_plugin_is_built_with_no_frame_or_config(self):
         self.assertNotIn("frame", inspect.signature(BasePlugin.__init__).parameters)
         for cls in PLUGIN_REGISTRY:

@@ -62,9 +62,6 @@ class SpotifyPlugin(BasePlugin):
         """Load settings from DB and set up Spotify auth."""
         super().configure()
 
-        if not self.is_enabled():
-            return
-
         plugin_settings = self.get_plugin_settings()
         self.client_id = plugin_settings.get("client_id", "")
         self.client_secret = plugin_settings.get("client_secret", "")
@@ -74,7 +71,7 @@ class SpotifyPlugin(BasePlugin):
         )
 
         if not self.client_id or not self.client_secret:
-            logger.warning("Client Id or Secret Not Defined, Disabling Spotify")
+            logger.warning("Spotify client ID or secret is missing")
             return
 
         self.cache_manager = SpotifyCacheHandler()
@@ -89,10 +86,10 @@ class SpotifyPlugin(BasePlugin):
 
     @property
     def is_ready(self):
-        """Check if Spotify plugin is enabled and configured."""
+        """Check whether Spotify has the credentials needed for OAuth."""
         self._ensure_configured()
         if not self._ready:
-            logger.warning("Spotify Plugin Not Enabled")
+            logger.warning("Spotify plugin is not configured")
         return self._ready
 
     def auth(self):
