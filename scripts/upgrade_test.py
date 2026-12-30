@@ -505,6 +505,9 @@ class UpgradeTest:
         # no release holds, and it seeds frames the releases cannot hold.
         self.local_start = from_image is not None
         self.start = "the start image" if self.local_start else start
+        # The built-in preset is called "smplFrm Default" in the releases and
+        # "smplFrm" in a newer build.
+        self.preset_name = RENAMED_PRESET_NAME if self.local_start else PRESET_NAME
         self.active_preset = active_preset
         self.old_image = from_image or START_IMAGES[start]
         self.candidate = candidate
@@ -671,16 +674,19 @@ class UpgradeTest:
         presets = api.all("/api/v1/configs")
         has_theme = "theme" in presets[0]["attributes"]
         if has_theme:
-            attrs["theme"] = SEEDED_THEME
-        config = api.ok(
-            "POST",
-            "/api/v1/configs",
-            {"data": {"type": "configs", "attributes": attrs}},
-        )["data"]
+            # A newer build has already retired the theme the releases seed.
+            attrs["theme"] = DEFAULT_THEME if self.local_start else SEEDED_THEME
+        document = {"data": {"type": "configs", "attributes": attrs}}
+        if self.local_start:
+            # A build newer than the releases keeps the filter on the config,
+            # and a new config must say that it has none.
+            attrs["library_filter_enabled"] = False
+            document["data"]["relationships"] = {"library_filter": {"data": None}}
+        config = api.ok("POST", "/api/v1/configs", document)["data"]
         self.seeded["config"] = config
         # The built-in preset's id, to check its rename after the upgrade.
         self.seeded["preset_id"] = next(
-            c["id"] for c in presets if c["attributes"]["name"] == PRESET_NAME
+            c["id"] for c in presets if c["attributes"]["name"] == self.preset_name
         )
         log(f"seeded config {config['id']} {config['attributes']['name']}")
         if self.active_preset:
@@ -722,7 +728,7 @@ class UpgradeTest:
         Old releases allow a PUT on a preset only when every value is the
         same, so the preset's own values are sent back with is_active=true.
         """
-        preset = next(c for c in configs if c["attributes"]["name"] == PRESET_NAME)
+        preset = next(c for c in configs if c["attributes"]["name"] == self.preset_name)
         attrs = dict(preset["attributes"], is_active=True)
         api.ok(
             "PUT",
@@ -731,7 +737,7 @@ class UpgradeTest:
         )
         self.seeded["preset"] = preset["id"]
         log(
-            f"made preset {PRESET_NAME} ({preset['id']}) active, "
+            f"made preset {self.preset_name} ({preset['id']}) active, "
             f"theme {preset['attributes'].get('theme')!r}"
         )
 
