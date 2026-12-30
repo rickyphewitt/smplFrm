@@ -40,7 +40,7 @@ def test_an_exception_is_set_only_on_an_admin_row():
 
 def test_the_walker_finds_the_routes_of_the_running_server():
     """Guards the reports against silently checking an empty list."""
-    found, _admin_count, suffix_count = walk_routes()
+    found, suffix_count = walk_routes()
     assert ("GET", "/api/v1/images/{id}/display") in found
     assert ("GET", "/api/v1/plugins/spotify/status") in found
     assert ("GET", "/health") in found

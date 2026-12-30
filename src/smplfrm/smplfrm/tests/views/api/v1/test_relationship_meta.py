@@ -6,7 +6,7 @@ the URL resolver and read, so a new route is checked without being listed
 here.
 """
 
-from django.contrib.auth.models import User
+from accounts.models import User
 from django.test import TestCase
 from django.urls import URLResolver, get_resolver, reverse
 from rest_framework import status
@@ -54,8 +54,10 @@ class TestRelationshipMeta(TestCase):
         # The sessions list is the one list that needs a login, so this client
         # carries a session cookie. Every other route ignores it.
         user = User.objects.create(username="owner@example.com")
-        _, token = SessionService().start(user, "10.0.0.2", IPHONE)
-        self.client.cookies["smplfrm_session"] = token
+        session = SessionService().create(
+            {"user": user, "ip": "10.0.0.2", "user_agent": IPHONE}
+        )
+        self.client.cookies["smplfrm_session"] = session.cookie_value
 
     def relationships(self, document):
         data = document.get("data")

@@ -10,8 +10,6 @@ import warnings
 
 from django.urls import URLPattern, URLResolver, get_resolver
 
-from smplfrm.route_manifest import DJANGO_ADMIN_PREFIX
-
 # The router also publishes every API route again with a format suffix, such as
 # /api/v1/images.json. The suffix pattern is recognised by this group name.
 FORMAT_SUFFIX = re.compile(r"\(\?P<format>")
@@ -70,20 +68,17 @@ def _readable(raw):
 
 
 def walk_routes():
-    """Returns ({(method, route)}, django_admin_count, format_suffix_count).
+    """Returns ({(method, route)}, format_suffix_count).
 
-    The Django admin site and the format-suffix copies are counted, not listed.
+    The format-suffix copies are counted, not listed.
     """
     found = set()
-    admin_count = 0
     suffix_count = 0
     for raw, callback in _walk(get_resolver().url_patterns):
-        if raw.startswith(DJANGO_ADMIN_PREFIX.lstrip("/")):
-            admin_count += 1
-        elif FORMAT_SUFFIX.search(raw):
+        if FORMAT_SUFFIX.search(raw):
             suffix_count += 1
         else:
             route = _readable(raw)
             for method in _methods(callback):
                 found.add((method, route))
-    return found, admin_count, suffix_count
+    return found, suffix_count

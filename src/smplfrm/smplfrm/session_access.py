@@ -29,8 +29,8 @@ from smplfrm.jsonapi.exceptions import (
     SetupRequiredError,
 )
 from smplfrm.models import LoginSession
-from smplfrm.services.account_service import AccountService
 from smplfrm.services.session_service import SessionService
+from smplfrm.services.user_service import UserService
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ class LoginSessionAuthentication(BaseAuthentication):
 
     A request with no cookie is anonymous. A cookie that names no live
     session is also anonymous, and the answer clears it. A used session has
-    its last use written, and gets a fresh cookie about once a day.
+    its last use written.
     """
 
     def authenticate_header(self, request):
@@ -86,7 +86,7 @@ class LoginSessionAuthentication(BaseAuthentication):
             if session is None:
                 request.session_cookie_unknown = True
                 return None
-            request.session_cookie_max_age = service.record_use(
+            service.record_use(
                 session,
                 request.META.get("REMOTE_ADDR", ""),
                 request.headers.get("User-Agent", ""),
@@ -110,7 +110,7 @@ class SessionRequired(BasePermission):
         if isinstance(request.auth, LoginSession):
             return True
         try:
-            admin_exists = AccountService.admin_exists()
+            admin_exists = UserService.admin_exists()
         except DatabaseError as e:
             logger.error("Administrator lookup failed", exc_info=True)
             raise ServiceUnavailableError() from e
@@ -194,21 +194,14 @@ class SessionRouteMixin(StrictQueryMixin):
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)
         patch_cache_control(response, no_store=True)
-        if SESSION_COOKIE not in response.cookies:
-            self._keep_session_cookie_current(request, response)
-        return response
-
-    @staticmethod
-    def _keep_session_cookie_current(request, response) -> None:
-        """Clears a cookie that names no live session, or renews a used one."""
-        if response.status_code == 401 and getattr(
-            request, "session_cookie_unknown", False
+        if (
+            response.status_code == 401
+            and getattr(request, "session_cookie_unknown", False)
+            and SESSION_COOKIE not in response.cookies
         ):
+            # The cookie names no live session: tell the browser to drop it.
             clear_session_cookie(response)
-            return
-        max_age = getattr(request, "session_cookie_max_age", None)
-        if max_age:
-            set_session_cookie(response, request.COOKIES[SESSION_COOKIE], max_age)
+        return response
 
 
 __all__ = [

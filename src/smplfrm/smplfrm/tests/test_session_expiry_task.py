@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 from django.conf import settings
-from django.contrib.auth.models import User
+from accounts.models import User
 from django.contrib.sessions.models import Session
 from django.utils import timezone
 
@@ -18,11 +18,11 @@ pytestmark = pytest.mark.django_db
 def test_removes_ended_sessions_and_keeps_a_live_one():
     user = User.objects.create(username="owner@example.com")
     for _ in range(3):
-        session, _ = SessionService().start(user, "", "")
+        session = SessionService().create({"user": user})
         LoginSession.objects.filter(pk=session.pk).update(
             last_seen=timezone.now() - timedelta(days=8)
         )
-    live, _ = SessionService().start(user, "", "")
+    live = SessionService().create({"user": user})
 
     clear_expired_sessions()
 

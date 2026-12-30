@@ -5,11 +5,12 @@ to a login, so the two always agree. It never carries the cookie value, its
 hash, the user name or the user's roles.
 """
 
+from django.contrib.auth import get_user_model
 from rest_framework import serializers as drf_serializers
 from rest_framework_json_api import serializers
 
 from smplfrm.jsonapi.exceptions import BadRequestError
-from smplfrm.models import LoginSession, UserProfile
+from smplfrm.models import LoginSession
 from smplfrm.views.serializers.v1.image_metadata_serializer import (
     ExternalIdResourceRelatedField,
 )
@@ -20,14 +21,12 @@ LOGIN_MEMBERS = {"type", "username", "password"}
 class SessionSerializer(serializers.ModelSerializer):
     """A login session as the API shows it.
 
-    The queryset needs ``select_related("user__profile")`` so the user's
+    The queryset needs ``select_related("user")`` so the user's
     public id is read without a query per row.
     """
 
     id = serializers.CharField(source="external_id", read_only=True)
-    user = ExternalIdResourceRelatedField(
-        source="user.profile", read_only=True, model=UserProfile
-    )
+    user = ExternalIdResourceRelatedField(read_only=True, model=get_user_model())
 
     class Meta:
         model = LoginSession

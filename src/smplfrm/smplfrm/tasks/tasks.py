@@ -44,7 +44,7 @@ def clear_old_tasks():
 def clear_expired_sessions():
     """Deletes the rows of ended sessions.
 
-    A session that is idle too long or past its hard stop is already refused
+    A session that is idle too long or past its end is already refused
     when presented, so this only keeps the tables small. Django's own session
     table, which holds the Spotify sign-in state, is cleaned too.
     """

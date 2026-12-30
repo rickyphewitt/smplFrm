@@ -56,7 +56,7 @@ SOURCE_PATTERNS = {
 
 def test_every_route_has_a_scope():
     """Check 1: the manifest and the real routes list the same method and path."""
-    routed, _admin_count, _suffix_count = walk_routes()
+    routed, _suffix_count = walk_routes()
     listed = {(row.method, row.route) for row in ROUTES}
     lines = [
         f"routed but not in the manifest: {m} {r}" for m, r in sorted(routed - listed)

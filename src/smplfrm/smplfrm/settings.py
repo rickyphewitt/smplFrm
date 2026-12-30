@@ -221,7 +221,6 @@ CSRF_TRUSTED_ORIGINS = [SMPL_FRM_ORIGIN]
 # Application definition
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -231,8 +230,13 @@ INSTALLED_APPS = [
     "django_celery_beat",
     "rest_framework",
     "rest_framework_json_api",
+    "accounts.apps.AccountsConfig",
     "smplfrm.apps.SmplFrmConfig",
 ]
+
+# The user model lives in the accounts app and carries the public id every
+# other model has.
+AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

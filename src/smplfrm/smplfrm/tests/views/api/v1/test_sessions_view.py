@@ -12,12 +12,13 @@ from urllib.parse import unquote
 
 import pytest
 from django.conf import settings
-from django.contrib.auth.models import Group, User
+from accounts.models import User
+from django.contrib.auth.models import Group
 from django.db import DatabaseError
 from django.test import override_settings
 from django.utils import timezone
 
-from smplfrm.models import Frame, FrameState, LoginSession, UserProfile
+from smplfrm.models import Frame, FrameState, LoginSession
 from smplfrm.services.frame_service import COOKIE_NAME, FrameService
 from smplfrm.services.session_service import (
     MAX_LIVE_SESSIONS,
@@ -76,9 +77,11 @@ def start_session(user, used_ago=timedelta(0)):
 
     Faster than a login and lets a test choose when the session was last used.
     """
-    row, token = SessionService().start(user, "10.0.0.9", "Test Browser/1.0")
+    row = SessionService().create(
+        {"user": user, "ip": "10.0.0.9", "user_agent": "Test Browser/1.0"}
+    )
     LoginSession.objects.filter(pk=row.pk).update(last_seen=timezone.now() - used_ago)
-    return token, LoginSession.objects.get(pk=row.pk)
+    return row.cookie_value, LoginSession.objects.get(pk=row.pk)
 
 
 def browser_with(token):
@@ -106,7 +109,6 @@ class TestLogin:
         assert response["Content-Type"].startswith(JSONAPI)
         assert response["Cache-Control"] == "no-store"
         data = body(response)["data"]
-        profile = UserProfile.objects.get(user=email_user)
         assert set(data) == {"type", "id", "attributes", "relationships"}
         assert data["type"] == "sessions"
         assert len(data["id"]) == 16
@@ -115,7 +117,7 @@ class TestLogin:
         assert data["attributes"]["user_agent"] == "Test Browser/1.0"
         assert data["attributes"]["ip"] == "192.168.1.42"
         assert data["relationships"] == {
-            "user": {"data": {"type": "users", "id": profile.external_id}}
+            "user": {"data": {"type": "users", "id": email_user.external_id}}
         }
         # The same row, shaped by the same serializer, as the list shows it.
         listed = body(client.send("get", SESSIONS))["data"]
@@ -130,7 +132,10 @@ class TestLogin:
 
         morsel = response.cookies["smplfrm_session"]
         assert len(morsel.value) == 43
-        assert morsel["max-age"] == 7 * 24 * 60 * 60
+        # The cookie lasts until the session ends: a month, less the moment
+        # the request took.
+        month = 30 * 24 * 60 * 60
+        assert month - 10 <= morsel["max-age"] <= month
         assert morsel["httponly"]
         assert morsel["samesite"] == "Lax"
         assert morsel["path"] == "/"
@@ -641,8 +646,8 @@ class TestSessionsList:
 
         assert response.status_code == 401
 
-    def test_a_session_past_its_hard_stop_is_not_accepted(self, session_client):
-        LoginSession.objects.update(hard_stop=timezone.now() - timedelta(seconds=1))
+    def test_a_session_past_its_end_is_not_accepted(self, session_client):
+        LoginSession.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
 
         assert session_client.send("get", SESSIONS).status_code == 401
 
@@ -750,7 +755,7 @@ class TestProbe:
         assert cleared["max-age"] == 0
 
     def test_an_expired_session_cookie_is_cleared(self, session_client):
-        LoginSession.objects.update(hard_stop=timezone.now() - timedelta(seconds=1))
+        LoginSession.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
 
         response = session_client.send("get", SESSIONS)
 
@@ -766,7 +771,7 @@ class TestProbe:
 
     def test_the_database_failing_answers_503_not_401(self, anonymous_client):
         with mock.patch(
-            "smplfrm.session_access.AccountService.admin_exists",
+            "smplfrm.session_access.UserService.admin_exists",
             side_effect=DatabaseError("down"),
         ):
             response = anonymous_client.fetch_csrf_cookie()
@@ -783,7 +788,7 @@ class TestProbe:
         anonymous_client.fetch_csrf_cookie()
 
         with mock.patch(
-            "smplfrm.services.account_service.authenticate",
+            "smplfrm.services.user_service.authenticate",
             side_effect=DatabaseError("down"),
         ):
             response = anonymous_client.send("post", LOGIN, login_body())
@@ -803,38 +808,38 @@ class TestProbe:
 
 class TestSessionsAreEndedThroughTheService:
     @staticmethod
-    def watch_end():
-        """Calls the real `end` and records the id of each session it ended."""
+    def watch_delete():
+        """Calls the real `delete` and records the id of each session it ended."""
         ended = []
-        real_end = SessionService.end
+        real_delete = SessionService.delete
 
-        def end(session):
-            ended.append(session.pk)
-            real_end(session)
+        def delete(self, ext_id):
+            ended.append(ext_id)
+            real_delete(self, ext_id)
 
-        return ended, mock.patch.object(SessionService, "end", staticmethod(end))
+        return ended, mock.patch.object(SessionService, "delete", delete)
 
     def test_logout_ends_the_session_through_the_service(self, session_client):
         row = LoginSession.objects.get()
-        ended, patch = self.watch_end()
+        ended, patch = self.watch_delete()
 
         with patch:
             response = session_client.send("post", LOGOUT)
 
         assert response.status_code == 204
-        assert ended == [row.pk]
+        assert ended == [row.external_id]
 
     def test_revoking_a_session_ends_it_through_the_service(
         self, session_client, email_user
     ):
         _, row = start_session(email_user)
-        ended, patch = self.watch_end()
+        ended, patch = self.watch_delete()
 
         with patch:
             response = session_client.send("delete", f"{SESSIONS}/{row.external_id}")
 
         assert response.status_code == 204
-        assert ended == [row.pk]
+        assert ended == [row.external_id]
 
 
 class TestEndingASession:

@@ -5,7 +5,8 @@ from leaking between tests.
 """
 
 import pytest
-from django.contrib.auth.models import Group, User
+from accounts.models import User
+from django.contrib.auth.models import Group
 from django.core.cache import cache
 from rest_framework.test import APIClient
 

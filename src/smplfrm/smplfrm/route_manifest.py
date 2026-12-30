@@ -131,8 +131,3 @@ ROUTES = [
 SERVED_OUTSIDE_URL_CONF = [
     *_rows("/static/", ANONYMOUS, "GET"),
 ]
-
-# The Django admin site. It has hundreds of routes, none used by smplFrm, and
-# it is planned to be switched off, so the whole prefix is one entry here
-# instead of one row each.
-DJANGO_ADMIN_PREFIX = "/admin/"

@@ -27,8 +27,8 @@ from smplfrm.jsonapi.exceptions import (
     InvalidQueryParameterError,
     ServiceUnavailableError,
 )
-from smplfrm.services.account_service import AccountService
 from smplfrm.services.session_service import SessionService, cookie_max_age
+from smplfrm.services.user_service import UserService
 from smplfrm.session_access import (
     SESSION_COOKIE,
     CsrfChecked,
@@ -64,18 +64,20 @@ class LoginView(SessionRouteMixin, APIView):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            user = AccountService.check_credentials(
+            user = UserService.check_credentials(
                 serializer.validated_data["username"],
                 # Spaces around a password are dropped everywhere in the API.
                 serializer.validated_data["password"].strip(),
             )
             if user is None:
                 raise InvalidCredentialsError()
-            session, token = SessionService().start(
-                user,
-                request.META.get("REMOTE_ADDR", ""),
-                request.headers.get("User-Agent", ""),
-                replacing_token=request.COOKIES.get(SESSION_COOKIE),
+            session = SessionService().create(
+                {
+                    "user": user,
+                    "ip": request.META.get("REMOTE_ADDR", ""),
+                    "user_agent": request.headers.get("User-Agent", ""),
+                    "replacing_token": request.COOKIES.get(SESSION_COOKIE),
+                }
             )
         except DatabaseError as e:
             # The login cannot be checked, so it is refused, never let through.
@@ -88,7 +90,7 @@ class LoginView(SessionRouteMixin, APIView):
             SessionSerializer(session, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
-        set_session_cookie(response, token, cookie_max_age(session))
+        set_session_cookie(response, session.cookie_value, cookie_max_age(session))
         return response
 
 
@@ -103,7 +105,7 @@ class LogoutView(SessionRouteMixin, APIView):
             raise BadRequestError(
                 detail="This route takes no request body.", code="validation_error"
             )
-        SessionService().end(request.auth)
+        SessionService().delete(request.auth.external_id)
         response = Response(status=status.HTTP_204_NO_CONTENT)
         clear_session_cookie(response)
         return response
@@ -152,7 +154,7 @@ class SessionViewSet(
         cookie is cleared too."""
         session = self.get_object()
         own = session.pk == request.auth.pk
-        SessionService().end(session)
+        SessionService().delete(session.external_id)
         response = Response(status=status.HTTP_204_NO_CONTENT)
         if own:
             clear_session_cookie(response)

@@ -17,7 +17,6 @@ Including another URLconf
 
 from django.conf import settings
 from django.conf.urls.static import static
-from django.contrib import admin
 from django.urls import path, include
 from rest_framework import routers
 
@@ -86,7 +85,6 @@ urlpatterns = [
     # Docker health routes: outside /api/v1, no auth, no throttle.
     path("health", health.health, name="health"),
     path("ready", health.ready, name="ready"),
-    path("admin/", admin.site.urls),
     path("api/v1/login", sessions.LoginView.as_view(), name="login"),
     path("api/v1/logout", sessions.LogoutView.as_view(), name="logout"),
     path("api/v1/plugins/", include(api_v1_plugins_router.urls)),
