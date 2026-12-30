@@ -12,7 +12,7 @@ Environment variables seed the initial configuration on first startup. After tha
 | `SMPL_FRM_IMAGE_TRANSITION_INTERVAL` | `10000` | Transition duration between images (milliseconds). |
 | `SMPL_FRM_EXTERNAL_PORT` | `8321` | Set when the external port differs from the server port. |
 | `SMPL_FRM_HOST` | `localhost` | The name or IP of the machine running Docker. Every screen must open that same name. See [Choosing SMPL_FRM_HOST](#choosing-smpl_frm_host). |
-| `SMPL_FRM_PROTOCOL` | `http://` | Set to `https://` for SSL. The frame cookie is `Secure` when this is `https://`, so use https for every way frames reach smplFrm. |
+| `SMPL_FRM_PROTOCOL` | `http://` | Set to `https://` for SSL. The frame cookie is `Secure` when this is `https://`, so use https for every way frames reach smplFrm. The login and CSRF cookies follow the same rule. |
 | `SMPL_FRM_DISPLAY_DATE` | `True` | Show photo date overlay. |
 | `SMPL_FRM_FORCE_DATE_FROM_PATH` | `True` | Use file path (`YYYY/MM`) for photo date instead of EXIF. |
 | `SMPL_FRM_DISPLAY_CLOCK` | `True` | Show current date and time. |
@@ -37,13 +37,15 @@ SMPL_FRM_HOST = 192.168.1.20
 
 Then open `http://192.168.1.20:8321` on every screen. A screen that opens a different name or IP gets a 400 page that names `SMPL_FRM_HOST`, and the log shows a WARNING line with the name it used.
 
+Login and the other session writes check the address the browser shows against `SMPL_FRM_PROTOCOL`, `SMPL_FRM_HOST` and `SMPL_FRM_EXTERNAL_PORT`. Only that configured address works. The host is compared in lower case, and the port is left out when it is the default for the scheme (80 for `http://`, 443 for `https://`). A page opened at any other address, such as `http://localhost:8321` on the Docker host while `SMPL_FRM_HOST` is an IP, is answered with `403 csrf_failed` and the text "This address does not match the server's address setting. Open the address you set up." To log in on the Docker host itself, set `SMPL_FRM_HOST` to `localhost` or open the configured address there.
+
 The Spotify redirect URI also uses `SMPL_FRM_HOST` (see [Spotify](#spotify)), so update the redirect URI in your Spotify app when you change this value.
 
 ## Infrastructure
 
 | Name | Default | Description |
 |------|---------|-------------|
-| `DJANGO_SECRET_KEY` | insecure dev key | Django secret key used for cryptographic signing. Falls back to a dev-only insecure default when unset. **Set this in production.** |
+| `DJANGO_SECRET_KEY` | made on first start | Django secret key used for cryptographic signing. While it is unset, empty or `change-me`, smplFrm makes a random key on its first start and keeps it in the file `secret_key` in the database folder (`db/secret_key`, the `smplfrm-db` volume in Docker). The web, worker and beat processes read the same file, and it is kept when the container is replaced. Backing that file up is optional: a restore without it makes a new key, which only ends login sessions and a half-done Spotify sign-in. Set this variable only to use a key of your own. |
 | `REDIS_HOST` | `localhost` | Hostname of the Redis service. In Docker, set to the compose service name (e.g. `cache`). |
 | `REDIS_PASSWORD` | `change-me` | Password for Redis authentication. **Change this in production.** |
 | `PYTHONUNBUFFERED` | — | Set to `1` for real-time log output. Recommended for Docker. |

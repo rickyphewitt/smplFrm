@@ -9,6 +9,7 @@ from .library_filter import LibraryFilter
 from .library_filter_rule import LibraryFilterRule
 from .library_filter_settings import LibraryFilterSettings
 from .frame import Frame, FrameGroup, FrameState, FrameStatus
+from .login_session import LoginSession
 
 __all__ = [
     "Image",
@@ -25,4 +26,5 @@ __all__ = [
     "FrameGroup",
     "FrameStatus",
     "FrameState",
+    "LoginSession",
 ]

@@ -5,10 +5,11 @@ smplFrm is a Django application that serves a digital photo frame UI. It uses Ce
 
 ## Directory Structure
 ```
+src/smplfrm/accounts/   # Own Django app that holds the user model (accounts.User), from its first migration
 src/smplfrm/smplfrm/
-  models/          # Django models (Config, Image, Task, Frame, FrameGroup, FrameStatus, FrameState, etc.);
+  models/          # Django models (Config, Image, Task, Frame, FrameGroup, FrameStatus, FrameState, LoginSession, etc.);
                    # a frame's current state is its newest live FrameState row
-  services/        # Core business logic (ImageService, CacheService, etc.);
+  services/        # Core business logic (ImageService, CacheService, SessionService, UserService, etc.);
                    # services/exceptions.py is the base for service errors
   middleware/      # Request middleware (frame from its cookie, display status log)
   views/           # Django views and DRF viewsets
@@ -26,6 +27,8 @@ src/smplfrm/smplfrm/
   tasks/           # Core Celery tasks (non-plugin)
   management/      # manage.py commands (wait_for_migrations)
   scheduler.py     # Celery beat scheduler that writes the beat heartbeat
+  session_access.py  # Login sessions on the wire: cookie authentication, the CSRF and Origin check, the 401 answers
+  secret_key.py    # The install's own secret key, made on first start and kept in the db folder
   route_manifest.py  # Access manifest: every route and method with the access level it
                    # should need. Separate from the API contract manifest in ai/api-standards.md
   templates/       # Django HTML templates
@@ -42,7 +45,20 @@ src/smplfrm/smplfrm/
     tasks/
     docker/        # Contract tests for docker/images scripts
     access/        # Report-only checks of the access manifest against the real URL conf
+    session_client.py  # Browser-like test client for the session routes (CSRF enforced); fixtures live in src/smplfrm/conftest.py
 ```
+
+## Login Sessions
+- `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/sessions` and `DELETE /api/v1/sessions/{id}` are the only routes that read the session cookie. Every other route ignores it and answers as before
+- A session is a `LoginSession` row. The browser holds a random value in the HttpOnly cookie `smplfrm_session`; the row holds only its SHA-256 hash. The row's public id (`external_id`) is a different value, so the list never shows a credential
+- A session ends after 7 days unused or at `expires_at`, 30 days after login, whichever comes first; use never moves `expires_at`. The cookie is set once, at login, and lives until `expires_at`. A user holds at most 20 live sessions, and a login over the cap deletes the least recently used one. `SessionService` holds these rules and the numbers; `clear_expired_sessions` is the daily job that deletes ended rows
+- `session_access.py` holds what the four routes share: `LoginSessionAuthentication` finds the caller, `SessionRequired` gives the 401 (`setup_required` while no active user in the `admin` group has a usable password, else `authentication_required`), `CsrfChecked` checks the `X-CSRFToken` header against the `smplfrm_csrf` cookie and a browser's `Origin` header against `SMPL_FRM_ORIGIN` (built in `settings.py` from `SMPL_FRM_PROTOCOL`, `SMPL_FRM_HOST` and `SMPL_FRM_EXTERNAL_PORT`), and `SessionRouteMixin` sets the answer headers
+- Tests for these routes use `SessionClient` (`tests/session_client.py`), which enforces CSRF like a browser. Django's and DRF's own test clients skip the CSRF check unless asked
+
+## Users
+- The user model is `accounts.User` (`AUTH_USER_MODEL`). It lives in its own app because Django ties the user table to the model, so the model has to exist from the first migration that points at it. It extends `ModelBase` and `AbstractUser`: it has a unique 16-character `external_id`, which is the only user id the API shows, and the user name is the email address. Roles are Django groups; the one in use is `admin`
+- `UserService` is the one place that reads users: by public id (`read`), who may log in (`can_log_in`), whether an administrator can log in (`admin_exists`), and the password check (`check_credentials`). `SessionService` and the views go through it
+- The Django admin site is not installed and has no route
 
 ## Plugin System
 Plugins are self-contained modules under `plugins/`. Each plugin:

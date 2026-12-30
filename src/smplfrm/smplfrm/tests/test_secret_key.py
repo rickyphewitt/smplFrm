@@ -23,9 +23,24 @@ class TestSecretKeyFromEnv:
             settings = _reload_settings()
             assert settings.SECRET_KEY == "my-production-key"
 
-    def test_falls_back_to_dev_default_when_unset(self):
-        """When DJANGO_SECRET_KEY is not set, SECRET_KEY uses the dev fallback."""
+    def test_uses_the_installs_own_key_when_unset(self):
+        """When DJANGO_SECRET_KEY is not set, SECRET_KEY is the key kept in the
+        database folder, never the key that used to ship in the source.
+
+        Changed from a test that expected the shipped development key: every
+        install then shared one public key, so the key is now made per install
+        (see test_secret_key_file.py for how it is made and kept).
+        """
         env_without = {k: v for k, v in os.environ.items() if k != "DJANGO_SECRET_KEY"}
         with patch.dict(os.environ, env_without, clear=True):
             settings = _reload_settings()
-            assert settings.SECRET_KEY == DEV_FALLBACK
+            key_file = settings.BASE_DIR / settings.SMPL_FRM_DB_FOLDER / "secret_key"
+            assert settings.SECRET_KEY != DEV_FALLBACK
+            assert settings.SECRET_KEY == key_file.read_text().strip()
+
+    def test_the_sample_value_counts_as_no_key(self):
+        """The sample config file ships DJANGO_SECRET_KEY=change-me."""
+        with patch.dict(os.environ, {"DJANGO_SECRET_KEY": "change-me"}):
+            settings = _reload_settings()
+            assert settings.SECRET_KEY != "change-me"
+            assert settings.SECRET_KEY != DEV_FALLBACK

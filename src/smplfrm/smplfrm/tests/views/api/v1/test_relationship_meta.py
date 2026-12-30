@@ -6,6 +6,7 @@ the URL resolver and read, so a new route is checked without being listed
 here.
 """
 
+from accounts.models import User
 from django.test import TestCase
 from django.urls import URLResolver, get_resolver, reverse
 from rest_framework import status
@@ -14,9 +15,14 @@ from rest_framework.test import APIClient
 from smplfrm.models import LibraryFilterRule, Task
 from smplfrm.models.task import TaskType
 from smplfrm.services.frame_service import FrameService
+from smplfrm.services.session_service import SessionService
 from smplfrm.tests.library_filter_fixtures import activate_filter, make_image
 
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"
+
+
+# A session's detail route only ends the session; it has no GET to read.
+DETAILS_WITHOUT_READ = {"sessions-detail"}
 
 
 def api_route_names():
@@ -45,6 +51,13 @@ class TestRelationshipMeta(TestCase):
         self.library_filter = activate_filter("frame", "beach")
         self.frame, _ = FrameService().register(IPHONE, "10.0.0.2")
         Task.objects.create(task_type=TaskType.CLEAR_CACHE)
+        # The sessions list is the one list that needs a login, so this client
+        # carries a session cookie. Every other route ignores it.
+        user = User.objects.create(username="owner@example.com")
+        session = SessionService().create(
+            {"user": user, "ip": "10.0.0.2", "user_agent": IPHONE}
+        )
+        self.client.cookies["smplfrm_session"] = session.cookie_value
 
     def relationships(self, document):
         data = document.get("data")
@@ -94,7 +107,11 @@ class TestRelationshipMeta(TestCase):
                 listed = self.get(self.list_url(name))
                 documents = [listed]
                 detail = name.replace("-list", "-detail")
-                if detail in names and listed.get("data"):
+                if (
+                    detail in names
+                    and detail not in DETAILS_WITHOUT_READ
+                    and listed.get("data")
+                ):
                     first = listed["data"][0]["id"]
                     documents.append(
                         self.get(reverse(detail, kwargs={"external_id": first}))

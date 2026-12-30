@@ -7,7 +7,7 @@ window recovery.
 """
 
 import pytest
-from django.contrib.auth.models import User
+from accounts.models import User
 from django.core.cache import cache
 from django.test import override_settings
 from rest_framework.test import APIClient

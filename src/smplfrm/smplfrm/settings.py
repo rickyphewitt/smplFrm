@@ -19,6 +19,7 @@ from celery.schedules import crontab
 from django.core.exceptions import ImproperlyConfigured
 from django_celery_beat.tzcrontab import TzAwareCrontab
 
+from smplfrm.secret_key import load_secret_key
 from smplfrm.throttle_utils import parse_throttle_rate
 
 
@@ -72,6 +73,19 @@ def _parse_library_dirs(value: str, default: str) -> list[str]:
         "SMPL_FRM_LIBRARY_DIRS has no paths; using the default %s.", default
     )
     return [default]
+
+
+def _configured_origin(protocol: str, host: str, port: int) -> str:
+    """The address a browser shows for this install, as an ``Origin`` value.
+
+    Built from SMPL_FRM_PROTOCOL, SMPL_FRM_HOST and SMPL_FRM_EXTERNAL_PORT.
+    Browsers leave the port out of an ``Origin`` when it is the default for
+    the scheme, and send the host in lower case, so this does both.
+    """
+    scheme = "https" if protocol.startswith("https") else "http"
+    default_port = 443 if scheme == "https" else 80
+    suffix = "" if port == default_port else f":{port}"
+    return f"{scheme}://{host.lower()}{suffix}"
 
 
 def _parse_cron_schedule(
@@ -172,9 +186,10 @@ SMPL_FRM_DB_FOLDER = "db"
 # See https://docs.djangoproject.com/en/4.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv(
-    "DJANGO_SECRET_KEY",
-    "django-insecure-1s5!+gf*u0x34#3+@1w%=np!^1o_ee$@$!_j2c!uh!aidkr3ja",
+# Unset, or left at the sample value "change-me", the install makes its own
+# key once and keeps it in the database folder (see smplfrm/secret_key.py).
+SECRET_KEY = load_secret_key(
+    os.getenv("DJANGO_SECRET_KEY"), BASE_DIR / SMPL_FRM_DB_FOLDER
 )
 
 # SECURITY WARNING: don't run with debug turned on in production!
@@ -182,11 +197,30 @@ DEBUG = False
 
 ALLOWED_HOSTS = ["localhost", SMPL_FRM_HOST]
 
+# The address people open, as an ``Origin`` header value. A write whose
+# ``Origin`` is another address is refused (see smplfrm/session_access.py).
+SMPL_FRM_ORIGIN = _configured_origin(
+    SMPL_FRM_PROTOCOL, SMPL_FRM_HOST, SMPL_FRM_EXTERNAL_PORT
+)
+
+# The CSRF token cookie. Its name differs from Django's default because
+# browsers share cookies between ports on one host, so another app on the same
+# host would overwrite a cookie called csrftoken. The page script reads it, so
+# it is not HttpOnly. Like the other cookies it is Secure only when the
+# configured address is https, not by the scheme of a single request: behind a
+# TLS proxy the app itself is reached over plain http.
+CSRF_COOKIE_NAME = "smplfrm_csrf"
+CSRF_COOKIE_HTTPONLY = False
+CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SECURE = SMPL_FRM_PROTOCOL.startswith("https")
+# Behind a TLS proxy Django sees plain http, so the address people open is
+# named here for Django's own Origin check.
+CSRF_TRUSTED_ORIGINS = [SMPL_FRM_ORIGIN]
+
 
 # Application definition
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -196,8 +230,13 @@ INSTALLED_APPS = [
     "django_celery_beat",
     "rest_framework",
     "rest_framework_json_api",
+    "accounts.apps.AccountsConfig",
     "smplfrm.apps.SmplFrmConfig",
 ]
+
+# The user model lives in the accounts app and carries the public id every
+# other model has.
+AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -356,6 +395,12 @@ CELERY_BEAT_SCHEDULE = {
     "clear-old-tasks": {
         "task": "clear_old_tasks",
         "schedule": crontab(hour=0, minute=0),
+    },
+    # Sessions that ended by idle time or hard stop are already refused when
+    # presented; this only removes the rows. Spread from the nightly rescan.
+    "clear-expired-sessions": {
+        "task": "clear_expired_sessions",
+        "schedule": crontab(hour=0, minute=30),
     },
     "recover-stale-preload-tasks": {
         "task": "recover_stale_preload_tasks",

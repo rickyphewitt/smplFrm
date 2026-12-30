@@ -69,12 +69,13 @@ For detailed configuration see the [Docker wiki page](https://github.com/rickyph
 
 ### Default Passwords
 
-The following environment variables ship with insecure defaults and **must be changed** in any non-development deployment:
+The following environment variable ships with an insecure default and **must be changed** in any non-development deployment:
 
 | Variable | Default | How to generate a secure value |
 |----------|---------|-------------------------------|
-| `DJANGO_SECRET_KEY` | `change-me` | `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"` |
 | `REDIS_PASSWORD` | `change-me` | `openssl rand -base64 32` |
+
+`DJANGO_SECRET_KEY` needs no change. While it is unset or `change-me`, smplFrm makes its own random key the first time it starts and keeps it in the database volume (`db/secret_key`), so it survives restarts and is included in a backup of that volume. To use a key of your own, set `DJANGO_SECRET_KEY` to it.
 
 ### Docker Hub Labels
 Repo: https://hub.docker.com/r/smplfrm/smplfrm

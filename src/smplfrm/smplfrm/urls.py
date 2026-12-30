@@ -17,7 +17,6 @@ Including another URLconf
 
 from django.conf import settings
 from django.conf.urls.static import static
-from django.contrib import admin
 from django.urls import path, include
 from rest_framework import routers
 
@@ -33,6 +32,7 @@ from smplfrm.views.api.v1 import (
     library_filters,
     library_filter_rules,
     library_filter_settings,
+    sessions,
 )
 from smplfrm.views import health
 from smplfrm.views.index_view import IndexView
@@ -75,6 +75,8 @@ api_v1_router.register(
     r"frame_states", frames.FrameStateViewSet, basename="frame_states"
 )
 
+api_v1_router.register(r"sessions", sessions.SessionViewSet, basename="sessions")
+
 api_v1_plugins_router = get_plugin_router()
 
 handler400 = "smplfrm.views.errors.bad_request"
@@ -83,7 +85,8 @@ urlpatterns = [
     # Docker health routes: outside /api/v1, no auth, no throttle.
     path("health", health.health, name="health"),
     path("ready", health.ready, name="ready"),
-    path("admin/", admin.site.urls),
+    path("api/v1/login", sessions.LoginView.as_view(), name="login"),
+    path("api/v1/logout", sessions.LogoutView.as_view(), name="logout"),
     path("api/v1/plugins/", include(api_v1_plugins_router.urls)),
     path("api/v1/", include(api_v1_router.urls)),
     path("", IndexView.as_view()),
