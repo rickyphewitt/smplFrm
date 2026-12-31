@@ -5,12 +5,12 @@ from unittest import mock
 
 import pytest
 from accounts.models import User
-from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from smplfrm import login_lock
+from smplfrm.services.role_service import RoleService
 from smplfrm.models import LoginSession, SetupCode, SetupGrant
 from smplfrm.services.session_service import SessionService
 from smplfrm.services.setup_service import SetupService
@@ -209,7 +209,7 @@ class TestUnfinishedSetup:
     @pytest.fixture
     def leftover(self):
         admin = User.objects.create_user(username="half@example.com")
-        admin.groups.add(Group.objects.get_or_create(name="admin")[0])
+        admin.roles.add(RoleService().create({"name": "admin"}))
         SetupService().make_code()
         grant = SetupService().create({})
         grant.user = admin
@@ -231,7 +231,7 @@ class TestUnfinishedSetup:
 
     def test_with_no_setup_state_it_still_works_and_does_nothing_extra(self):
         admin = User.objects.create_user(username="half@example.com")
-        admin.groups.add(Group.objects.get_or_create(name="admin")[0])
+        admin.roles.add(RoleService().create({"name": "admin"}))
 
         run(admin.username, NEW, NEW)
 

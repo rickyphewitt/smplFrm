@@ -4,7 +4,6 @@ import json
 
 import pytest
 from accounts.models import Role, User
-from django.contrib.auth.models import Group
 
 from smplfrm.services.role_service import RoleService
 from smplfrm.tests.session_client import SessionClient
@@ -27,7 +26,7 @@ def admin_role():
 @pytest.fixture
 def admin_browser(admin_role):
     user = User.objects.create_user(username="boss@example.com", password="x" * 14)
-    user.groups.add(admin_role.group)
+    user.roles.add(admin_role)
     client = SessionClient()
     assert client.login("boss@example.com", "x" * 14).status_code == 201
     return client
@@ -82,14 +81,15 @@ class TestRead:
             == 200
         )
 
-    def test_an_unknown_id_and_the_group_name_are_forbidden(self, admin_browser):
+    def test_an_unknown_id_and_the_role_name_are_forbidden(self, admin_browser):
         for ident in ["NoSuchRole1234567", "admin"]:
             response = admin_browser.get(f"/api/v1/roles/{ident}", **ACCEPT)
             assert error(response) == (403, "forbidden"), ident
 
-    def test_a_group_that_is_not_a_role_is_not_listed_or_readable(self, admin_browser):
-        stray = Group.objects.create(name="visitors")
-        row = Role.objects.create(group=stray)
+    def test_a_role_that_is_not_in_the_list_is_not_listed_or_readable(
+        self, admin_browser
+    ):
+        row = Role.objects.create(name="visitors")
 
         listed = json.loads(admin_browser.get("/api/v1/roles", **ACCEPT).content)
 
@@ -142,21 +142,20 @@ class TestShape:
 
 
 class TestRoleService:
-    def test_a_role_is_made_with_its_group_once(self):
+    def test_a_role_is_made_once(self):
         first = RoleService().create({"name": "admin"})
         second = RoleService().create({"name": "admin"})
 
         assert first.pk == second.pk
-        assert Group.objects.filter(name="admin").count() == 1
-        assert first.group.name == "admin"
+        assert Role.objects.filter(name="admin").count() == 1
 
-    def test_an_existing_group_gets_its_role_row(self):
-        Role.objects.all().delete()
-        group = Group.objects.get_or_create(name="admin")[0]
+    def test_the_name_is_unique(self):
+        from django.db import IntegrityError, transaction
 
-        role = RoleService().create({"name": "admin"})
+        RoleService().create({"name": "admin"})
 
-        assert role.group_id == group.pk
+        with pytest.raises(IntegrityError), transaction.atomic():
+            Role.objects.create(name="admin")
 
     def test_a_name_that_is_not_a_role_is_refused(self):
         with pytest.raises(ValueError):
@@ -169,11 +168,6 @@ class TestRoleService:
             RoleService().destroy(admin_role.external_id)
 
     def test_each_role_has_its_own_id(self):
-        ids = {
-            Role.objects.get_or_create(group=Group.objects.create(name=n))[
-                0
-            ].external_id
-            for n in "abc"
-        }
+        ids = {Role.objects.create(name=name).external_id for name in "abc"}
 
         assert len(ids) == 3

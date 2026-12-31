@@ -8,10 +8,10 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
-from django.contrib.auth.models import Group
 from django.db import DatabaseError
 from django.utils import timezone
 
+from smplfrm.services.role_service import RoleService
 from smplfrm.models import LoginSession, SetupCode, SetupFailure, SetupGrant
 from smplfrm.services.setup_service import SetupService
 from smplfrm.tests.session_client import SessionClient, resource_body
@@ -261,7 +261,7 @@ class TestClosed:
 
     def test_a_closed_setup_answers_before_the_lock(self, browser, code, email_user):
         SetupFailure.objects.create(locked_until=timezone.now() + timedelta(minutes=5))
-        email_user.groups.add(Group.objects.get_or_create(name="admin")[0])
+        email_user.roles.add(RoleService().create({"name": "admin"}))
 
         assert error(send_code(browser, code))[1] == "forbidden"
 
@@ -269,7 +269,7 @@ class TestClosed:
         self, browser, code, django_user_model
     ):
         user = django_user_model.objects.create_user(username="half@example.com")
-        user.groups.add(Group.objects.get_or_create(name="admin")[0])
+        user.roles.add(RoleService().create({"name": "admin"}))
 
         assert send_code(browser, code).status_code == 201
 

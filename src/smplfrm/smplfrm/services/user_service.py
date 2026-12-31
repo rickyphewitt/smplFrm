@@ -1,16 +1,16 @@
 """Users: look them up, check their passwords, and tell who may log in.
 
-Users are the model in the accounts app. Roles are Django groups; the one in
-use is the group named ``admin``. Every other part of the code reads users
+Users are the model in the accounts app. What a user may do comes from roles;
+the one in use is the role named ``admin``. Every other part of the code reads users
 through this service.
 """
 
 import logging
 from typing import Any, Dict, Optional
 
+from accounts.models import Role
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
-from django.contrib.auth.models import Group
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -25,7 +25,6 @@ logger = logging.getLogger(__name__)
 
 User = get_user_model()
 
-ADMIN_GROUP = ADMIN_ROLE
 
 # A user name is an email address. 150 is the width of the user name column,
 # so a longer value cannot name any stored user and is refused without a
@@ -80,16 +79,11 @@ class UserService(BaseService):
     def with_roles(users: QuerySet[User]) -> QuerySet[User]:
         """Reads the roles of the users in one extra query, for the serializer.
 
-        Only groups that are roles are read, each with its role row for the
-        public id: any other group grants nothing.
+        Only roles named in ``ROLE_NAMES`` are read: any other row grants
+        nothing.
         """
         return users.prefetch_related(
-            Prefetch(
-                "groups",
-                queryset=Group.objects.filter(
-                    name__in=ROLE_NAMES, role__isnull=False
-                ).select_related("role"),
-            )
+            Prefetch("roles", queryset=Role.objects.filter(name__in=ROLE_NAMES))
         )
 
     @staticmethod
@@ -100,8 +94,8 @@ class UserService(BaseService):
 
     @staticmethod
     def has_admin_role(user: User) -> bool:
-        """Whether the user is in the ``admin`` group."""
-        return user.groups.filter(name=ADMIN_GROUP).exists()
+        """Whether the user holds the ``admin`` role."""
+        return user.roles.filter(name=ADMIN_ROLE).exists()
 
     @staticmethod
     def can_log_in(user: User) -> bool:
@@ -112,13 +106,13 @@ class UserService(BaseService):
     def admin_exists() -> bool:
         """Whether an administrator who can log in exists.
 
-        That is an active user in the ``admin`` group whose password is usable.
+        That is an active user with the ``admin`` role whose password is usable.
         An account created without a password yet does not count, so a
         first-run setup that stopped half way can be run again. An account
         that is switched off does not count either: it cannot log in.
         """
         return (
-            User.objects.filter(groups__name=ADMIN_GROUP, is_active=True, deleted=False)
+            User.objects.filter(roles__name=ADMIN_ROLE, is_active=True, deleted=False)
             .exclude(password__startswith=UNUSABLE_PASSWORD_PREFIX)
             .exists()
         )
@@ -193,7 +187,7 @@ class UserService(BaseService):
     def passwordless_admins() -> QuerySet[User]:
         """Administrators with no usable password: what a setup that stopped
         after its second step leaves behind."""
-        return User.objects.filter(groups__name=ADMIN_GROUP).filter(
+        return User.objects.filter(roles__name=ADMIN_ROLE).filter(
             password__startswith=UNUSABLE_PASSWORD_PREFIX
         )
 
@@ -225,7 +219,7 @@ class UserService(BaseService):
                         detail="This email address is already in use."
                     )
                 user = self.create({"username": username})
-                user.groups.add(RoleService().create({"name": ADMIN_GROUP}).group)
+                user.roles.add(RoleService().create({"name": ADMIN_ROLE}))
                 SetupService.bind_user(grant, user)
         except IntegrityError:
             # Another request took the address between the check and the write.

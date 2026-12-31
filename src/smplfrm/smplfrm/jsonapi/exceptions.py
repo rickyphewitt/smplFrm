@@ -101,7 +101,7 @@ class InvalidCredentialsError(JsonApiError):
 
     status_code = status.HTTP_401_UNAUTHORIZED
     default_code = "invalid_credentials"
-    default_detail = "The username or password is wrong."
+    default_detail = "Email or password is incorrect."
 
 
 class CsrfFailedError(JsonApiError):

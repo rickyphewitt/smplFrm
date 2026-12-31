@@ -53,7 +53,7 @@ def test_logged_in_client_is_an_administrator(logged_in_client):
     assert response.status_code == 200
     user = response.wsgi_request.user
     assert user.is_authenticated
-    assert user.groups.filter(name="admin").exists()
+    assert user.roles.filter(name="admin").exists()
     assert not user.is_staff and not user.is_superuser
 
 

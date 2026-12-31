@@ -17,25 +17,25 @@ User = get_user_model()
 
 
 class RoleRelatedField(ResourceRelatedField):
-    """A role is a Django group with a ``Role`` row beside it. The id in the API
-    is the public id of that row, as for every other resource."""
+    """A role of a user. The id in the API is the role's public id, as for every
+    other resource."""
 
     def use_pk_only_optimization(self):
         return False
 
     def to_representation(self, value):
-        return {"type": "roles", "id": value.role.external_id}
+        return {"type": "roles", "id": value.external_id}
 
 
 class UserSerializer(serializers.ModelSerializer):
     """A user as the API shows it.
 
     The queryset needs ``UserService.with_roles`` so the roles are read in one
-    query and only the groups that are roles are shown.
+    query and only the roles named in ``ROLE_NAMES`` are shown.
     """
 
     id = serializers.CharField(source="external_id", read_only=True)
-    roles = RoleRelatedField(many=True, read_only=True, source="groups")
+    roles = RoleRelatedField(many=True, read_only=True)
 
     class Meta:
         model = User

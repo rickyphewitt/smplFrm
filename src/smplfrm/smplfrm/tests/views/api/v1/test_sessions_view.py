@@ -13,11 +13,11 @@ from urllib.parse import unquote
 import pytest
 from django.conf import settings
 from accounts.models import User
-from django.contrib.auth.models import Group
 from django.db import DatabaseError
 from django.test import override_settings
 from django.utils import timezone
 
+from smplfrm.services.role_service import RoleService
 from smplfrm.models import Frame, FrameState, LoginSession
 from smplfrm.services.frame_service import COOKIE_NAME, FrameService
 from smplfrm.services.session_service import (
@@ -64,7 +64,7 @@ def error(response):
 
 def make_admin(user):
     """Gives the user a usable password and the administrator role."""
-    user.groups.add(Group.objects.get_or_create(name="admin")[0])
+    user.roles.add(RoleService().create({"name": "admin"}))
     return user
 
 
@@ -185,7 +185,7 @@ class TestLogin:
         assert error(response) == (
             401,
             "invalid_credentials",
-            "The username or password is wrong.",
+            "Email or password is incorrect.",
         )
         assert "WWW-Authenticate" not in response
         assert "smplfrm_session" not in response.cookies

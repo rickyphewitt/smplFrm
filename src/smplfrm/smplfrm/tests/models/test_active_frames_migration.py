@@ -9,7 +9,6 @@ approved.
 
 from datetime import timedelta
 
-from django.contrib.auth.models import Group
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
@@ -129,27 +128,26 @@ class TestActiveFramesMigration(TransactionTestCase):
 
         self.migrate(AFTER)
 
-    def test_the_admin_group_exists_afterwards_and_is_not_made_twice(self):
-        self.migrate(BEFORE)
-        self.migrate(AFTER)
-        self.assertEqual(Group.objects.filter(name="admin").count(), 1)
-
-        self.migrate(BEFORE)
-        self.migrate(AFTER)
-
-        self.assertEqual(Group.objects.filter(name="admin").count(), 1)
-
-    def test_the_admin_role_has_its_group_and_one_public_id(self):
+    def test_the_admin_role_exists_afterwards_and_is_not_made_twice(self):
         from accounts.models import Role
 
         self.migrate(BEFORE)
         self.migrate(AFTER)
+        self.assertEqual(Role.objects.filter(name="admin").count(), 1)
+
         self.migrate(BEFORE)
         self.migrate(AFTER)
 
-        roles = Role.objects.filter(group__name="admin")
-        self.assertEqual(roles.count(), 1)
-        self.assertEqual(len(roles.get().external_id), 16)
+        self.assertEqual(Role.objects.filter(name="admin").count(), 1)
+
+    def test_the_admin_role_has_one_public_id(self):
+        from accounts.models import Role
+
+        self.migrate(BEFORE)
+        self.migrate(AFTER)
+
+        role = Role.objects.get(name="admin")
+        self.assertEqual(len(role.external_id), 16)
 
     def test_going_back_runs_and_keeps_the_frames(self):
         self.migrate(AFTER)

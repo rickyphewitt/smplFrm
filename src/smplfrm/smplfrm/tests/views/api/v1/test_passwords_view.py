@@ -8,10 +8,10 @@ from unittest import mock
 
 import pytest
 from accounts.models import User
-from django.contrib.auth.models import Group
 from django.db import DatabaseError
 from django.utils import timezone
 
+from smplfrm.services.role_service import RoleService
 from smplfrm.models import (
     FrameState,
     LoginSession,
@@ -82,7 +82,7 @@ def change(client, user_id, current=OLD, new=NEW, **extra):
 def owner():
     """An administrator who can log in, with a known password."""
     user = User.objects.create_user(username="boss@example.com", password=OLD)
-    user.groups.add(Group.objects.get_or_create(name="admin")[0])
+    user.roles.add(RoleService().create({"name": "admin"}))
     return user
 
 

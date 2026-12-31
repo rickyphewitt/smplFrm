@@ -6,8 +6,7 @@ Making a user works only for the holder of a setup grant. Reading needs a login.
 import json
 
 import pytest
-from accounts.models import User
-from django.contrib.auth.models import Group
+from accounts.models import Role, User
 from django.db import DatabaseError
 from unittest import mock
 
@@ -85,7 +84,7 @@ class TestMakeTheFirstAccount:
         }
         user = User.objects.get(external_id=document["id"])
         assert not user.has_usable_password()
-        assert user.groups.filter(name="admin").exists()
+        assert user.roles.filter(name="admin").exists()
         assert not UserService.admin_exists()
         assert response["Cache-Control"] == "no-store"
         assert "smplfrm_session" not in response.cookies
@@ -189,9 +188,7 @@ class TestMakeTheFirstAccount:
         assert make_first_user(granted).status_code == 201
 
     def test_a_failure_leaves_no_user_and_no_role(self, granted):
-        with mock.patch.object(
-            Group.objects, "get_or_create", side_effect=DatabaseError
-        ):
+        with mock.patch.object(RoleService, "create", side_effect=DatabaseError):
             response = make_first_user(granted)
 
         assert response.status_code == 503
@@ -278,7 +275,7 @@ class TestWithoutAGrant:
     def test_a_grant_of_a_finished_setup_is_forbidden(self, granted):
         # Setup finished some other way: an administrator can log in now.
         admin = User.objects.create_user(username="a@example.com", password="x" * 14)
-        admin.groups.add(Group.objects.get_or_create(name="admin")[0])
+        admin.roles.add(RoleService().create({"name": "admin"}))
 
         assert error(make_first_user(granted))[1] == "forbidden"
         assert User.objects.count() == 1
@@ -395,9 +392,9 @@ class TestReadUsers:
 
         assert error(response)[:2] == (403, "forbidden")
 
-    def test_a_group_that_is_not_a_role_is_not_shown(self, admin_browser):
+    def test_a_role_that_is_not_in_the_list_is_not_shown(self, admin_browser):
         user = User.objects.get()
-        user.groups.add(Group.objects.create(name="visitors"))
+        user.roles.add(Role.objects.create(name="visitors"))
 
         response = admin_browser.get(
             f"/api/v1/users/{user.external_id}", HTTP_ACCEPT="application/vnd.api+json"

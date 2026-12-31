@@ -3,9 +3,9 @@
 from unittest import mock
 
 import pytest
-from accounts.models import User
-from django.contrib.auth.models import Group
+from accounts.models import Role, User
 
+from smplfrm.services.role_service import RoleService
 from smplfrm.jsonapi.exceptions import PasswordInvalidError, UsernameInvalidError
 from smplfrm.models import SetupGrant
 from smplfrm.services.base_service import BaseService
@@ -23,7 +23,7 @@ def service():
 
 
 def make_admin(user):
-    user.groups.add(Group.objects.get_or_create(name="admin")[0])
+    user.roles.add(RoleService().create({"name": "admin"}))
     return user
 
 
@@ -279,7 +279,7 @@ class TestCreateFirstAdmin:
 
         assert user.username == "boss@example.com"
         assert user.email == ""
-        assert list(user.groups.values_list("name", flat=True)) == ["admin"]
+        assert list(user.roles.values_list("name", flat=True)) == ["admin"]
         assert not user.has_usable_password()
         grant.refresh_from_db()
         assert grant.user_id == user.pk
@@ -314,21 +314,40 @@ class TestCreateFirstAdmin:
 
 
 class TestRoles:
-    def test_only_groups_that_are_roles_are_read(self, service):
+    def test_only_roles_in_the_list_are_read(self, service):
         user = make_admin(service.create({"username": "a@example.com"}))
-        user.groups.add(Group.objects.create(name="visitors"))
+        user.roles.add(Role.objects.create(name="visitors"))
 
         loaded = UserService.with_roles(User.objects.filter(pk=user.pk)).get()
 
-        assert [group.name for group in loaded.groups.all()] == ["admin"]
+        assert [role.name for role in loaded.roles.all()] == ["admin"]
 
-    def test_the_admin_role_is_read_from_the_group(self, service):
+    def test_the_admin_role_is_read_from_the_roles_of_the_user(self, service):
         user = service.create({"username": "a@example.com"})
         assert not UserService.has_admin_role(user)
 
         make_admin(user)
 
         assert UserService.has_admin_role(user)
+
+
+class TestDjangoGroupsAreNotRoles:
+    def test_a_django_group_named_admin_gives_no_admin_access(self, service):
+        from django.contrib.auth.models import Group
+
+        user = service.create({"username": "a@example.com", "password": PASSWORD})
+        user.groups.add(Group.objects.create(name="admin"))
+
+        assert not UserService.has_admin_role(user)
+        assert not UserService.admin_exists()
+
+    def test_the_admin_role_gives_admin_access(self, service):
+        user = make_admin(
+            service.create({"username": "a@example.com", "password": PASSWORD})
+        )
+
+        assert UserService.has_admin_role(user)
+        assert UserService.admin_exists()
 
 
 class TestFindByUsername:
