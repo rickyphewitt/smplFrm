@@ -365,16 +365,16 @@ wheels = [
 
 [[package]]
 name = "djangorestframework-jsonapi"
-version = "9.0.0"
+version = "9.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
     { name = "djangorestframework" },
     { name = "inflection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e5/9a/515d9dd4ca90fef46fefdcdcc674ace548b50194c688b8d4eabcb987c6b2/djangorestframework_jsonapi-9.0.0.tar.gz", hash = "sha256:b0e0d2b31ad07cefae6475a267be82de48a563d26678c5c9da0b97221641c8ba", size = 81678, upload-time = "2026-10-27T18:28:42.972Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/95/8b/1b482b58b8bb9457b05cb69727b2dabd3600f4eb9789baf0067e628b6410/djangorestframework_jsonapi-9.0.1.tar.gz", hash = "sha256:aa585fe3f6e70a954874942182dd6ff002952d66bcb19893d96d4447bf8a3da2", size = 83074, upload-time = "2026-12-27T21:51:34.025Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ae/65/9227b1e3eaf21b572f3b4ceeada5f8ac54019ba0379c7678732d91edc39d/djangorestframework_jsonapi-9.0.0-py2.py3-none-any.whl", hash = "sha256:95581dfb9c23dcd6c26df4f214df928cfd5cad98342c82b534e1e0ebdfc3c3e7", size = 195577, upload-time = "2026-10-27T18:28:40.962Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/fc/048f528881eea753fb2f9024d20f63612a6094230254b9ef60ed6dff9845/djangorestframework_jsonapi-9.0.1-py2.py3-none-any.whl", hash = "sha256:444f1b7346ef9ddda9a999667e92ca4826e89ae61316acc0e010f1f7619b7b63", size = 196179, upload-time = "2026-12-27T21:51:32.574Z" },
 ]
 
 [[package]]
@@ -950,7 +950,7 @@ requires-dist = [
     { name = "django", specifier = "~=6.0.11" },
     { name = "django-celery-beat", specifier = "~=2.9.0" },
     { name = "django-redis", specifier = "~=7.0.0" },
-    { name = "djangorestframework-jsonapi", specifier = "==9.0.0" },
+    { name = "djangorestframework-jsonapi", specifier = "==9.0.1" },
     { name = "gunicorn", specifier = "~=27.0.1" },
     { name = "open-meteo", specifier = "~=1.0.1" },
     { name = "opencv-python-headless", specifier = "~=5.1.0.95" },
