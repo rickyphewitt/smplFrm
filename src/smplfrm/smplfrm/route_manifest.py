@@ -10,7 +10,8 @@ Access levels (the `scope` of a row):
 - anonymous: anyone, with no login and no frame cookie.
 - display: an approved frame (a browser showing photos), or an administrator.
 - user: any logged-in user, for that user's own records only.
-- admin: a logged-in user who holds the administrator role.
+- admin: a logged-in user who may administer smplFrm (holds the
+  `administer` permission, through the group `admin`).
 
 `own` is set on a `display` row that only lets a frame read its own record
 (for example its own config). The administrator may read any.
@@ -22,10 +23,10 @@ read the row would stop frames from preloading. The rows that carry it are
 listed by the access checks so that whoever enforces access has to handle them.
 
 `setup_grant_may_call` is set on a row that a caller with no login may still
-make, as long as that caller holds the setup grant. First-run setup makes the
+make, as long as that caller holds the setup cookie. First-run setup makes the
 first account and sets its password before anyone can log in, so a rule that
 only read the row's access level would refuse both calls and nobody could ever
-set up. The grant is a cookie that the setup code buys; it is not a login and it
+set up. The cookie is what the setup code buys; it is not a login and it
 opens only those two calls, and only while no administrator can log in. The
 rows that carry it are listed by the access checks so that whoever enforces
 access has to handle them.
@@ -85,9 +86,9 @@ ROUTES = [
     *_rows("/api/v1/sessions/{id}", USER, "DELETE"),
     # First-run setup. Trading the setup code is open to anyone while setup is
     # open (and answers 403 once it is closed). Making the first account is an
-    # administrator action that the grant bought with the setup code may also
+    # administrator action that the cookie bought with the setup code may also
     # do, while setup is open and nobody else can. Setting a password is a user
-    # route that also accepts that grant, for the account the grant made.
+    # route that also accepts that cookie, for the account step 2 made.
     *_rows("/api/v1/setups", ANONYMOUS, "POST"),
     # Users. Only the first account can be made, and only through setup. A user
     # reads their own record; an administrator reads any.
@@ -95,9 +96,6 @@ ROUTES = [
     *_rows("/api/v1/users", ADMIN, "POST", setup_grant_may_call=True),
     *_rows("/api/v1/users/{id}", USER, "GET"),
     *_rows("/api/v1/passwords/{id}", USER, "PUT", setup_grant_may_call=True),
-    # Roles are fixed in code and only an administrator reads them.
-    *_rows("/api/v1/roles", ADMIN, "GET"),
-    *_rows("/api/v1/roles/{id}", ADMIN, "GET"),
     # Plugin routes. The Spotify callback is the browser coming back from
     # Spotify and finishes the connection for the whole install.
     *_rows("/api/v1/plugins/spotify/auth", ADMIN, "GET"),

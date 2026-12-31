@@ -1,4 +1,4 @@
-"""The upgrade makes every live pending frame active, and creates the admin group.
+"""The upgrade makes every live pending frame active.
 
 Runs the real migration with Django's MigrationExecutor: the database is moved
 back to the migration before it, frames are saved with the old models, and the
@@ -17,8 +17,8 @@ from django.utils import timezone
 from smplfrm.services.frame_service import FrameService, hash_credential
 
 APP = "smplfrm"
-BEFORE = [(APP, "0024_setup_tables")]
-AFTER = [(APP, "0025_admin_group_and_active_frames")]
+BEFORE = [(APP, "0024_setup_code")]
+AFTER = [(APP, "0025_active_frames")]
 
 
 class TestActiveFramesMigration(TransactionTestCase):
@@ -127,27 +127,6 @@ class TestActiveFramesMigration(TransactionTestCase):
         old_apps.get_model(APP, "Frame").objects.all().delete()
 
         self.migrate(AFTER)
-
-    def test_the_admin_role_exists_afterwards_and_is_not_made_twice(self):
-        from accounts.models import Role
-
-        self.migrate(BEFORE)
-        self.migrate(AFTER)
-        self.assertEqual(Role.objects.filter(name="admin").count(), 1)
-
-        self.migrate(BEFORE)
-        self.migrate(AFTER)
-
-        self.assertEqual(Role.objects.filter(name="admin").count(), 1)
-
-    def test_the_admin_role_has_one_public_id(self):
-        from accounts.models import Role
-
-        self.migrate(BEFORE)
-        self.migrate(AFTER)
-
-        role = Role.objects.get(name="admin")
-        self.assertEqual(len(role.external_id), 16)
 
     def test_going_back_runs_and_keeps_the_frames(self):
         self.migrate(AFTER)

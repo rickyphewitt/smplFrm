@@ -10,7 +10,7 @@ from .library_filter_rule import LibraryFilterRule
 from .library_filter_settings import LibraryFilterSettings
 from .frame import Frame, FrameGroup, FrameState, FrameStatus
 from .login_session import LoginSession
-from .setup import SetupCode, SetupFailure, SetupGrant
+from .setup import SetupCode
 
 __all__ = [
     "Image",
@@ -29,6 +29,4 @@ __all__ = [
     "FrameState",
     "LoginSession",
     "SetupCode",
-    "SetupFailure",
-    "SetupGrant",
 ]

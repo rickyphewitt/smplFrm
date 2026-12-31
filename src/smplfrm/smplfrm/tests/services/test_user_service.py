@@ -3,11 +3,10 @@
 from unittest import mock
 
 import pytest
-from accounts.models import Role, User
+from accounts.models import User
 
-from smplfrm.services.role_service import RoleService
 from smplfrm.jsonapi.exceptions import PasswordInvalidError, UsernameInvalidError
-from smplfrm.models import SetupGrant
+from smplfrm.models import SetupCode
 from smplfrm.services.base_service import BaseService
 from smplfrm.services.setup_service import SetupService
 from smplfrm.services.user_service import UserService
@@ -23,7 +22,7 @@ def service():
 
 
 def make_admin(user):
-    user.roles.add(RoleService().create({"name": "admin"}))
+    user.groups.add(UserService.admin_group())
     return user
 
 
@@ -269,85 +268,154 @@ class TestCheckNewPassword:
 
 class TestCreateFirstAdmin:
     @pytest.fixture
-    def grant(self):
+    def setup(self):
         return SetupService().create({})
 
-    def test_the_user_has_the_admin_role_a_lower_case_name_and_no_password(
-        self, service, grant
+    def test_the_user_is_in_the_admin_group_with_a_lower_case_name_and_no_password(
+        self, service, setup
     ):
-        user = service.create_first_admin("Boss@Example.com", grant)
+        user = service.create_first_admin("Boss@Example.com", setup)
 
         assert user.username == "boss@example.com"
         assert user.email == ""
-        assert list(user.roles.values_list("name", flat=True)) == ["admin"]
+        assert list(user.groups.values_list("name", flat=True)) == ["admin"]
         assert not user.has_usable_password()
-        grant.refresh_from_db()
-        assert grant.user_id == user.pk
+        setup.refresh_from_db()
+        assert setup.pending_user_id == user.pk
 
-    def test_an_administrator_left_without_a_password_is_replaced(self, service, grant):
-        first = service.create_first_admin("one@example.com", grant)
+    def test_an_administrator_left_without_a_password_is_replaced(self, service, setup):
+        first = service.create_first_admin("one@example.com", setup)
 
-        second = service.create_first_admin("one@example.com", grant)
+        second = service.create_first_admin("one@example.com", setup)
 
         assert User.objects.count() == 1
         assert second.pk != first.pk
 
-    def test_a_user_with_a_password_is_never_replaced(self, service, grant):
+    def test_a_user_with_a_password_is_never_replaced(self, service, setup):
         keeper = service.create({"username": "keep@example.com", "password": PASSWORD})
         make_admin(keeper)
 
         with pytest.raises(UsernameInvalidError, match="already in use"):
-            service.create_first_admin("KEEP@example.com", grant)
+            service.create_first_admin("KEEP@example.com", setup)
 
         assert User.objects.filter(pk=keeper.pk).exists()
 
-    def test_a_refusal_undoes_the_removal_of_the_leftover(self, service, grant):
-        service.create_first_admin("left@example.com", grant)
+    def test_a_refusal_undoes_the_removal_of_the_leftover(self, service, setup):
+        service.create_first_admin("left@example.com", setup)
         taken = service.create({"username": "taken@example.com", "password": PASSWORD})
 
         with pytest.raises(UsernameInvalidError):
-            service.create_first_admin("taken@example.com", grant)
+            service.create_first_admin("taken@example.com", setup)
 
         assert User.objects.filter(username="left@example.com").exists()
-        assert SetupGrant.objects.get().user.username == "left@example.com"
+        assert SetupCode.objects.get().pending_user.username == "left@example.com"
         assert taken.pk
 
 
-class TestRoles:
-    def test_only_roles_in_the_list_are_read(self, service):
-        user = make_admin(service.create({"username": "a@example.com"}))
-        user.roles.add(Role.objects.create(name="visitors"))
+class TestAdminPermission:
+    """Administering is the permission ``accounts.administer``, held through a
+    group, and asked with Django's ``has_perm``."""
 
-        loaded = UserService.with_roles(User.objects.filter(pk=user.pk)).get()
+    def user(self, service, name="a@example.com"):
+        return service.create({"username": name, "password": PASSWORD})
 
-        assert [role.name for role in loaded.roles.all()] == ["admin"]
+    def fresh(self, user):
+        # Django keeps the permissions it found on the user object.
+        return User.objects.get(pk=user.pk)
 
-    def test_the_admin_role_is_read_from_the_roles_of_the_user(self, service):
-        user = service.create({"username": "a@example.com"})
-        assert not UserService.has_admin_role(user)
+    def test_the_admin_group_holds_the_permission_and_gives_it_to_its_members(
+        self, service
+    ):
+        user = self.user(service)
+        assert not UserService.is_admin(user)
 
         make_admin(user)
 
-        assert UserService.has_admin_role(user)
+        assert UserService.is_admin(self.fresh(user))
+        assert UserService.admin_exists()
 
+    def test_django_makes_the_permission_when_it_migrates(self):
+        from django.contrib.auth.models import Permission
 
-class TestDjangoGroupsAreNotRoles:
-    def test_a_django_group_named_admin_gives_no_admin_access(self, service):
-        from django.contrib.auth.models import Group
-
-        user = service.create({"username": "a@example.com", "password": PASSWORD})
-        user.groups.add(Group.objects.create(name="admin"))
-
-        assert not UserService.has_admin_role(user)
-        assert not UserService.admin_exists()
-
-    def test_the_admin_role_gives_admin_access(self, service):
-        user = make_admin(
-            service.create({"username": "a@example.com", "password": PASSWORD})
+        found = Permission.objects.filter(
+            content_type__app_label="accounts",
+            content_type__model="user",
+            codename="administer",
         )
 
-        assert UserService.has_admin_role(user)
+        assert found.count() == 1
+
+    def test_the_permission_is_declared_on_the_user_model(self):
+        codenames = [codename for codename, _ in User._meta.permissions]
+
+        assert codenames == ["administer"]
+        assert UserService.admin_group().permissions.get().codename == "administer"
+
+    def test_a_group_named_admin_without_the_permission_gives_no_access(self, service):
+        from django.contrib.auth.models import Group
+
+        user = self.user(service)
+        user.groups.add(Group.objects.create(name="admin"))
+
+        assert not UserService.is_admin(self.fresh(user))
+        assert not UserService.admin_exists()
+
+    def test_it_is_the_permission_that_counts_and_not_the_name_of_the_group(
+        self, service
+    ):
+        from django.contrib.auth.models import Group
+
+        user = self.user(service)
+        other = Group.objects.create(name="owners")
+        other.permissions.add(*UserService.admin_group().permissions.all())
+        user.groups.add(other)
+
+        assert UserService.is_admin(self.fresh(user))
         assert UserService.admin_exists()
+
+    def test_a_permission_given_to_the_user_directly_counts(self, service):
+        user = self.user(service)
+        user.user_permissions.add(*UserService.admin_group().permissions.all())
+
+        assert UserService.is_admin(self.fresh(user))
+        assert UserService.admin_exists()
+
+    def test_a_user_who_is_switched_off_is_no_administrator(self, service):
+        user = make_admin(self.user(service))
+        user.is_active = False
+        user.save()
+
+        assert not UserService.is_admin(self.fresh(user))
+        assert not UserService.admin_exists()
+
+    def test_making_the_group_twice_leaves_one_group_and_one_permission(self, service):
+        from django.contrib.auth.models import Group, Permission
+
+        first = UserService.admin_group()
+        second = UserService.admin_group()
+
+        assert first.pk == second.pk
+        assert Group.objects.filter(name="admin").count() == 1
+        assert Permission.objects.filter(codename="administer").count() == 1
+
+    def test_a_group_named_admin_that_exists_gets_the_permission(self, service):
+        from django.contrib.auth.models import Group
+
+        Group.objects.create(name="admin")
+
+        group = UserService.admin_group()
+
+        assert [p.codename for p in group.permissions.all()] == ["administer"]
+
+    def test_the_groups_are_read_in_one_query_in_name_order(self, service):
+        from django.contrib.auth.models import Group
+
+        user = make_admin(self.user(service))
+        user.groups.add(Group.objects.create(name="a-group"))
+
+        loaded = UserService.with_groups(User.objects.filter(pk=user.pk)).get()
+
+        assert [group.name for group in loaded.groups.all()] == ["a-group", "admin"]
 
 
 class TestFindByUsername:
@@ -411,13 +479,9 @@ class TestChangeAndResetPassword:
         assert user.check_password(self.NEW)
 
     def test_a_reset_of_an_unfinished_setup_removes_the_setup_state(self, service):
-        from smplfrm.models import SetupCode, SetupGrant
-
-        grant = SetupService().create({})
-        SetupService().make_code()
-        admin = service.create_first_admin("a@example.com", grant)
+        setup = SetupService().create({})
+        admin = service.create_first_admin("a@example.com", setup)
 
         service.reset_password(admin, self.NEW)
 
         assert not SetupCode.objects.exists()
-        assert not SetupGrant.objects.exists()

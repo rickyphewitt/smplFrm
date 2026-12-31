@@ -2,7 +2,7 @@
 
 One serializer shapes a session both in the sessions list and in the answer
 to a login, so the two always agree. It never carries the cookie value, its
-hash, the user name or the user's roles.
+hash, the user name or the user's groups.
 """
 
 from django.contrib.auth import get_user_model

@@ -17,7 +17,7 @@ from django.db import DatabaseError
 from django.test import override_settings
 from django.utils import timezone
 
-from smplfrm.services.role_service import RoleService
+from smplfrm.services.user_service import UserService
 from smplfrm.models import Frame, FrameState, LoginSession
 from smplfrm.services.frame_service import COOKIE_NAME, FrameService
 from smplfrm.services.session_service import (
@@ -64,7 +64,7 @@ def error(response):
 
 def make_admin(user):
     """Gives the user a usable password and the administrator role."""
-    user.roles.add(RoleService().create({"name": "admin"}))
+    user.groups.add(UserService.admin_group())
     return user
 
 

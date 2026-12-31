@@ -1,29 +1,47 @@
 """Users: look them up, check their passwords, and tell who may log in.
 
-Users are the model in the accounts app. What a user may do comes from roles;
-the one in use is the role named ``admin``. Every other part of the code reads users
-through this service.
+Users are the model in the accounts app. What a user may do comes from Django's
+own groups and permissions: a user is in groups, and a group holds permissions.
+Administering smplFrm is the permission ``accounts.administer``, held by the
+group ``admin``, and it is checked with ``has_perm``. Every other part of the
+code reads users through this service.
 """
 
 import logging
 from typing import Any, Dict, Optional
 
-from accounts.models import Role
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
+from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 
 from smplfrm.jsonapi.exceptions import PasswordInvalidError, UsernameInvalidError
 from smplfrm.services.base_service import BaseService
-from smplfrm.services.role_service import ADMIN_ROLE, ROLE_NAMES, RoleService
 
 logger = logging.getLogger(__name__)
 
 User = get_user_model()
+
+# The permission that makes a user an administrator, declared on the user
+# model, and the group that holds it.
+ADMIN_PERMISSION = "administer"
+ADMIN_PERM = f"{User._meta.app_label}.{ADMIN_PERMISSION}"
+ADMIN_GROUP = "admin"
+# The users who hold the permission through a group or directly: the same rule
+# as ``has_perm``, written as a query so one lookup finds them all. (A
+# superuser flag is not used, so ``has_perm``'s rule for it does not apply.)
+_HOLDS_ADMIN = Q(
+    groups__permissions__codename=ADMIN_PERMISSION,
+    groups__permissions__content_type__app_label=User._meta.app_label,
+) | Q(
+    user_permissions__codename=ADMIN_PERMISSION,
+    user_permissions__content_type__app_label=User._meta.app_label,
+)
 
 
 # A user name is an email address. 150 is the width of the user name column,
@@ -76,15 +94,29 @@ class UserService(BaseService):
         User.objects.filter(external_id=ext_id).delete()
 
     @staticmethod
-    def with_roles(users: QuerySet[User]) -> QuerySet[User]:
-        """Reads the roles of the users in one extra query, for the serializer.
-
-        Only roles named in ``ROLE_NAMES`` are read: any other row grants
-        nothing.
-        """
+    def with_groups(users: QuerySet[User]) -> QuerySet[User]:
+        """Reads the groups of the users in one extra query, for the serializer."""
         return users.prefetch_related(
-            Prefetch("roles", queryset=Role.objects.filter(name__in=ROLE_NAMES))
+            Prefetch("groups", queryset=Group.objects.order_by("name"))
         )
+
+    @staticmethod
+    def admin_group() -> Group:
+        """The group ``admin``, made with the permission when it is missing.
+
+        A group that exists already gets the permission too, so it can never be
+        an ``admin`` that administers nothing. Django makes a permission when it
+        migrates; this makes it if that has not happened yet, with the same
+        fields.
+        """
+        permission, _ = Permission.objects.get_or_create(
+            content_type=ContentType.objects.get_for_model(User),
+            codename=ADMIN_PERMISSION,
+            defaults={"name": "Can administer smplFrm"},
+        )
+        group, _ = Group.objects.get_or_create(name=ADMIN_GROUP)
+        group.permissions.add(permission)
+        return group
 
     @staticmethod
     def find_for_update(pk) -> Optional[User]:
@@ -93,9 +125,14 @@ class UserService(BaseService):
         return User.objects.select_for_update().filter(pk=pk).first()
 
     @staticmethod
-    def has_admin_role(user: User) -> bool:
-        """Whether the user holds the ``admin`` role."""
-        return user.roles.filter(name=ADMIN_ROLE).exists()
+    def is_admin(user: User) -> bool:
+        """Whether the user may administer smplFrm.
+
+        Django's ``has_perm``: false for a user who is switched off, whatever
+        groups the user is in. Django keeps the answer on the user object, so a
+        user whose groups changed has to be read again to be asked again.
+        """
+        return user.has_perm(ADMIN_PERM)
 
     @staticmethod
     def can_log_in(user: User) -> bool:
@@ -106,13 +143,14 @@ class UserService(BaseService):
     def admin_exists() -> bool:
         """Whether an administrator who can log in exists.
 
-        That is an active user with the ``admin`` role whose password is usable.
+        That is an active user who holds the ``administer`` permission and whose
+        password is usable.
         An account created without a password yet does not count, so a
         first-run setup that stopped half way can be run again. An account
         that is switched off does not count either: it cannot log in.
         """
         return (
-            User.objects.filter(roles__name=ADMIN_ROLE, is_active=True, deleted=False)
+            User.objects.filter(_HOLDS_ADMIN, is_active=True, deleted=False)
             .exclude(password__startswith=UNUSABLE_PASSWORD_PREFIX)
             .exists()
         )
@@ -187,20 +225,20 @@ class UserService(BaseService):
     def passwordless_admins() -> QuerySet[User]:
         """Administrators with no usable password: what a setup that stopped
         after its second step leaves behind."""
-        return User.objects.filter(roles__name=ADMIN_ROLE).filter(
+        return User.objects.filter(_HOLDS_ADMIN).filter(
             password__startswith=UNUSABLE_PASSWORD_PREFIX
         )
 
-    def create_first_admin(self, username: str, grant) -> User:
+    def create_first_admin(self, username: str, setup) -> User:
         """Makes the first administrator, with no password yet.
 
-        Runs as one step: a failure leaves no user, no role and no change to
-        the grant. An administrator left by an earlier setup that stopped
+        Runs as one step: a failure leaves no user, no group and no change to
+        the setup. An administrator left by an earlier setup that stopped
         before a password was set is replaced, so setup can be started again.
 
         Args:
             username: the email address, as sent
-            grant: the setup grant of the caller, which is bound to the new user
+            setup: the setup row of the caller, which is bound to the new user
 
         Raises:
             UsernameInvalidError: the name is not allowed, or another user
@@ -219,8 +257,8 @@ class UserService(BaseService):
                         detail="This email address is already in use."
                     )
                 user = self.create({"username": username})
-                user.roles.add(RoleService().create({"name": ADMIN_ROLE}))
-                SetupService.bind_user(grant, user)
+                user.groups.add(self.admin_group())
+                SetupService.bind_user(setup, user)
         except IntegrityError:
             # Another request took the address between the check and the write.
             raise UsernameInvalidError(
@@ -268,8 +306,8 @@ class UserService(BaseService):
         sessions of the user ended.
 
         Every session of the user ends. When the user is an administrator whose
-        first-run setup never got a password, the setup code and grants left
-        over are removed too, so the state matches a setup that finished.
+        first-run setup never got a password, the setup code left
+        over is removed too, so the state matches a setup that finished.
         """
         # Imported here: both services read users through this service.
         from smplfrm.services.session_service import SessionService

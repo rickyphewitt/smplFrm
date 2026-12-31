@@ -10,8 +10,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from smplfrm import login_lock
-from smplfrm.services.role_service import RoleService
-from smplfrm.models import LoginSession, SetupCode, SetupGrant
+from smplfrm.models import LoginSession, SetupCode
 from smplfrm.services.session_service import SessionService
 from smplfrm.services.setup_service import SetupService
 from smplfrm.services.user_service import UserService
@@ -209,15 +208,13 @@ class TestUnfinishedSetup:
     @pytest.fixture
     def leftover(self):
         admin = User.objects.create_user(username="half@example.com")
-        admin.roles.add(RoleService().create({"name": "admin"}))
-        SetupService().make_code()
-        grant = SetupService().create({})
-        grant.user = admin
-        grant.save()
+        admin.groups.add(UserService.admin_group())
+        setup = SetupService().create({})
+        SetupService.bind_user(setup, admin)
         start_sessions(admin, 1)
         return admin
 
-    def test_the_stored_code_the_grant_and_the_sessions_are_gone(self, leftover):
+    def test_the_stored_code_and_the_sessions_are_gone(self, leftover):
         assert not UserService.admin_exists()
 
         run(leftover.username, NEW, NEW)
@@ -225,13 +222,12 @@ class TestUnfinishedSetup:
         leftover.refresh_from_db()
         assert leftover.check_password(NEW)
         assert not SetupCode.objects.exists()
-        assert not SetupGrant.objects.exists()
         assert sessions_of(leftover) == 0
         assert UserService.admin_exists()
 
     def test_with_no_setup_state_it_still_works_and_does_nothing_extra(self):
         admin = User.objects.create_user(username="half@example.com")
-        admin.roles.add(RoleService().create({"name": "admin"}))
+        admin.groups.add(UserService.admin_group())
 
         run(admin.username, NEW, NEW)
 
@@ -240,12 +236,10 @@ class TestUnfinishedSetup:
 
     def test_a_user_with_a_password_leaves_the_setup_state_alone(self, user):
         SetupService().make_code()
-        SetupService().create({})
 
         run(user.username, NEW, NEW)
 
         assert SetupCode.objects.exists()
-        assert SetupGrant.objects.exists()
 
     def test_the_cleanup_is_part_of_the_same_step_as_the_password(self, leftover):
         with mock.patch.object(

@@ -122,12 +122,12 @@ class SessionRequired(BasePermission):
         raise AuthenticationRequiredError() if admin_exists else SetupRequiredError()
 
 
-class AdminRoleRequired(BasePermission):
-    """The caller's user must hold the ``admin`` role. Put it after
-    ``SessionRequired``, which makes sure there is a user."""
+class AdminRequired(BasePermission):
+    """The caller's user must hold the permission to administer smplFrm. Put it
+    after ``SessionRequired``, which makes sure there is a user."""
 
     def has_permission(self, request, view):
-        if UserService.has_admin_role(request.user):
+        if UserService.is_admin(request.user):
             return True
         raise PermissionDenied("Access denied")
 
@@ -233,7 +233,7 @@ class SessionRouteMixin(StrictQueryMixin):
 __all__ = [
     "AUTHENTICATE_HEADER",
     "SESSION_COOKIE",
-    "AdminRoleRequired",
+    "AdminRequired",
     "CsrfChecked",
     "LoginSessionAuthentication",
     "SessionRequired",

@@ -36,7 +36,6 @@ from smplfrm.views.api.v1 import (
     setups,
     users,
     passwords,
-    roles,
 )
 from smplfrm.views import health
 from smplfrm.views.index_view import IndexView
@@ -81,7 +80,6 @@ api_v1_router.register(
 
 api_v1_router.register(r"sessions", sessions.SessionViewSet, basename="sessions")
 api_v1_router.register(r"users", users.UserViewSet, basename="users")
-api_v1_router.register(r"roles", roles.RoleViewSet, basename="roles")
 
 api_v1_plugins_router = get_plugin_router()
 

@@ -20,7 +20,7 @@ def answer(response):
 
 
 def start_setup(client=None, code=None):
-    """Step 1: a browser trades the code for a grant. Returns (client, response).
+    """Step 1: a browser trades the code for the setup cookie. Returns (client, response).
 
     Makes a code when none is given.
     """
@@ -31,16 +31,18 @@ def start_setup(client=None, code=None):
     response = client.send(
         "post", SETUPS, resource_body("setups", {"setup_code": code})
     )
+    # Kept so a second browser can use the same code, as a second person would.
+    client.setup_code = code
     return client, response
 
 
 def make_first_user(client, username=SETUP_EMAIL):
-    """Step 2: the grant holder makes the account. Returns the response."""
+    """Step 2: the holder of the setup cookie makes the account. Returns the response."""
     return client.send("post", USERS, resource_body("users", {"username": username}))
 
 
 def set_first_password(client, user_id, password=SETUP_PASSWORD, **extra):
-    """Step 3: the grant holder sets the password. Returns the response."""
+    """Step 3: the holder of the setup cookie sets the password. Returns the response."""
     return client.send(
         "put",
         f"{PASSWORDS}/{user_id}",

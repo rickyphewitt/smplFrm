@@ -53,7 +53,7 @@ def test_logged_in_client_is_an_administrator(logged_in_client):
     assert response.status_code == 200
     user = response.wsgi_request.user
     assert user.is_authenticated
-    assert user.roles.filter(name="admin").exists()
+    assert user.has_perm("accounts.administer")
     assert not user.is_staff and not user.is_superuser
 
 
@@ -79,7 +79,7 @@ def test_the_setup_user_and_password_routes_have_their_scopes():
     assert scopes[("PUT", "/api/v1/passwords/{id}")] == USER
 
 
-def test_only_the_two_setup_writes_may_be_called_with_a_setup_grant():
+def test_only_the_two_setup_writes_may_be_called_with_the_setup_cookie():
     """The field says a caller with no login may still make the call. It marks
     the account write and the password write of first-run setup and nothing
     else: reading users stays a plain administrator route."""
@@ -95,11 +95,10 @@ def test_only_the_two_setup_writes_may_be_called_with_a_setup_grant():
     ]
 
 
-def test_the_roles_routes_are_administrator_reads():
-    scopes = {(row.method, row.route): row.scope for row in ROUTES}
-    assert scopes[("GET", "/api/v1/roles")] == ADMIN
-    assert scopes[("GET", "/api/v1/roles/{id}")] == ADMIN
-    assert not [row for row in ROUTES if "/roles" in row.route and row.method != "GET"]
+def test_there_is_no_roles_route():
+    """What a user may do comes from Django's groups and permissions, which have
+    no resource of their own."""
+    assert not [row for row in ROUTES if "/roles" in row.route]
 
 
 def test_every_new_route_is_in_the_manifest_and_nothing_else_is_missing():

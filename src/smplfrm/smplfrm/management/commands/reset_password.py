@@ -9,7 +9,7 @@ already controls the host and the database.
 In one step it sets the password and ends every session of that user, so the
 user is logged out everywhere. It then lifts any lock on the name left by wrong
 passwords. When the user is an administrator whose first-run setup never got a
-password, it also removes the leftover setup code and grants, so the state is
+password, it also removes the leftover setup code, so the state is
 the same as after a normal setup.
 
 The password is asked for twice without echo and is never taken from the

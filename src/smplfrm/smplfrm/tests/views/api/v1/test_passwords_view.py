@@ -11,15 +11,9 @@ from accounts.models import User
 from django.db import DatabaseError
 from django.utils import timezone
 
-from smplfrm.services.role_service import RoleService
-from smplfrm.models import (
-    FrameState,
-    LoginSession,
-    SetupCode,
-    SetupGrant,
-)
+from smplfrm.models import FrameState, LoginSession, SetupCode
 from smplfrm.services.frame_service import COOKIE_NAME, FrameService
-from smplfrm.services.setup_service import GRANT_MAX_CALLS, SetupService
+from smplfrm.services.setup_service import SETUP_MAX_CALLS, SetupService
 from smplfrm.services.user_service import UserService
 from smplfrm.tests.session_client import (
     SessionClient,
@@ -82,7 +76,7 @@ def change(client, user_id, current=OLD, new=NEW, **extra):
 def owner():
     """An administrator who can log in, with a known password."""
     user = User.objects.create_user(username="boss@example.com", password=OLD)
-    user.roles.add(RoleService().create({"name": "admin"}))
+    user.groups.add(UserService.admin_group())
     return user
 
 
@@ -97,7 +91,7 @@ def browser(owner):
 
 @pytest.fixture
 def granted():
-    """A browser that holds a grant and has made the first account."""
+    """A browser that holds the setup cookie and has made the first account."""
     client, response = start_setup()
     assert response.status_code == 201
     user_id = answer(make_first_user(client))["data"]["id"]
@@ -122,13 +116,12 @@ class TestSetTheFirstPassword:
         assert user.check_password(SETUP_PASSWORD)
         assert user.password.startswith("md5$")  # the test hasher, see the fixture
         assert UserService.admin_exists()
-        assert not SetupGrant.objects.exists()
         assert not SetupCode.objects.exists()
         assert "smplfrm_session" not in response.cookies
         assert not LoginSession.objects.exists()
         assert response["Cache-Control"] == "no-store"
 
-    def test_the_grant_cookie_is_cleared(self, granted):
+    def test_the_setup_cookie_is_cleared(self, granted):
         client, user_id = granted
 
         response = set_first_password(client, user_id)
@@ -162,7 +155,7 @@ class TestSetTheFirstPassword:
 
         assert User.objects.get().password.startswith("pbkdf2_sha256$")
 
-    def test_current_password_is_not_accepted_under_a_grant(self, granted):
+    def test_current_password_is_not_accepted_under_the_setup_cookie(self, granted):
         client, user_id = granted
 
         response = client.send("put", f"{PASSWORDS}/{user_id}", change_body(user_id))
@@ -185,10 +178,10 @@ class TestSetTheFirstPassword:
 
         assert error(response)[1] == "password_invalid"
 
-    def test_the_grant_allows_ten_calls_and_the_eleventh_is_refused(self, granted):
+    def test_the_setup_allows_ten_calls_and_the_eleventh_is_refused(self, granted):
         client, user_id = granted
         # One call was spent making the account.
-        for _ in range(GRANT_MAX_CALLS - 1):
+        for _ in range(SETUP_MAX_CALLS - 1):
             assert error(set_first_password(client, user_id, "short"))[1] == (
                 "password_invalid"
             )
@@ -205,7 +198,6 @@ class TestSetTheFirstPassword:
 
         assert response.status_code == 503
         assert not User.objects.get().has_usable_password()
-        assert SetupGrant.objects.exists()
         assert SetupCode.objects.exists()
 
 
@@ -282,37 +274,51 @@ class TestWhoIsAllowed:
 
         assert response.status_code == 401
 
-    def test_with_a_grant_the_csrf_check_is_enforced(self, granted):
+    def test_with_the_setup_cookie_the_csrf_check_is_enforced(self, granted):
         client, user_id = granted
 
         response = set_first_password(client, user_id, token=None)
 
         assert error(response)[:2] == (403, "csrf_failed")
 
-    def test_a_grant_of_a_closed_setup_counts_as_no_grant(self, granted, owner):
+    def test_a_cookie_of_a_closed_setup_counts_as_no_cookie(self, granted, owner):
         client, user_id = granted
 
         response = set_first_password(client, user_id)
 
         assert error(response)[:2] == (401, "authentication_required")
 
-    def test_an_id_that_is_not_the_grants_user_is_forbidden(self, granted):
+    def test_an_id_that_is_not_the_setups_user_is_forbidden(self, granted):
         client, user_id = granted
 
         response = set_first_password(client, "Abcdefgh12345678")
 
         assert error(response) == (403, "forbidden", "Access denied")
 
-    def test_a_grant_with_no_user_yet_is_forbidden(self):
+    def test_a_setup_with_no_user_yet_is_forbidden(self):
         client, _ = start_setup()
 
         response = set_first_password(client, "Abcdefgh12345678")
 
         assert error(response)[:2] == (403, "forbidden")
 
-    def test_the_grant_of_a_replaced_account_is_forbidden(self, granted):
+    def test_the_browser_that_sets_a_password_first_wins_and_the_other_is_refused(
+        self, granted
+    ):
         client_a, id_a = granted
-        client_b, response = start_setup()
+        client_b, response = start_setup(code=client_a.setup_code)
+        assert response.status_code == 201
+
+        assert set_first_password(client_a, id_a).status_code == 200
+
+        # Setup is over, so the other browser's cookie counts as no cookie.
+        response_b = set_first_password(client_b, id_a)
+        assert error(response_b)[:2] == (401, "authentication_required")
+        assert User.objects.get().external_id == id_a
+
+    def test_the_setup_of_a_replaced_account_is_forbidden(self, granted):
+        client_a, id_a = granted
+        client_b, response = start_setup(code=client_a.setup_code)
         assert response.status_code == 201
         id_b = answer(make_first_user(client_b))["data"]["id"]
 
@@ -324,7 +330,7 @@ class TestWhoIsAllowed:
         assert response_b.status_code == 200
         assert User.objects.get().external_id == id_b
 
-    def test_a_grant_cannot_change_the_password_of_a_user_who_can_log_in(
+    def test_the_setup_cookie_cannot_change_the_password_of_a_user_who_can_log_in(
         self, granted, owner
     ):
         client, user_id = granted

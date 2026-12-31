@@ -9,7 +9,7 @@ from accounts.models import User
 from django.core.cache import cache
 from rest_framework.test import APIClient
 
-from smplfrm.services.role_service import RoleService
+from smplfrm.services.user_service import UserService
 from smplfrm.tests.session_client import (
     SESSION_PASSWORD,
     SESSION_USERNAME,
@@ -40,7 +40,7 @@ def logged_in_client(db):
     user = User.objects.create_user(
         username="admin@example.com", password="test-password-not-used"
     )
-    user.roles.add(RoleService().create({"name": "admin"}))
+    user.groups.add(UserService.admin_group())
     client = APIClient()
     client.force_authenticate(user=user)
     return client

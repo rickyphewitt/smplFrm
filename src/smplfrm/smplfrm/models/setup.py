@@ -5,59 +5,42 @@ from smplfrm.models.base import ModelBase, generate_external_id
 
 
 class SetupCode(ModelBase):
-    """The code that proves a person can read the server's log.
+    """First-run setup: the code, the count of wrong codes, and the account
+    being made.
 
-    At most one row exists. Only the SHA-256 hash of the code is stored, in
-    the database and not in a process, so every web worker accepts the same
-    code even though only one process printed it. The row is deleted when
-    first-run setup finishes.
+    At most one row exists, and a new one is made at each start of the server,
+    so everything about a setup that is under way (the lock, the call count,
+    the half-made account) goes with it. The row is deleted when setup
+    finishes, which also ends every setup cookie, because a cookie names the
+    row by ``external_id``.
+
+    Only the SHA-256 hash of the code is stored. It is in the database and not
+    in a process, so every web worker accepts the same code, even though only
+    one process printed it.
     """
 
-    code_hash = models.CharField(max_length=64)
-
-    class Meta:
-        db_table = "setup_code"
-
-
-class SetupFailure(ModelBase):
-    """One wrong setup code, kept so every worker sees the same lock.
-
-    The lock is counted from these rows and not from the cache, so a cache
-    flush does not end it. Making a new setup code, which happens each time the
-    server starts, deletes them. The failure that fills the allowance carries
-    the time the lock ends.
-    """
-
-    locked_until = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        db_table = "setup_failure"
-
-
-class SetupGrant(ModelBase):
-    """Permission to run steps 2 and 3 of first-run setup, held in a cookie.
-
-    A grant is not a login: it opens only the two setup writes and ends when
-    setup finishes or its time is up. Only the SHA-256 hash of the cookie
-    value is stored. ``external_id`` is the public id of the grant, a
-    different random value from the cookie.
-    """
-
+    # Named by the setup cookie, so it must be unique, which the shared base
+    # does not enforce.
     external_id = models.CharField(
         max_length=16, unique=True, default=generate_external_id
     )
-    # Hex SHA-256 of the cookie value. Never serialized or logged.
-    token_hash = models.CharField(max_length=64, unique=True)
-    # Set by step 2. Becomes empty when that user is deleted or replaced by a
-    # later run, which makes this grant useless.
-    user = models.ForeignKey(
+    code_hash = models.CharField(max_length=64)
+    # Wrong codes since ``window_started``. They are raised by one SQL
+    # statement, so several web workers agree on the count.
+    failed_count = models.PositiveSmallIntegerField(default=0)
+    window_started = models.DateTimeField(null=True, blank=True)
+    # While this is in the future, setup refuses every code, the right one
+    # included.
+    locked_until = models.DateTimeField(null=True, blank=True)
+    # The account made by step 2, which step 3 gives its password. Empty again
+    # if that account is deleted or replaced.
+    pending_user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
-        related_name="setup_grants",
+        related_name="+",
     )
-    expires_at = models.DateTimeField()
     # Calls to the two setup writes, counted whether they succeed or not.
     calls = models.PositiveSmallIntegerField(default=0)
 
@@ -66,4 +49,4 @@ class SetupGrant(ModelBase):
         resource_name = "setups"
 
     class Meta:
-        db_table = "setup_grant"
+        db_table = "setup_code"

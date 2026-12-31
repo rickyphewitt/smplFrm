@@ -12,7 +12,7 @@ from django.urls import URLResolver, get_resolver, reverse
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from smplfrm.services.role_service import RoleService
+from smplfrm.services.user_service import UserService
 from smplfrm.models import LibraryFilterRule, Task
 from smplfrm.models.task import TaskType
 from smplfrm.services.frame_service import FrameService
@@ -56,7 +56,7 @@ class TestRelationshipMeta(TestCase):
         # administrator, so this client carries the session cookie of one. Every
         # other route ignores it.
         user = User.objects.create(username="owner@example.com")
-        user.roles.add(RoleService().create({"name": "admin"}))
+        user.groups.add(UserService.admin_group())
         session = SessionService().create(
             {"user": user, "ip": "10.0.0.2", "user_agent": IPHONE}
         )

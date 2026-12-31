@@ -5,8 +5,8 @@ Sets the password of the user named in the address, in one of two ways:
 - A logged-in user changes their own password. The current password is needed
   and counts toward the lock like a wrong login. The change ends every other
   session of the user and gives the caller's session a new cookie value.
-- At the end of first-run setup, the holder of a setup grant sets the password
-  of the account the grant made. No current password is sent. This finishes
+- At the end of first-run setup, the holder of the setup cookie sets the
+  password of the account step 2 made. No current password is sent. This finishes
   setup but logs nobody in; a login is a separate step. A frame that belongs to
   the same browser and is waiting for approval becomes active here.
 
@@ -29,7 +29,7 @@ from smplfrm.jsonapi.exceptions import (
 )
 from smplfrm.models import LoginSession
 from smplfrm.services.session_service import cookie_max_age
-from smplfrm.services.setup_service import SetupGrantStale, SetupService
+from smplfrm.services.setup_service import SetupService, SetupStale
 from smplfrm.services.user_service import MAX_PASSWORD_LENGTH, UserService
 from smplfrm.session_access import (
     CsrfChecked,
@@ -37,12 +37,12 @@ from smplfrm.session_access import (
     set_session_cookie,
 )
 from smplfrm.setup_access import (
-    GrantCallsThrottle,
     OwnPasswordRecord,
-    SessionOrGrantRequired,
+    SessionOrSetupRequired,
+    SetupCallsThrottle,
     UsernameLockThrottle,
     clear_setup_cookie,
-    held_grant,
+    held_setup,
 )
 from smplfrm.throttles import GlobalAnonThrottle, GlobalAuthenticatedThrottle
 from smplfrm.views.serializers.v1.password_serializer import (
@@ -67,12 +67,12 @@ class PasswordView(SessionRouteMixin, APIView):
     # The view checks the type and the id itself, to answer with a stable 400
     # instead of the generic 409.
     defer_type_validation = True
-    permission_classes = [SessionOrGrantRequired, CsrfChecked, OwnPasswordRecord]
+    permission_classes = [SessionOrSetupRequired, CsrfChecked, OwnPasswordRecord]
     throttle_classes = [
         GlobalAnonThrottle,
         GlobalAuthenticatedThrottle,
         UsernameLockThrottle,
-        GrantCallsThrottle,
+        SetupCallsThrottle,
     ]
 
     def put(self, request, external_id):
@@ -163,13 +163,13 @@ class PasswordView(SessionRouteMixin, APIView):
 
     @staticmethod
     def _set_first(request, new_password):
-        """The holder of a setup grant sets the first password."""
-        grant = held_grant(request)
+        """The holder of the setup cookie sets the first password."""
+        setup = held_setup(request)
         try:
             user = SetupService().complete(
-                grant, new_password, getattr(request, "frame", None)
+                setup, new_password, getattr(request, "frame", None)
             )
-        except SetupGrantStale:
+        except SetupStale:
             raise PermissionDenied("Access denied") from None
         response = Response(
             PasswordSerializer(PasswordResource(user)).data,

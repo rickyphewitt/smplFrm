@@ -1,18 +1,19 @@
 """Users: make the first account (setup step 2), list and read users.
 
-Making a user works only for the holder of a setup grant. Reading needs a login.
+Making a user works only for the holder of the setup cookie. Reading needs a
+login.
 """
 
 import json
 
 import pytest
-from accounts.models import Role, User
+from django.contrib.auth.models import Group
+from accounts.models import User
 from django.db import DatabaseError
 from unittest import mock
 
-from smplfrm.models import LoginSession, SetupGrant
-from smplfrm.services.role_service import RoleService
-from smplfrm.services.setup_service import GRANT_MAX_CALLS
+from smplfrm.models import LoginSession, SetupCode
+from smplfrm.services.setup_service import SETUP_MAX_CALLS, SetupService
 from smplfrm.services.user_service import UserService
 from smplfrm.tests.session_client import (
     SessionClient,
@@ -35,11 +36,6 @@ def _fast_password_hashing(settings):
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 
 
-def admin_role_id():
-    """The public id of the administrator role."""
-    return RoleService().create({"name": "admin"}).external_id
-
-
 def error(response):
     errors = json.loads(response.content)["errors"]
     assert len(errors) == 1
@@ -48,7 +44,7 @@ def error(response):
 
 @pytest.fixture
 def granted():
-    """A browser that holds a setup grant."""
+    """A browser that holds the setup cookie."""
     client, response = start_setup()
     assert response.status_code == 201
     return client
@@ -78,13 +74,15 @@ class TestMakeTheFirstAccount:
         document = answer(response)["data"]
         assert document["type"] == "users"
         assert len(document["id"]) == 16
-        assert document["attributes"] == {"username": SETUP_EMAIL}
-        assert document["relationships"] == {
-            "roles": {"data": [{"type": "roles", "id": admin_role_id()}]}
+        assert document["attributes"] == {
+            "username": SETUP_EMAIL,
+            "groups": ["admin"],
         }
+        assert "relationships" not in document
         user = User.objects.get(external_id=document["id"])
         assert not user.has_usable_password()
-        assert user.roles.filter(name="admin").exists()
+        assert list(user.groups.values_list("name", flat=True)) == ["admin"]
+        assert user.has_perm("accounts.administer")
         assert not UserService.admin_exists()
         assert response["Cache-Control"] == "no-store"
         assert "smplfrm_session" not in response.cookies
@@ -119,11 +117,11 @@ class TestMakeTheFirstAccount:
         user = User.objects.get()
         assert not user.is_staff and not user.is_superuser
 
-    def test_the_grant_is_bound_to_the_new_user(self, granted):
+    def test_the_setup_is_bound_to_the_new_user(self, granted):
         response = make_first_user(granted)
 
-        grant = SetupGrant.objects.get()
-        assert grant.user.external_id == answer(response)["data"]["id"]
+        setup = SetupCode.objects.get()
+        assert setup.pending_user.external_id == answer(response)["data"]["id"]
 
     @pytest.mark.parametrize(
         "username",
@@ -180,20 +178,20 @@ class TestMakeTheFirstAccount:
         assert first != second
         assert User.objects.count() == 1
         assert User.objects.get().external_id == second
-        assert SetupGrant.objects.get().user.external_id == second
+        assert SetupCode.objects.get().pending_user.external_id == second
 
     def test_the_replaced_account_can_use_its_own_address_again(self, granted):
         make_first_user(granted)
 
         assert make_first_user(granted).status_code == 201
 
-    def test_a_failure_leaves_no_user_and_no_role(self, granted):
-        with mock.patch.object(RoleService, "create", side_effect=DatabaseError):
+    def test_a_failure_leaves_no_user_and_no_group(self, granted):
+        with mock.patch.object(UserService, "admin_group", side_effect=DatabaseError):
             response = make_first_user(granted)
 
         assert response.status_code == 503
         assert not User.objects.exists()
-        assert SetupGrant.objects.get().user is None
+        assert SetupCode.objects.get().pending_user is None
 
     def test_a_refused_second_run_keeps_the_first_account(self, granted, email_user):
         make_first_user(granted, "left@example.com")
@@ -203,16 +201,13 @@ class TestMakeTheFirstAccount:
         assert response.status_code == 400
         assert User.objects.filter(username="left@example.com").exists()
 
-    def test_the_role_cannot_be_sent(self, granted):
+    def test_a_group_cannot_be_sent(self, granted):
         response = granted.send(
             "post",
             USERS,
             resource_body(
                 "users",
-                {"username": SETUP_EMAIL},
-                relationships={
-                    "roles": {"data": [{"type": "roles", "id": admin_role_id()}]}
-                },
+                {"username": SETUP_EMAIL, "groups": ["admin"]},
             ),
         )
 
@@ -234,16 +229,18 @@ class TestMakeTheFirstAccount:
         )
 
     def test_the_grant_allows_ten_calls_and_the_eleventh_is_refused(self, granted):
-        for _ in range(GRANT_MAX_CALLS):
+        for _ in range(SETUP_MAX_CALLS):
             assert make_first_user(granted).status_code == 201
 
         response = make_first_user(granted)
 
         assert error(response)[:2] == (429, "rate_limited")
-        assert 0 < int(response["Retry-After"]) <= 1800
+        # The count lasts until setup finishes or the server starts again,
+        # so there is no time to wait.
+        assert "Retry-After" not in response
 
     def test_a_refused_call_counts_too(self, granted):
-        for _ in range(GRANT_MAX_CALLS):
+        for _ in range(SETUP_MAX_CALLS):
             assert make_first_user(granted, "nope").status_code == 400
 
         assert error(make_first_user(granted))[1] == "rate_limited"
@@ -256,26 +253,53 @@ class TestWithoutAGrant:
 
         assert error(make_first_user(client)) == (403, "forbidden", "Access denied")
 
-    def test_a_made_up_grant_is_forbidden(self):
+    def test_a_made_up_cookie_is_forbidden(self):
         client = SessionClient()
         client.fetch_csrf_cookie()
         client.cookies["smplfrm_setup"] = "x" * 43
 
         assert error(make_first_user(client))[1] == "forbidden"
 
-    def test_an_expired_grant_is_forbidden(self, granted):
+    def test_an_old_cookie_is_forbidden(self, granted):
         from datetime import timedelta
 
         from django.utils import timezone
 
-        SetupGrant.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        moment = timezone.now() + timedelta(minutes=31)
+        with mock.patch("time.time", return_value=moment.timestamp()):
+            assert error(make_first_user(granted))[1] == "forbidden"
+
+    def test_a_cookie_signed_with_another_key_is_forbidden(self, granted):
+        from django.core import signing
+
+        setup = SetupCode.objects.get()
+        forged = signing.TimestampSigner(key="not the key", salt="smplfrm.setup").sign(
+            setup.external_id
+        )
+        granted.cookies["smplfrm_setup"] = forged
 
         assert error(make_first_user(granted))[1] == "forbidden"
 
-    def test_a_grant_of_a_finished_setup_is_forbidden(self, granted):
+    def test_a_cookie_with_a_changed_id_is_forbidden(self, granted):
+        value = granted.cookies["smplfrm_setup"].value
+        granted.cookies["smplfrm_setup"] = "Abcdefgh12345678" + value[16:]
+
+        assert error(make_first_user(granted))[1] == "forbidden"
+
+    def test_an_unsigned_cookie_that_is_just_the_id_is_forbidden(self, granted):
+        granted.cookies["smplfrm_setup"] = SetupCode.objects.get().external_id
+
+        assert error(make_first_user(granted))[1] == "forbidden"
+
+    def test_a_cookie_of_a_setup_that_ended_is_forbidden(self, granted):
+        SetupService().make_code()
+
+        assert error(make_first_user(granted))[1] == "forbidden"
+
+    def test_a_cookie_of_a_finished_setup_is_forbidden(self, granted):
         # Setup finished some other way: an administrator can log in now.
         admin = User.objects.create_user(username="a@example.com", password="x" * 14)
-        admin.roles.add(RoleService().create({"name": "admin"}))
+        admin.groups.add(UserService.admin_group())
 
         assert error(make_first_user(granted))[1] == "forbidden"
         assert User.objects.count() == 1
@@ -288,7 +312,7 @@ class TestWithoutAGrant:
         )
         assert User.objects.count() == 1
 
-    def test_a_frame_cookie_is_not_a_grant(self):
+    def test_a_frame_cookie_is_not_the_setup_cookie(self):
         from smplfrm.services.frame_service import COOKIE_NAME, FrameService
 
         _, credential = FrameService().register("Browser", "10.0.0.1")
@@ -324,15 +348,13 @@ class TestReadUsers:
         assert response.status_code == 200
         body = json.loads(response.content)
         assert [row["attributes"] for row in body["data"]] == [
-            {"username": SETUP_EMAIL}
+            {"username": SETUP_EMAIL, "groups": ["admin"]}
         ]
-        assert body["data"][0]["relationships"] == {
-            "roles": {"data": [{"type": "roles", "id": admin_role_id()}]}
-        }
+        assert "relationships" not in body["data"][0]
         assert "pagination" in body["meta"]
         assert response["Cache-Control"] == "no-store"
 
-    def test_a_user_without_the_admin_role_cannot_read_the_list(self, email_user):
+    def test_a_user_who_may_not_administer_cannot_read_the_list(self, email_user):
         client = SessionClient()
         client.login()
 
@@ -340,7 +362,7 @@ class TestReadUsers:
 
         assert error(response) == (403, "forbidden", "Access denied")
 
-    def test_a_user_reads_their_own_record_and_the_roles_are_empty(self, email_user):
+    def test_a_user_reads_their_own_record_and_the_groups_are_empty(self, email_user):
         client = SessionClient()
         client.login()
 
@@ -352,18 +374,16 @@ class TestReadUsers:
         assert response.status_code == 200
         document = json.loads(response.content)["data"]
         assert document["id"] == email_user.external_id
-        assert document["relationships"]["roles"]["data"] == []
+        assert document["attributes"]["groups"] == []
 
-    def test_after_the_four_steps_the_detail_lists_the_admin_role(self, admin_browser):
+    def test_after_the_four_steps_the_detail_lists_the_admin_group(self, admin_browser):
         user = User.objects.get()
 
         response = admin_browser.get(
             f"/api/v1/users/{user.external_id}", HTTP_ACCEPT="application/vnd.api+json"
         )
 
-        assert json.loads(response.content)["data"]["relationships"]["roles"][
-            "data"
-        ] == [{"type": "roles", "id": admin_role_id()}]
+        assert json.loads(response.content)["data"]["attributes"]["groups"] == ["admin"]
 
     def test_a_user_cannot_read_another_user(self, email_user):
         other = User.objects.create_user(username="two@example.com", password="x" * 14)
@@ -392,16 +412,17 @@ class TestReadUsers:
 
         assert error(response)[:2] == (403, "forbidden")
 
-    def test_a_role_that_is_not_in_the_list_is_not_shown(self, admin_browser):
+    def test_every_group_of_the_user_is_listed_by_name(self, admin_browser):
         user = User.objects.get()
-        user.roles.add(Role.objects.create(name="visitors"))
+        user.groups.add(Group.objects.create(name="visitors"))
 
         response = admin_browser.get(
             f"/api/v1/users/{user.external_id}", HTTP_ACCEPT="application/vnd.api+json"
         )
 
-        roles = json.loads(response.content)["data"]["relationships"]["roles"]["data"]
-        assert roles == [{"type": "roles", "id": admin_role_id()}]
+        document = json.loads(response.content)["data"]
+        assert document["attributes"]["groups"] == ["admin", "visitors"]
+        assert "relationships" not in document
 
     def test_no_login_is_a_401_that_says_setup_is_needed(self):
         client = SessionClient()
@@ -449,7 +470,7 @@ class TestReadUsers:
             admin_browser.get("/api/v1/users?page[number]=1", **accept).status_code
             == 200
         )
-        for query in ["sort=username", "include=roles", "filter[role]=admin", "x=1"]:
+        for query in ["sort=username", "include=groups", "filter[role]=admin", "x=1"]:
             response = admin_browser.get(f"/api/v1/users?{query}", **accept)
             assert error(response)[:2] == (400, "invalid_query_parameter"), query
 

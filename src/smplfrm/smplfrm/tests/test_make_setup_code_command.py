@@ -8,7 +8,7 @@ import pytest
 from accounts.models import User
 from django.core.management import call_command
 
-from smplfrm.services.role_service import RoleService
+from smplfrm.services.user_service import UserService
 from smplfrm.models import SetupCode
 from smplfrm.tests.session_client import SessionClient, resource_body
 
@@ -68,7 +68,7 @@ def test_the_database_keeps_only_a_hash():
 
 def test_once_an_administrator_can_log_in_no_code_is_made():
     admin = User.objects.create_user(username="a@example.com", password="x" * 14)
-    admin.roles.add(RoleService().create({"name": "admin"}))
+    admin.groups.add(UserService.admin_group())
 
     text = start()
 
@@ -78,7 +78,7 @@ def test_once_an_administrator_can_log_in_no_code_is_made():
 
 def test_an_administrator_with_no_password_does_not_stop_the_code():
     admin = User.objects.create_user(username="a@example.com")
-    admin.roles.add(RoleService().create({"name": "admin"}))
+    admin.groups.add(UserService.admin_group())
 
     assert CODE_LINE.search(start())
 

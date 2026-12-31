@@ -30,10 +30,19 @@ env:
   # "Copy tags to the old image name (transition)" below, and the old-name
   # rollback command in CONTRIBUTING.md ("Upgrade tests").
   OLD_IMAGE: dke39vsh3gghs/smplfrm
-  # The commit the frame run of upgrade_test starts from: the last one before
-  # first-run setup existed, when every frame read photos with no approval. No
-  # release tag has the frame tables, so that run builds this commit instead of
-  # pulling a release. Never move it: the run is about this exact upgrade.
+  # Temporary. The commit the frame run of upgrade_test starts from: the last
+  # one before first-run setup existed, when every frame read photos with no
+  # approval. No release has the frame tables yet, so that run builds this
+  # commit instead of pulling a release. Never move it: the run is about this
+  # exact upgrade. To end it, once any release has the frame tables: delete
+  # FRAME_START_COMMIT, the two steps "Check out the start commit of the frame
+  # run" and "Build the start image of the frame run" below, and the longer
+  # timeout-minutes of upgrade_test; point the `frames` entry of the matrix at
+  # that release with `from:` (and add the release to START_IMAGES) like the
+  # other legs, delete the `frames` line of "Run the upgrade test", make
+  # scripts/upgrade_test.py seed the two frames for a release start too (only
+  # --from-image does today) and then drop --from-image, and delete the
+  # frame-run text in CONTRIBUTING.md ("Upgrade tests").
   FRAME_START_COMMIT: 35c536e1d2f85fd045521b6fb581fc3d0ae36c46
 
 jobs:

@@ -1,18 +1,18 @@
-"""First-run setup, step 1: trade the setup code for a grant (POST /setups).
+"""First-run setup, step 1: trade the setup code for the cookie (POST /setups).
 
 The route is held to the rules a browser is: the CSRF token is enforced.
 """
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest import mock
 
 import pytest
 from django.db import DatabaseError
 from django.utils import timezone
 
-from smplfrm.services.role_service import RoleService
-from smplfrm.models import LoginSession, SetupCode, SetupFailure, SetupGrant
+from smplfrm.services.user_service import UserService
+from smplfrm.models import LoginSession, SetupCode
 from smplfrm.services.setup_service import SetupService
 from smplfrm.tests.session_client import SessionClient, resource_body
 from smplfrm.tests.setup_flow import (
@@ -82,23 +82,28 @@ class TestRightCode:
 
         assert response.cookies["smplfrm_setup"]["secure"]
 
-    def test_only_a_hash_of_the_cookie_value_is_stored(self, browser, code):
+    def test_the_cookie_is_signed_and_names_the_setup_by_its_public_id(
+        self, browser, code
+    ):
         response = send_code(browser, code)
 
         value = response.cookies["smplfrm_setup"].value
-        grant = SetupGrant.objects.get()
-        assert grant.token_hash != value
-        assert value not in grant.token_hash
-        assert grant.external_id != value
+        setup = SetupCode.objects.get()
+        public_id, _time, signature = value.split(":")
+        assert public_id == setup.external_id
+        assert signature
+        assert json.loads(response.content)["data"]["id"] == setup.external_id
+        # Nothing about the cookie is stored: the row holds no cookie value.
+        assert value not in str(list(SetupCode.objects.values()))
 
-    def test_the_answer_shows_when_the_grant_ends(self, browser, code):
+    def test_the_answer_shows_when_the_cookie_stops_working(self, browser, code):
         before = timezone.now()
 
         response = send_code(browser, code)
 
-        expires = SetupGrant.objects.get().expires_at
+        shown = json.loads(response.content)["data"]["attributes"]["expires"]
+        expires = datetime.fromisoformat(shown)
         assert before + timedelta(minutes=29) < expires < before + timedelta(minutes=31)
-        assert json.loads(response.content)["data"]["attributes"]["expires"]
 
     def test_the_csrf_value_is_not_changed(self, browser, code):
         token = browser.csrf_token
@@ -113,11 +118,7 @@ class TestRightCode:
         second = send_code(browser, code)
 
         assert first.status_code == second.status_code == 201
-        assert SetupGrant.objects.count() == 2
-        assert (
-            first.cookies["smplfrm_setup"].value
-            != second.cookies["smplfrm_setup"].value
-        )
+        assert SetupCode.objects.count() == 1
 
     def test_case_spaces_and_dashes_do_not_matter(self, browser, code):
         typed = f" {code[:4].lower()}-{code[4:].lower()} "
@@ -150,7 +151,6 @@ class TestWrongCode:
         )
         pointer = json.loads(response.content)["errors"][0]["source"]["pointer"]
         assert pointer == "/data/attributes/setup_code"
-        assert not SetupGrant.objects.exists()
         assert "smplfrm_setup" not in response.cookies
 
     def test_no_code_stored_is_a_wrong_code(self, browser):
@@ -180,7 +180,7 @@ class TestLock:
         assert error(response)[:2] == (429, "rate_limited")
         assert error(response)[2] == "Request was throttled."
         assert response["Retry-After"] == "900"
-        assert not SetupGrant.objects.exists()
+        assert "smplfrm_setup" not in response.cookies
 
     def test_four_wrong_codes_do_not_lock(self, browser, code):
         self.wrong(browser, 4)
@@ -191,8 +191,7 @@ class TestLock:
         self, browser, code
     ):
         self.wrong(browser, 5)
-        fifth = SetupFailure.objects.exclude(locked_until=None).get()
-        ends = fifth.locked_until
+        ends = SetupCode.objects.get().locked_until
 
         later = send_code_at(browser, code, ends - timedelta(seconds=600))
         assert later["Retry-After"] == "600"
@@ -206,7 +205,12 @@ class TestLock:
 
         newer = SetupService().make_code()
 
-        assert not SetupFailure.objects.exists()
+        fresh = SetupCode.objects.get()
+        assert (fresh.failed_count, fresh.window_started, fresh.locked_until) == (
+            0,
+            None,
+            None,
+        )
         assert send_code(browser, newer).status_code == 201
 
     def test_a_start_forgets_wrong_codes_that_did_not_lock_yet(self, browser, code):
@@ -227,11 +231,50 @@ class TestLock:
 
     def test_wrong_codes_older_than_the_window_do_not_count(self, browser, code):
         self.wrong(browser, 4)
-        SetupFailure.objects.update(created=timezone.now() - timedelta(minutes=16))
+        SetupCode.objects.update(window_started=timezone.now() - timedelta(minutes=16))
 
         self.wrong(browser, 4)
 
         assert send_code(browser, code).status_code == 201
+
+    def test_the_window_runs_from_the_first_wrong_code(self, browser, code):
+        start = timezone.now()
+        for minutes in [0, 5, 10, 14, 14.5]:
+            moment = start + timedelta(minutes=minutes)
+            with mock.patch("django.utils.timezone.now", return_value=moment):
+                assert error(send_code(browser, "WRONGCOD"))[1] == "setup_code_invalid"
+
+        later = start + timedelta(minutes=14.6)
+        assert send_code_at(browser, code, later).status_code == 429
+
+    def test_five_wrong_codes_spread_over_more_than_the_window_do_not_lock(
+        self, browser, code
+    ):
+        start = timezone.now()
+        for minutes in [0, 8, 16, 17, 18]:
+            moment = start + timedelta(minutes=minutes)
+            with mock.patch("django.utils.timezone.now", return_value=moment):
+                assert error(send_code(browser, "WRONGCOD"))[1] == "setup_code_invalid"
+
+        assert (
+            send_code_at(browser, code, start + timedelta(minutes=19)).status_code
+            == 201
+        )
+
+    def test_the_count_is_raised_by_one_statement_and_never_loses_a_code(
+        self, browser, code
+    ):
+        from smplfrm.services.setup_service import SetupService
+
+        service = SetupService()
+        for _ in range(3):
+            service._record_failure()
+
+        # Another worker that read the row before these counts still adds to it.
+        stale = SetupCode.objects.get()
+        service._record_failure()
+        assert stale.failed_count == 3
+        assert SetupCode.objects.get().failed_count == 4
 
     def test_a_lock_does_not_touch_display_requests(self, browser, code):
         self.wrong(browser, 5)
@@ -260,8 +303,8 @@ class TestClosed:
         assert error(response) == (403, "forbidden", "Access denied")
 
     def test_a_closed_setup_answers_before_the_lock(self, browser, code, email_user):
-        SetupFailure.objects.create(locked_until=timezone.now() + timedelta(minutes=5))
-        email_user.roles.add(RoleService().create({"name": "admin"}))
+        SetupCode.objects.update(locked_until=timezone.now() + timedelta(minutes=5))
+        email_user.groups.add(UserService.admin_group())
 
         assert error(send_code(browser, code))[1] == "forbidden"
 
@@ -269,7 +312,7 @@ class TestClosed:
         self, browser, code, django_user_model
     ):
         user = django_user_model.objects.create_user(username="half@example.com")
-        user.roles.add(RoleService().create({"name": "admin"}))
+        user.groups.add(UserService.admin_group())
 
         assert send_code(browser, code).status_code == 201
 
@@ -336,7 +379,7 @@ class TestBody:
         item = json.loads(response.content)["errors"][0]
         assert item["code"] == "validation_error"
         assert item["source"]["pointer"] == pointer
-        assert not SetupFailure.objects.exists()
+        assert SetupCode.objects.get().failed_count == 0
 
     def test_an_id_in_the_body_is_refused(self, browser, code):
         response = browser.send(

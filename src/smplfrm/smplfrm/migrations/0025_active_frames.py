@@ -2,12 +2,6 @@ from django.db import migrations
 from django.utils import timezone
 
 
-def make_admin_role(apps, schema_editor):
-    """Creates the ``admin`` role, which the first account is given at setup."""
-    Role = apps.get_model("accounts", "Role")
-    Role.objects.get_or_create(name="admin")
-
-
 def approve_live_pending_frames(apps, schema_editor):
     """Makes every live frame that is still pending active.
 
@@ -44,13 +38,11 @@ def approve_live_pending_frames(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("smplfrm", "0024_setup_tables"),
-        ("accounts", "0002_role"),
+        ("smplfrm", "0024_setup_code"),
     ]
 
     operations = [
-        # Going back leaves the role and the frames as they are: an approved
-        # frame cannot be told from one that was approved by hand.
-        migrations.RunPython(make_admin_role, migrations.RunPython.noop),
+        # Going back leaves the frames as they are: an approved frame cannot be
+        # told from one that was approved by hand.
         migrations.RunPython(approve_live_pending_frames, migrations.RunPython.noop),
     ]
