@@ -78,6 +78,19 @@ class TestCode:
         assert service.redeem("ABCDEFGH") is None
 
 
+class TestStartClearsTheLock:
+    def test_making_a_code_deletes_the_wrong_codes_and_the_lock(self, service):
+        service.make_code()
+        for _ in range(5):
+            service._record_failure()
+        assert service.lock_seconds_left() > 0
+
+        service.make_code()
+
+        assert service.lock_seconds_left() == 0
+        assert not SetupFailure.objects.exists()
+
+
 class TestLock:
     def fail(self, service, times, now=None):
         for _ in range(times):
@@ -186,3 +199,81 @@ def test_seconds_until_rounds_up_and_never_goes_below_zero():
 
     assert seconds_until(now + timedelta(seconds=1.2), now) == 2
     assert seconds_until(now - timedelta(seconds=5), now) == 0
+
+
+class TestBindAndComplete:
+    NEW = "a brand new passphrase here"
+
+    def made_user(self, service, name="a@example.com"):
+        from smplfrm.services.user_service import UserService
+
+        grant = service.create({})
+        user = UserService().create_first_admin(name, grant)
+        grant.refresh_from_db()
+        return grant, user
+
+    def test_binding_ties_the_grant_to_the_account(self, service):
+        from smplfrm.services.user_service import UserService
+
+        grant = service.create({})
+        user = UserService().create({"username": "a@example.com"})
+
+        service.bind_user(grant, user)
+
+        grant.refresh_from_db()
+        assert grant.user_id == user.pk
+
+    def test_completing_sets_the_password_and_closes_setup(self, service):
+        grant, user = self.made_user(service)
+        service.make_code()
+
+        done = service.complete(grant, self.NEW)
+
+        assert done.pk == user.pk
+        user.refresh_from_db()
+        assert user.check_password(self.NEW)
+        assert not SetupGrant.objects.exists()
+        assert not SetupCode.objects.exists()
+
+    def test_completing_approves_a_pending_frame_and_leaves_a_blocked_one(
+        self, service
+    ):
+        from smplfrm.models import FrameState
+        from smplfrm.services.frame_service import FrameService
+
+        pending, _ = FrameService().register("Browser", "10.0.0.1")
+        blocked, _ = FrameService().register("Browser", "10.0.0.2")
+        FrameState.objects.create(frame=blocked, state=FrameState.STATE_BLOCKED)
+        grant, _ = self.made_user(service)
+        service.complete(grant, self.NEW, pending)
+        grant, _ = self.made_user(service, "b@example.com")
+        service.complete(grant, self.NEW + "2", blocked)
+
+        assert FrameState.objects.filter(
+            frame=pending
+        ).newest_first().first().state == (FrameState.STATE_ACTIVE)
+        assert FrameState.objects.filter(
+            frame=blocked
+        ).newest_first().first().state == (FrameState.STATE_BLOCKED)
+
+    def test_a_weak_password_is_refused_before_anything_changes(self, service):
+        from smplfrm.jsonapi.exceptions import PasswordInvalidError
+
+        grant, user = self.made_user(service)
+
+        with pytest.raises(PasswordInvalidError):
+            service.complete(grant, "short")
+
+        assert SetupGrant.objects.exists()
+        user.refresh_from_db()
+        assert not user.has_usable_password()
+
+    def test_a_grant_whose_account_was_replaced_is_refused(self, service):
+        from smplfrm.services.setup_service import SetupGrantStale
+
+        grant, user = self.made_user(service)
+        user.delete()
+        grant.refresh_from_db()
+
+        with pytest.raises(SetupGrantStale):
+            service.complete(grant, self.NEW)

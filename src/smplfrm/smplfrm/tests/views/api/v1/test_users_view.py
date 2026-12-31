@@ -12,6 +12,7 @@ from django.db import DatabaseError
 from unittest import mock
 
 from smplfrm.models import LoginSession, SetupGrant
+from smplfrm.services.role_service import RoleService
 from smplfrm.services.setup_service import GRANT_MAX_CALLS
 from smplfrm.services.user_service import UserService
 from smplfrm.tests.session_client import (
@@ -33,6 +34,11 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture(autouse=True)
 def _fast_password_hashing(settings):
     settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
+def admin_role_id():
+    """The public id of the administrator role."""
+    return RoleService().create({"name": "admin"}).external_id
 
 
 def error(response):
@@ -75,7 +81,7 @@ class TestMakeTheFirstAccount:
         assert len(document["id"]) == 16
         assert document["attributes"] == {"username": SETUP_EMAIL}
         assert document["relationships"] == {
-            "roles": {"data": [{"type": "roles", "id": "admin"}]}
+            "roles": {"data": [{"type": "roles", "id": admin_role_id()}]}
         }
         user = User.objects.get(external_id=document["id"])
         assert not user.has_usable_password()
@@ -207,7 +213,9 @@ class TestMakeTheFirstAccount:
             resource_body(
                 "users",
                 {"username": SETUP_EMAIL},
-                relationships={"roles": {"data": [{"type": "roles", "id": "admin"}]}},
+                relationships={
+                    "roles": {"data": [{"type": "roles", "id": admin_role_id()}]}
+                },
             ),
         )
 
@@ -322,7 +330,7 @@ class TestReadUsers:
             {"username": SETUP_EMAIL}
         ]
         assert body["data"][0]["relationships"] == {
-            "roles": {"data": [{"type": "roles", "id": "admin"}]}
+            "roles": {"data": [{"type": "roles", "id": admin_role_id()}]}
         }
         assert "pagination" in body["meta"]
         assert response["Cache-Control"] == "no-store"
@@ -358,7 +366,7 @@ class TestReadUsers:
 
         assert json.loads(response.content)["data"]["relationships"]["roles"][
             "data"
-        ] == [{"type": "roles", "id": "admin"}]
+        ] == [{"type": "roles", "id": admin_role_id()}]
 
     def test_a_user_cannot_read_another_user(self, email_user):
         other = User.objects.create_user(username="two@example.com", password="x" * 14)
@@ -396,7 +404,7 @@ class TestReadUsers:
         )
 
         roles = json.loads(response.content)["data"]["relationships"]["roles"]["data"]
-        assert roles == [{"type": "roles", "id": "admin"}]
+        assert roles == [{"type": "roles", "id": admin_role_id()}]
 
     def test_no_login_is_a_401_that_says_setup_is_needed(self):
         client = SessionClient()

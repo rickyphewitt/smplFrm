@@ -19,12 +19,9 @@ command line.
 from getpass import getpass
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
 
 from smplfrm import login_lock
 from smplfrm.jsonapi.exceptions import PasswordInvalidError
-from smplfrm.services.session_service import SessionService
-from smplfrm.services.setup_service import SetupService
 from smplfrm.services.user_service import UserService
 
 
@@ -52,15 +49,7 @@ class Command(BaseCommand):
         except PasswordInvalidError as e:
             raise CommandError(str(e.detail)) from None
 
-        with transaction.atomic():
-            # Looked at before the password is set: afterwards the account is
-            # no longer a leftover of a setup that stopped half way.
-            unfinished_setup = UserService.passwordless_admins().filter(pk=user.pk)
-            was_unfinished = unfinished_setup.exists()
-            UserService.set_password(user, first)
-            SessionService.end_others(user)
-            if was_unfinished:
-                SetupService.finish()
+        UserService().reset_password(user, first)
 
         try:
             login_lock.clear_lock(user.username)

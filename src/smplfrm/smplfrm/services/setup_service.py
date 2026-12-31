@@ -6,13 +6,14 @@ trades it for a grant, a cookie that lets the same browser create the first
 account and set its password. A grant is not a login.
 
 Everything is kept in the database. The web server runs several worker
-processes, and a restart must neither lose a grant nor reset the count of wrong
-codes. Only hashes of the code and of the grant's cookie value are stored, and
+processes, and a grant or the count of wrong codes must be the same in all of
+them. Only hashes of the code and of the grant's cookie value are stored, and
 nothing here logs either value.
 """
 
 import hashlib
 import hmac
+import logging
 import math
 import secrets
 from datetime import timedelta
@@ -24,6 +25,11 @@ from django.utils import timezone
 
 from smplfrm.models import SetupCode, SetupFailure, SetupGrant
 from smplfrm.services.base_service import BaseService
+from smplfrm.services.exceptions import ServiceError
+from smplfrm.services.frame_service import FrameService
+from smplfrm.services.user_service import UserService
+
+logger = logging.getLogger(__name__)
 
 # No 0, O, 1 or I: the code is read from a log and typed by hand.
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -38,6 +44,13 @@ GRANT_MAX_CALLS = 10
 LOCK_AFTER_FAILURES = 5
 LOCK_WINDOW = timedelta(minutes=15)
 LOCK_LENGTH = timedelta(minutes=15)
+
+
+class SetupGrantStale(ServiceError):
+    """The grant no longer has an account: another setup replaced it."""
+
+    code = "forbidden"
+    detail = "Access denied"
 
 
 def hash_secret(value: str) -> str:
@@ -106,13 +119,16 @@ class SetupService(BaseService):
     def make_code(self) -> str:
         """Makes a new setup code and returns it.
 
-        The old code stops working. Wrong guesses already counted stay
-        counted, so starting the server again is not a way to reset the lock.
-        This is the one time the code exists in plain text.
+        The old code stops working and the wrong guesses counted so far are
+        forgotten, so a lock ends when the server starts again. Whoever can
+        start it can already read the new code in its log, so this gives a
+        guesser nothing, and it means a stranger who keeps the lock on cannot
+        keep the owner out. This is the one time the code exists in plain text.
         """
         code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
         with transaction.atomic():
             SetupCode.objects.all().delete()
+            SetupFailure.objects.all().delete()
             SetupCode.objects.create(code_hash=hash_secret(code))
         return code
 
@@ -148,6 +164,55 @@ class SetupService(BaseService):
         if recent >= LOCK_AFTER_FAILURES:
             failure.locked_until = now + LOCK_LENGTH
             failure.save(update_fields=["locked_until", "updated"])
+            # There is no account in setup, so no user to name.
+            logger.info(
+                "Setup code lock started: user=unknown wrong_codes=%d "
+                "locked_for_minutes=%d",
+                recent,
+                LOCK_LENGTH.total_seconds() // 60,
+            )
+
+    @staticmethod
+    def bind_user(grant: SetupGrant, user) -> None:
+        """Ties a grant to the account it made, so only that account's
+        password can be set with it."""
+        grant.user = user
+        grant.save(update_fields=["user", "updated"])
+
+    def complete(self, grant: SetupGrant, password: str, frame=None):
+        """Finishes setup: sets the first password and closes setup.
+
+        One step: the password is stored, the setup code and every grant are
+        removed, and the frame of the browser that did setup, if it is waiting
+        for approval, becomes active. Without that the browser would land on a
+        pairing card with nobody able to approve it. A blocked frame stays
+        blocked. A failure leaves setup open.
+
+        Args:
+            grant: the caller's grant
+            password: the new password, as sent and already trimmed
+            frame: the frame named by the caller's frame cookie, or None
+
+        Returns:
+            The user whose password was set.
+
+        Raises:
+            PasswordInvalidError: the password breaks the rules
+            SetupGrantStale: the account of the grant is gone
+        """
+        UserService.check_new_password(password, grant.user)
+        with transaction.atomic():
+            # Read again inside the step: the account may have been replaced by
+            # another browser's setup since the grant was checked.
+            user = UserService.find_for_update(grant.user_id)
+            if user is None:
+                raise SetupGrantStale()
+            UserService.set_password(user, password)
+            self.finish()
+            if frame is not None:
+                FrameService().approve(frame)
+        logger.info("Setup finished: user=%s", user.external_id)
+        return user
 
     @staticmethod
     def find_grant(token: Optional[str]) -> Optional[SetupGrant]:

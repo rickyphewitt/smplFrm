@@ -25,6 +25,7 @@ import time
 from django.core.cache import cache
 
 from smplfrm.jsonapi.exceptions import ServiceUnavailableError
+from smplfrm.services.user_service import UserService
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,19 @@ def _now() -> float:
 def _keys(username: str) -> tuple[str, str]:
     digest = hashlib.sha256(username.lower()[:NAME_LIMIT].encode()).hexdigest()
     return f"login_failures:{digest}", f"login_lock:{digest}"
+
+
+def _who(username: str) -> str:
+    """The public id of the user for a log line, or ``unknown``.
+
+    A name that belongs to no account, or to more than one, has no single user
+    to name. The name itself is never logged.
+    """
+    try:
+        found = list(UserService.find_by_username(username)[:2])
+    except Exception:
+        return "unknown"
+    return found[0].external_id if len(found) == 1 else "unknown"
 
 
 def seconds_left(username: str) -> int:
@@ -79,12 +93,20 @@ def record_failure(username: str) -> None:
             # The count ran out between the two calls: this is the first.
             cache.set(failures_key, 1, timeout=FAILURE_WINDOW)
             count = 1
-        if count >= MAX_FAILURES:
+        started = count >= MAX_FAILURES
+        if started:
             cache.set(lock_key, _now() + LOCK_LENGTH, timeout=LOCK_LENGTH)
             cache.delete(failures_key)
     except Exception as e:
         logger.error("Login lock not written", exc_info=True)
         raise ServiceUnavailableError() from e
+    if started:
+        logger.info(
+            "Login lock started: user=%s wrong_passwords=%d locked_for_minutes=%d",
+            _who(username),
+            MAX_FAILURES,
+            LOCK_LENGTH // 60,
+        )
 
 
 def clear_failures(username: str) -> None:

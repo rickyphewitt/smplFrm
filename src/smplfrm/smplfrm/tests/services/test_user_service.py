@@ -338,3 +338,67 @@ class TestFindByUsername:
 
         assert UserService.find_by_username("a@EXAMPLE.com").count() == 2
         assert UserService.find_by_username("nobody").count() == 0
+
+
+class TestChangeAndResetPassword:
+    NEW = "a brand new passphrase here"
+
+    def make_session(self, user):
+        from smplfrm.services.session_service import SessionService
+
+        return SessionService().create(
+            {"user": user, "ip": "10.0.0.1", "user_agent": "x"}
+        )
+
+    def test_a_change_keeps_one_session_with_a_new_cookie_and_ends_the_rest(
+        self, service
+    ):
+        from smplfrm.models import LoginSession
+
+        user = service.create({"username": "a@example.com", "password": PASSWORD})
+        kept = self.make_session(user)
+        self.make_session(user)
+        old_cookie = kept.cookie_value
+
+        new_cookie = service.change_password(user, self.NEW, kept)
+
+        assert new_cookie != old_cookie
+        assert list(LoginSession.objects.values_list("pk", flat=True)) == [kept.pk]
+        user.refresh_from_db()
+        assert user.check_password(self.NEW)
+
+    def test_a_change_that_cannot_end_the_other_sessions_keeps_the_old_password(
+        self, service
+    ):
+        from smplfrm.services.session_service import SessionService
+
+        user = service.create({"username": "a@example.com", "password": PASSWORD})
+        kept = self.make_session(user)
+
+        with mock.patch.object(SessionService, "end_others", side_effect=RuntimeError):
+            with pytest.raises(RuntimeError):
+                service.change_password(user, self.NEW, kept)
+
+        user.refresh_from_db()
+        assert user.check_password(PASSWORD)
+
+    def test_a_reset_ends_every_session_and_returns_how_many(self, service):
+        user = service.create({"username": "a@example.com", "password": PASSWORD})
+        self.make_session(user)
+        self.make_session(user)
+
+        assert service.reset_password(user, self.NEW) == 2
+        user.refresh_from_db()
+        assert user.check_password(self.NEW)
+
+    def test_a_reset_of_an_unfinished_setup_removes_the_setup_state(self, service):
+        from smplfrm.models import SetupCode, SetupGrant
+
+        grant = SetupService().create({})
+        SetupService().make_code()
+        admin = service.create_first_admin("a@example.com", grant)
+
+        service.reset_password(admin, self.NEW)
+
+        assert not SetupCode.objects.exists()
+        assert not SetupGrant.objects.exists()

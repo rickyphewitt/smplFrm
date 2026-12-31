@@ -2,10 +2,13 @@ from django.db import migrations
 from django.utils import timezone
 
 
-def make_admin_group(apps, schema_editor):
-    """Creates the ``admin`` group, which is how the administrator role is kept."""
+def make_admin_role(apps, schema_editor):
+    """Creates the ``admin`` group, which is how the administrator role is kept,
+    and the row that gives it its public id."""
     Group = apps.get_model("auth", "Group")
-    Group.objects.get_or_create(name="admin")
+    Role = apps.get_model("accounts", "Role")
+    group, _ = Group.objects.get_or_create(name="admin")
+    Role.objects.get_or_create(group=group)
 
 
 def approve_live_pending_frames(apps, schema_editor):
@@ -45,12 +48,12 @@ def approve_live_pending_frames(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [
         ("smplfrm", "0024_setup_tables"),
-        ("auth", "0012_alter_user_first_name_max_length"),
+        ("accounts", "0002_role"),
     ]
 
     operations = [
         # Going back leaves the group and the frames as they are: an approved
         # frame cannot be told from one that was approved by hand.
-        migrations.RunPython(make_admin_group, migrations.RunPython.noop),
+        migrations.RunPython(make_admin_role, migrations.RunPython.noop),
         migrations.RunPython(approve_live_pending_frames, migrations.RunPython.noop),
     ]

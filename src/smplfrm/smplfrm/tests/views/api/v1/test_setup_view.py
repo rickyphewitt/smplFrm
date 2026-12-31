@@ -200,14 +200,24 @@ class TestLock:
         after = send_code_at(browser, code, ends + timedelta(seconds=1))
         assert after.status_code == 201
 
-    def test_a_restart_makes_a_new_code_and_keeps_the_lock(self, browser, code):
+    def test_a_start_makes_a_new_code_and_clears_the_lock(self, browser, code):
         self.wrong(browser, 5)
+        assert error(send_code(browser, code))[:2] == (429, "rate_limited")
 
         newer = SetupService().make_code()
 
-        assert error(send_code(browser, newer))[:2] == (429, "rate_limited")
+        assert not SetupFailure.objects.exists()
+        assert send_code(browser, newer).status_code == 201
 
-    def test_clearing_the_cache_does_not_reset_the_lock(self, browser, code):
+    def test_a_start_forgets_wrong_codes_that_did_not_lock_yet(self, browser, code):
+        self.wrong(browser, 4)
+
+        newer = SetupService().make_code()
+        self.wrong(browser, 4)
+
+        assert send_code(browser, newer).status_code == 201
+
+    def test_clearing_the_cache_does_not_end_the_lock(self, browser, code):
         from django.core.cache import cache
 
         self.wrong(browser, 5)

@@ -79,6 +79,29 @@ def test_the_setup_user_and_password_routes_have_their_scopes():
     assert scopes[("PUT", "/api/v1/passwords/{id}")] == USER
 
 
+def test_only_the_two_setup_writes_may_be_called_with_a_setup_grant():
+    """The field says a caller with no login may still make the call. It marks
+    the account write and the password write of first-run setup and nothing
+    else: reading users stays a plain administrator route."""
+    marked = [(row.method, row.route) for row in ROUTES if row.setup_grant_may_call]
+    assert sorted(marked) == [
+        ("POST", "/api/v1/users"),
+        ("PUT", "/api/v1/passwords/{id}"),
+    ]
+    scopes = {(row.method, row.route): row.scope for row in ROUTES}
+    assert scopes[("GET", "/api/v1/users")] == ADMIN
+    assert not [
+        row for row in ROUTES if row.setup_grant_may_call and row.frame_may_send
+    ]
+
+
+def test_the_roles_routes_are_administrator_reads():
+    scopes = {(row.method, row.route): row.scope for row in ROUTES}
+    assert scopes[("GET", "/api/v1/roles")] == ADMIN
+    assert scopes[("GET", "/api/v1/roles/{id}")] == ADMIN
+    assert not [row for row in ROUTES if "/roles" in row.route and row.method != "GET"]
+
+
 def test_every_new_route_is_in_the_manifest_and_nothing_else_is_missing():
     """The manifest and the real routes list the same methods and paths."""
     routed, _ = walk_routes()

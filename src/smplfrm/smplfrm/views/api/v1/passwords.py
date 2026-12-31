@@ -15,7 +15,6 @@ The password is a resource that is written and never read, so only PUT exists.
 
 import logging
 
-from django.db import transaction
 from django.middleware.csrf import rotate_token
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
@@ -29,9 +28,8 @@ from smplfrm.jsonapi.exceptions import (
     PasswordInvalidError,
 )
 from smplfrm.models import LoginSession
-from smplfrm.services.frame_service import FrameService
-from smplfrm.services.session_service import SessionService, cookie_max_age
-from smplfrm.services.setup_service import SetupService
+from smplfrm.services.session_service import cookie_max_age
+from smplfrm.services.setup_service import SetupGrantStale, SetupService
 from smplfrm.services.user_service import MAX_PASSWORD_LENGTH, UserService
 from smplfrm.session_access import (
     CsrfChecked,
@@ -152,11 +150,7 @@ class PasswordView(SessionRouteMixin, APIView):
         if new_password == current_password:
             raise PasswordInvalidError(detail=SAME_PASSWORD_DETAIL)
         UserService.check_new_password(new_password, user)
-        # One step: if another session cannot be ended, the old password stays.
-        with transaction.atomic():
-            UserService.set_password(user, new_password)
-            SessionService.end_others(user, keep=session)
-            cookie = SessionService().renew_cookie(session)
+        cookie = UserService().change_password(user, new_password, session)
         # The caller keeps the session, with a new cookie value and a new CSRF
         # value, so a copy of the old cookie is useless.
         rotate_token(request._request)
@@ -171,21 +165,12 @@ class PasswordView(SessionRouteMixin, APIView):
     def _set_first(request, new_password):
         """The holder of a setup grant sets the first password."""
         grant = held_grant(request)
-        UserService.check_new_password(new_password, grant.user)
-        with transaction.atomic():
-            # Read again inside the step: the account may have been replaced by
-            # another browser's setup since the grant was checked.
-            user = UserService.find_for_update(grant.user_id)
-            if user is None:
-                raise PermissionDenied("Access denied")
-            UserService.set_password(user, new_password)
-            SetupService.finish()
-            # The browser that finished setup may hold a frame that is waiting
-            # for approval. Without this it would land on a pairing card, with
-            # nobody able to approve it. A blocked frame stays blocked.
-            frame = getattr(request, "frame", None)
-            if frame is not None:
-                FrameService().approve(frame)
+        try:
+            user = SetupService().complete(
+                grant, new_password, getattr(request, "frame", None)
+            )
+        except SetupGrantStale:
+            raise PermissionDenied("Access denied") from None
         response = Response(
             PasswordSerializer(PasswordResource(user)).data,
             status=status.HTTP_200_OK,

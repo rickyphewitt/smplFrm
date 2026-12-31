@@ -17,14 +17,14 @@ User = get_user_model()
 
 
 class RoleRelatedField(ResourceRelatedField):
-    """A role is a Django group. Its id in the API is its name, for example
-    ``admin``, because a group has no public id of its own."""
+    """A role is a Django group with a ``Role`` row beside it. The id in the API
+    is the public id of that row, as for every other resource."""
 
     def use_pk_only_optimization(self):
         return False
 
     def to_representation(self, value):
-        return {"type": "roles", "id": value.name}
+        return {"type": "roles", "id": value.role.external_id}
 
 
 class UserSerializer(serializers.ModelSerializer):

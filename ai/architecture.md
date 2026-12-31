@@ -9,7 +9,7 @@ src/smplfrm/accounts/   # Own Django app that holds the user model (accounts.Use
 src/smplfrm/smplfrm/
   models/          # Django models (Config, Image, Task, Frame, FrameGroup, FrameStatus, FrameState, LoginSession, etc.);
                    # a frame's current state is its newest live FrameState row
-  services/        # Core business logic (ImageService, CacheService, SessionService, UserService, SetupService, etc.);
+  services/        # Core business logic (ImageService, CacheService, SessionService, UserService, SetupService, RoleService, etc.);
                    # services/exceptions.py is the base for service errors
   middleware/      # Request middleware (frame from its cookie, display status log)
   views/           # Django views and DRF viewsets
@@ -58,7 +58,7 @@ src/smplfrm/smplfrm/
 - Tests for these routes use `SessionClient` (`tests/session_client.py`), which enforces CSRF like a browser. Django's and DRF's own test clients skip the CSRF check unless asked
 
 ## Users
-- The user model is `accounts.User` (`AUTH_USER_MODEL`). It lives in its own app because Django ties the user table to the model, so the model has to exist from the first migration that points at it. It extends `ModelBase` and `AbstractUser`: it has a unique 16-character `external_id`, which is the only user id the API shows, and the user name is the email address. Roles are Django groups; the one in use is `admin`
+- The user model is `accounts.User` (`AUTH_USER_MODEL`). It lives in its own app because Django ties the user table to the model, so the model has to exist from the first migration that points at it. It extends `ModelBase` and `AbstractUser`: it has a unique 16-character `external_id`, which is the only user id the API shows, and the user name is the email address. Roles are Django groups; the one in use is `admin`. A group has no public id and Django cannot swap the group model, so each role has an `accounts.Role` row beside its group (one to one, the pattern Django's guide gives for storing more about a model it owns), with a 16-character `external_id`. `RoleService` makes and reads roles; `GET /api/v1/roles` and `GET /api/v1/roles/{id}` are administrator reads, and a user's `roles` relationship uses those ids
 - `UserService` is the one place that reads users: by public id (`read`), who may log in (`can_log_in`), whether an administrator can log in (`admin_exists`), the password check (`check_credentials`), the rules for a new password and for a user name, and making the first administrator. `SessionService` and the views go through it
 - `GET /api/v1/users` (administrators only) and `GET /api/v1/users/{id}` (your own, or any for an administrator) share one serializer with the answer that makes the first user. A user shows the user name and the roles, which are the Django groups listed in `ROLE_NAMES`. A password is a resource of its own and is never read
 - The Django admin site is not installed and has no route
@@ -67,9 +67,10 @@ src/smplfrm/smplfrm/
 - Setup is four calls and only the last makes a session: `POST /api/v1/setups` trades the setup code for a grant, `POST /api/v1/users` makes the first account (an administrator with no password yet), `PUT /api/v1/passwords/{id}` sets its password and closes setup, and `POST /api/v1/login` logs in. Setup is open while no active user in the `admin` group has a usable password; once one has, `POST /setups` and `POST /users` answer 403
 - The setup code is made by `manage.py make_setup_code`, which `docker/images/entrypoint.sh` runs once per start of the `web` role and of the all-in-one container, after `migrate` and before Gunicorn. It is printed once to the log. Only its hash is stored (`SetupCode`), so every Gunicorn worker accepts it. It works until setup is finished or the next start makes a new one
 - The grant is a `SetupGrant` row held in the HttpOnly cookie `smplfrm_setup` (30 minutes, hash only). It is not a login: it opens only `POST /users` and the setup case of `PUT /passwords/{id}`, at most 10 calls. `setup_access.py` holds its checks
-- Wrong setup codes are counted in the database (`SetupFailure`), not in the cache, because Redis keeps nothing across a restart and a restart must not reset the count. The login lock (`login_lock.py`) and the login bucket (`LoginBucketThrottle`) live in the cache and fail closed: a cache error answers 503
-- The last setup step approves the frame of the browser that did setup through `FrameService.approve`. The upgrade migration (`0025`) uses the same row and drops the cached copy of each frame it changes, so a frame that was reading photos keeps reading them
-- `manage.py reset_password <username>` sets a password from the host, ends that user's sessions and lifts the lock on the name
+- Wrong setup codes are counted in the database (`SetupFailure`), not in the cache, so every worker sees one count and a cache flush does not end a lock. Making a new setup code (every start of the `web` role) deletes those rows, so restarting the container ends a lock; whoever can restart it can read the new code anyway. The login lock (`login_lock.py`) and the login bucket (`LoginBucketThrottle`) live in the cache and fail closed: a cache error answers 503
+- The last setup step is `SetupService.complete`: it sets the password, removes the code and grants, and approves the frame of the browser that did setup through `FrameService.approve`, in one step. The upgrade migration (`0025`) uses the same row and drops the cached copy of each frame it changes, so a frame that was reading photos keeps reading them
+- `manage.py reset_password <username>` sets a password from the host (`UserService.reset_password`), ends that user's sessions and lifts the lock on the name. A logged-in change is `UserService.change_password`. Views keep the protocol checks and the cookies; the steps live in the services
+- Each of these events writes one INFO line with the user's public id (`user=unknown` when there is no account) and no email, code, password or hash: a login lock started, a setup code lock started, setup finished, a password changed, a password reset from the host. A failed login is not logged
 
 ## Plugin System
 Plugins are self-contained modules under `plugins/`. Each plugin:

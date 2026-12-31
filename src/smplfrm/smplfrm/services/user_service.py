@@ -19,15 +19,13 @@ from django.db.models import Prefetch, QuerySet
 
 from smplfrm.jsonapi.exceptions import PasswordInvalidError, UsernameInvalidError
 from smplfrm.services.base_service import BaseService
+from smplfrm.services.role_service import ADMIN_ROLE, ROLE_NAMES, RoleService
 
 logger = logging.getLogger(__name__)
 
 User = get_user_model()
 
-ADMIN_GROUP = "admin"
-# Every role a user can hold, by group name. A group that is not listed here
-# grants nothing and is not shown.
-ROLE_NAMES = (ADMIN_GROUP,)
+ADMIN_GROUP = ADMIN_ROLE
 
 # A user name is an email address. 150 is the width of the user name column,
 # so a longer value cannot name any stored user and is refused without a
@@ -82,10 +80,16 @@ class UserService(BaseService):
     def with_roles(users: QuerySet[User]) -> QuerySet[User]:
         """Reads the roles of the users in one extra query, for the serializer.
 
-        Only groups that are roles are read: any other group grants nothing.
+        Only groups that are roles are read, each with its role row for the
+        public id: any other group grants nothing.
         """
         return users.prefetch_related(
-            Prefetch("groups", queryset=Group.objects.filter(name__in=ROLE_NAMES))
+            Prefetch(
+                "groups",
+                queryset=Group.objects.filter(
+                    name__in=ROLE_NAMES, role__isnull=False
+                ).select_related("role"),
+            )
         )
 
     @staticmethod
@@ -208,6 +212,9 @@ class UserService(BaseService):
             UsernameInvalidError: the name is not allowed, or another user
                 already has it
         """
+        # Imported here: SetupService reads users through this service too.
+        from smplfrm.services.setup_service import SetupService
+
         username = self.check_username(username)
         try:
             with transaction.atomic():
@@ -218,9 +225,8 @@ class UserService(BaseService):
                         detail="This email address is already in use."
                     )
                 user = self.create({"username": username})
-                user.groups.add(Group.objects.get_or_create(name=ADMIN_GROUP)[0])
-                grant.user = user
-                grant.save(update_fields=["user", "updated"])
+                user.groups.add(RoleService().create({"name": ADMIN_GROUP}).group)
+                SetupService.bind_user(grant, user)
         except IntegrityError:
             # Another request took the address between the check and the write.
             raise UsernameInvalidError(
@@ -233,3 +239,59 @@ class UserService(BaseService):
         """Stores a new password, already checked by the caller."""
         user.set_password(password)
         user.save(update_fields=["password", "updated"])
+
+    def change_password(self, user: User, password: str, keep_session) -> str:
+        """Changes a password for a user who is logged in, in one step.
+
+        The new password is stored, every other session of the user ends, and
+        the session the change was made from gets a new cookie value, so a copy
+        of its old cookie is useless. If any part fails the old password stays.
+
+        Args:
+            user: the user whose password changes
+            password: the new password, already checked by the caller
+            keep_session: the session the caller is using; it stays
+
+        Returns:
+            The new cookie value of ``keep_session``.
+        """
+        # Imported here: SessionService reads users through this service.
+        from smplfrm.services.session_service import SessionService
+
+        with transaction.atomic():
+            self.set_password(user, password)
+            ended = SessionService.end_others(user, keep=keep_session)
+            cookie = SessionService().renew_cookie(keep_session)
+        logger.info(
+            "Password changed: user=%s other_sessions_ended=%d",
+            user.external_id,
+            ended,
+        )
+        return cookie
+
+    def reset_password(self, user: User, password: str) -> int:
+        """Sets a password from the host, in one step. Returns how many
+        sessions of the user ended.
+
+        Every session of the user ends. When the user is an administrator whose
+        first-run setup never got a password, the setup code and grants left
+        over are removed too, so the state matches a setup that finished.
+        """
+        # Imported here: both services read users through this service.
+        from smplfrm.services.session_service import SessionService
+        from smplfrm.services.setup_service import SetupService
+
+        with transaction.atomic():
+            # Looked at before the password is set: afterwards the account is
+            # no longer a leftover of a setup that stopped half way.
+            unfinished_setup = self.passwordless_admins().filter(pk=user.pk).exists()
+            self.set_password(user, password)
+            ended = SessionService.end_others(user)
+            if unfinished_setup:
+                SetupService.finish()
+        logger.info(
+            "Password reset from the host: user=%s sessions_ended=%d",
+            user.external_id,
+            ended,
+        )
+        return ended

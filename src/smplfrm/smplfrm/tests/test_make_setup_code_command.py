@@ -104,3 +104,14 @@ def test_the_start_script_runs_the_step_after_migrate_and_before_gunicorn():
     worker = next(i for i, line in enumerate(lines) if line == "worker)")
     end_of_roles = next(i for i, line in enumerate(lines) if line == "esac")
     assert not any(worker < call < end_of_roles for call in calls)
+
+
+def test_a_start_ends_a_lock_made_by_wrong_codes():
+    printed_code(start())
+    for _ in range(5):
+        assert try_code("WRONGCOD").status_code in {403, 429}
+    assert try_code("WRONGCOD").status_code == 429
+
+    code = printed_code(start())
+
+    assert try_code(code).status_code == 201

@@ -20,12 +20,12 @@ class SetupCode(ModelBase):
 
 
 class SetupFailure(ModelBase):
-    """One wrong setup code, kept so the lock survives a restart.
+    """One wrong setup code, kept so every worker sees the same lock.
 
-    The lock is counted from these rows and not from the cache: the cache is
-    emptied whenever Redis restarts, and a restart must not be a way to reset
-    the count. The failure that fills the allowance carries the time the lock
-    ends.
+    The lock is counted from these rows and not from the cache, so a cache
+    flush does not end it. Making a new setup code, which happens each time the
+    server starts, deletes them. The failure that fills the allowance carries
+    the time the lock ends.
     """
 
     locked_until = models.DateTimeField(null=True, blank=True)

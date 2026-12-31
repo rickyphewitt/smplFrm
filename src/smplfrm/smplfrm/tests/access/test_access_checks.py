@@ -145,6 +145,11 @@ def test_routes_with_an_exception_are_listed():
         for row in ROUTES
         if row.frame_may_send
     ]
+    lines += [
+        f"{row.method} {row.route} is {row.scope}, but a setup grant may call it"
+        for row in ROUTES
+        if row.setup_grant_may_call
+    ]
     report("routes with an exception", lines)
 
 
