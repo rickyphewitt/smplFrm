@@ -18,14 +18,14 @@
     "@vitest/ui": "^5.0.5",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "jsdom": "^31.3.0",
     "prettier": "3.10.3",
     "vitest": "^5.0.0"
   },
   "dependencies": {
-    "@fontsource/eb-garamond": "5.3.1",
-    "@fontsource/geist": "5.3.1",
+    "@fontsource/eb-garamond": "6.0.1",
+    "@fontsource/geist": "6.0.1",
     "iconoir": "7.12.2"
   },
   "overrides": {
