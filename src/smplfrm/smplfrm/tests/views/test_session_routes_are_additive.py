@@ -35,11 +35,25 @@ def test_a_paired_frame_reads_photos_with_no_login(active_frame_client):
     )
 
 
-def test_the_frame_page_sets_the_frame_cookie_and_nothing_for_sessions():
+def test_the_frame_page_sets_the_frame_cookie_and_the_csrf_cookie_only():
     response = Client().get("/")
 
     assert response.status_code == 200
-    assert set(response.cookies) == {COOKIE_NAME}
+    assert set(response.cookies) == {COOKIE_NAME, "smplfrm_csrf"}
+
+
+def test_the_csrf_cookie_of_the_frame_page_is_not_http_only_and_is_reused(
+    active_frame_client,
+):
+    first = active_frame_client.get("/")
+    token = first.cookies["smplfrm_csrf"].value
+    second = active_frame_client.get("/")
+
+    assert not first.cookies["smplfrm_csrf"]["httponly"]
+    assert first.cookies["smplfrm_csrf"]["samesite"] == "Lax"
+    # A browser that sends the cookie back keeps the same value.
+    assert second.cookies["smplfrm_csrf"].value == token
+    assert COOKIE_NAME not in second.cookies
 
 
 @pytest.mark.parametrize(
