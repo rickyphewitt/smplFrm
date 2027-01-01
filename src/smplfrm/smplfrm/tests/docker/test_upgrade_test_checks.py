@@ -19,6 +19,8 @@ settings_problems = SCRIPT["settings_problems"]
 expected_preset_theme = SCRIPT["expected_preset_theme"]
 redact = SCRIPT["redact"]
 pull = SCRIPT["pull"]
+cookies_set = SCRIPT["cookies_set"]
+photo_list_problems = SCRIPT["photo_list_problems"]
 UpgradeTest = SCRIPT["UpgradeTest"]
 UpgradeFailed = SCRIPT["UpgradeFailed"]
 
@@ -149,3 +151,98 @@ def test_missing_preset_and_leftover_old_name_are_reported():
         "built-in preset p1 is gone",
         "configs ['p2'] still have the name 'smplFrm Default'",
     ]
+
+
+class TestFrameRun:
+    """The run that starts from a local image and seeds two frames."""
+
+    def local_test(self):
+        return UpgradeTest(
+            None, "smplfrm-local:latest", False, "t", 1, from_image="start:local"
+        )
+
+    def test_a_release_run_is_not_a_frame_run(self):
+        test = UpgradeTest("v0.7.0", "smplfrm-local:latest", False, "t", 1)
+
+        assert not test.local_start
+        assert test.old_image == SCRIPT["START_IMAGES"]["v0.7.0"]
+
+    def test_a_start_image_given_by_name_is_used_as_it_is(self):
+        test = self.local_test()
+
+        assert test.local_start
+        assert test.old_image == "start:local"
+
+    def test_the_start_image_is_not_pulled(self, monkeypatch):
+        calls = []
+        scope = UpgradeTest.pull_old.__globals__
+        monkeypatch.setitem(
+            scope, "docker", lambda *a, check=True: calls.append(a) or "sha256:1"
+        )
+        monkeypatch.setitem(scope, "pull", lambda image: calls.append(("pull", image)))
+
+        self.local_test().pull_old()
+
+        pulled = [c[1] for c in calls if c[0] == "pull"]
+        assert pulled == [SCRIPT["REDIS_IMAGE"]]
+
+    def test_a_missing_start_image_stops_the_run_with_a_message(self, monkeypatch):
+        scope = UpgradeTest.pull_old.__globals__
+        monkeypatch.setitem(scope, "docker", lambda *a, check=True: "")
+
+        with pytest.raises(UpgradeFailed, match="start:local not found"):
+            self.local_test().pull_old()
+
+    def test_the_cookies_of_a_page_load_are_read_by_name(self):
+        headers = [
+            "smplfrm_frame=abc123; HttpOnly; Max-Age=34560000; Path=/; SameSite=Lax",
+            "smplfrm_csrf=xyz; Path=/",
+        ]
+
+        assert cookies_set(headers) == {
+            "smplfrm_frame": "abc123",
+            "smplfrm_csrf": "xyz",
+        }
+        assert cookies_set([]) == {}
+
+    def test_the_same_photos_pass_and_a_different_list_is_reported(self):
+        assert photo_list_problems("frame 1", ["a.jpg"], ["a.jpg"]) == []
+        assert photo_list_problems("frame 1", [], ["a.jpg"]) == [
+            "frame 1 lists [], want ['a.jpg']"
+        ]
+
+    def test_a_frame_that_is_refused_after_the_upgrade_is_reported(self):
+        test = self.local_test()
+        test.seeded = {"frame_cookies": ["smplfrm_frame=a"], "images": ["a.jpg"]}
+
+        class Refusing:
+            def call(self, *args, **kwargs):
+                return 401, {"errors": [{"code": "frame_not_paired"}]}
+
+            def ok(self, method, path, body=None, cookie=None):
+                raise UpgradeFailed(f"{method} {path} returned 401: frame_not_paired")
+
+            def all(self, path, cookie=None):
+                # The frame list is open; only a frame's own read is refused.
+                return [] if cookie is None else self.ok("GET", path)
+
+        problems = test.frame_problems(Refusing())
+
+        assert len(problems) == 1
+        assert "frame 1 after the upgrade cannot read photos" in problems[0]
+        assert "frame_not_paired" in problems[0]
+
+    def test_a_frame_that_is_still_pending_is_reported(self):
+        test = self.local_test()
+        test.seeded = {"frame_cookies": [], "images": []}
+
+        class Pending:
+            def all(self, path, cookie=None):
+                return [
+                    {"id": "f1", "relationships": {"state": {"data": {"id": "s1"}}}}
+                ]
+
+            def ok(self, method, path, body=None, cookie=None):
+                return {"data": {"attributes": {"state": "pending"}}}
+
+        assert test.frame_problems(Pending()) == ["frame f1 is pending, want active"]

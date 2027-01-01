@@ -244,6 +244,30 @@ class FrameService(BaseService):
                 if attempt >= _NAME_ATTEMPTS:
                     raise
 
+    def approve(self, frame: Frame) -> bool:
+        """Makes a pending frame active. Returns whether it changed.
+
+        This is the one step that turns a pending frame into an active one:
+        it adds an ``active`` state row with the time of the approval, and the
+        frame's cached copy is dropped once the row is stored, so the frame's
+        next request does not read an old ``pending`` copy. A frame that is
+        not pending, for example a blocked one, is left as it is.
+
+        The state is read from the database and not from the frame object,
+        because a frame found from its cookie carries a cached state.
+        """
+        with transaction.atomic():
+            newest = FrameState.objects.filter(frame=frame).newest_first().first()
+            if newest is None or newest.state != FrameState.STATE_PENDING:
+                return False
+            FrameState.objects.create(
+                frame=frame,
+                state=FrameState.STATE_ACTIVE,
+                approved_at=timezone.now(),
+            )
+        transaction.on_commit(lambda: self.forget(frame))
+        return True
+
     def from_credential(self, credential: Optional[str]) -> Optional[Frame]:
         """The live frame holding this credential, or None.
 

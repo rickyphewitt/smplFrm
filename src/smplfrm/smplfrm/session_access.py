@@ -18,13 +18,18 @@ from django.db import DatabaseError
 from django.middleware.csrf import CsrfViewMiddleware, get_token
 from django.utils.cache import patch_cache_control
 from rest_framework.authentication import BaseAuthentication
-from rest_framework.exceptions import MethodNotAllowed, UnsupportedMediaType
+from rest_framework.exceptions import (
+    MethodNotAllowed,
+    PermissionDenied,
+    UnsupportedMediaType,
+)
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
 from smplfrm.jsonapi import StrictQueryMixin
 from smplfrm.jsonapi.exceptions import (
     AuthenticationRequiredError,
     CsrfFailedError,
+    InvalidQueryParameterError,
     ServiceUnavailableError,
     SetupRequiredError,
 )
@@ -117,6 +122,16 @@ class SessionRequired(BasePermission):
         raise AuthenticationRequiredError() if admin_exists else SetupRequiredError()
 
 
+class AdminRequired(BasePermission):
+    """The caller's user must hold the permission to administer smplFrm. Put it
+    after ``SessionRequired``, which makes sure there is a user."""
+
+    def has_permission(self, request, view):
+        if UserService.is_admin(request.user):
+            return True
+        raise PermissionDenied("Access denied")
+
+
 class _TokenCheck(CsrfViewMiddleware):
     """Django's CSRF token check, answering with its reason instead of a page."""
 
@@ -179,7 +194,18 @@ class SessionRouteMixin(StrictQueryMixin):
             raise UnsupportedMediaType(request.content_type)
         return result
 
+    def _validate_query_params(self, request):
+        """Rejects every filter[...] parameter: none is approved on these routes."""
+        for param in request.query_params:
+            if param.startswith("filter[") and param.endswith("]"):
+                raise InvalidQueryParameterError(param)
+        super()._validate_query_params(request)
+
     def handle_exception(self, exc):
+        if isinstance(exc, DatabaseError):
+            # The request cannot be checked or carried out, so it is refused.
+            logger.error("Database error on a session route", exc_info=exc)
+            exc = ServiceUnavailableError()
         response = super().handle_exception(exc)
         if isinstance(exc, AuthenticationRequiredError):
             response["WWW-Authenticate"] = AUTHENTICATE_HEADER
@@ -207,6 +233,7 @@ class SessionRouteMixin(StrictQueryMixin):
 __all__ = [
     "AUTHENTICATE_HEADER",
     "SESSION_COOKIE",
+    "AdminRequired",
     "CsrfChecked",
     "LoginSessionAuthentication",
     "SessionRequired",

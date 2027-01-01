@@ -59,9 +59,13 @@ npm run format:check  # Prettier check
 
 ### Upgrade tests
 
-CI checks that the image built from a pull request upgrades cleanly from each supported release (`v0.5.0`, `v0.6.0`, `v0.7.0`). The `upgrade_test` job in `.github/workflows/docker.yml` runs `scripts/upgrade_test.py` once per release. It runs twice more: from the newest release with web, worker and beat in their own containers, and from `v0.6.0` with the built-in Default preset active.
+CI checks that the image built from a pull request upgrades cleanly from each supported release (`v0.5.0`, `v0.6.0`, `v0.7.0`). The `upgrade_test` job in `.github/workflows/docker.yml` runs `scripts/upgrade_test.py` once per release. It runs three more times: from the newest release with web, worker and beat in their own containers, from `v0.6.0` with the built-in Default preset active, and once from a build of the last commit before first-run setup existed (the `frames` leg, below).
 
 The script starts the old release with its own Redis on a new volume, saves a custom config, a weather plugin setting and (from `v0.7.0`) an active library filter, then starts your image on the same volume. It fails if the logs show `OperationalError`, `Traceback` or `no such table`, if a saved setting changed, if the photo list changed, or if `/health` or `/ready` does not answer 200. Each smplFrm container maps `api.open-meteo.com` to its own loopback address, so no real weather request is made: the weather refresh fails with a connection error that the log scan allows, and the test therefore does not exercise a real weather fetch. A leg takes about 1 minute on a laptop.
+
+The `frames` leg answers a different question: does an upgrade leave every screen that was showing photos still showing them? No release tag has the frame tables, so the leg builds the commit named in `FRAME_START_COMMIT` (in `docker.yml`) instead of pulling a release. It loads the frame page twice with no cookie, which registers two frames, each with its own cookie, and checks that both read the photo list. After the upgrade it checks that both still read the same list (not a 401) and that both frames are active. A `blocked` or removed frame cannot be made in that old build, so the migration test (`test_active_frames_migration.py`) covers those. The `FRAME_START_COMMIT` value does not move.
+
+The `frames` leg is temporary. Once any release has the frame tables, end it like the old image name: delete `FRAME_START_COMMIT` in `docker.yml`, the two steps that check out and build the start commit, and the longer `timeout-minutes`; add that release to `START_IMAGES` and point the `frames` entry of the matrix at it with `from:`, like the other legs; delete the `frames` line of the "Run the upgrade test" step; make `scripts/upgrade_test.py` seed the two frames for a release start too (only `--from-image` does today), then drop `--from-image` and the build-the-start-commit lines in "Run it yourself" below; and delete these two paragraphs.
 
 The upgrade test runs in the same workflow as the PR image build. If any leg fails, the PR image is not pushed to Docker Hub (`smplfrm/smplfrm-pr:pr-<number>`). Fix the leg, or re-run it if Docker Hub had a bad minute, to get the image.
 
@@ -90,6 +94,10 @@ docker build -f docker/images/Dockerfile -t smplfrm-local:latest .
 python3 scripts/upgrade_test.py --from v0.6.0 --to smplfrm-local:latest
 python3 scripts/upgrade_test.py --from v0.7.0 --to smplfrm-local:latest --split
 python3 scripts/upgrade_test.py --from v0.6.0 --to smplfrm-local:latest --active-preset
+# The frame run: build the start commit (see FRAME_START_COMMIT in docker.yml) first.
+git worktree add --detach ../smplfrm-start 35c536e1d2f85fd045521b6fb581fc3d0ae36c46
+docker build -f ../smplfrm-start/docker/images/Dockerfile -t smplfrm-start:local ../smplfrm-start
+python3 scripts/upgrade_test.py --from-image smplfrm-start:local --to smplfrm-local:latest
 ```
 
 It removes the containers, network and volume it made (named `smplfrm-upgrade-*`), but not the images it pulled. Add `--keep` to leave them for debugging.

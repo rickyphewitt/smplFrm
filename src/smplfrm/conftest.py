@@ -6,10 +6,10 @@ from leaking between tests.
 
 import pytest
 from accounts.models import User
-from django.contrib.auth.models import Group
 from django.core.cache import cache
 from rest_framework.test import APIClient
 
+from smplfrm.services.user_service import UserService
 from smplfrm.tests.session_client import (
     SESSION_PASSWORD,
     SESSION_USERNAME,
@@ -33,14 +33,14 @@ def logged_in_client(db):
     their own user, so there is one place to change when the way a caller signs
     in changes. Today no route checks who the caller is, so the client is
     treated like any other; it only carries a user that holds the `admin`
-    group, which is how the administrator role is stored. Because the client
+    role. Because the client
     is signed in, requests count against the signed-in throttle bucket, not the
     anonymous one.
     """
     user = User.objects.create_user(
         username="admin@example.com", password="test-password-not-used"
     )
-    user.groups.add(Group.objects.get_or_create(name="admin")[0])
+    user.groups.add(UserService.admin_group())
     client = APIClient()
     client.force_authenticate(user=user)
     return client

@@ -53,7 +53,7 @@ def test_logged_in_client_is_an_administrator(logged_in_client):
     assert response.status_code == 200
     user = response.wsgi_request.user
     assert user.is_authenticated
-    assert user.groups.filter(name="admin").exists()
+    assert user.has_perm("accounts.administer")
     assert not user.is_staff and not user.is_superuser
 
 
@@ -67,3 +67,43 @@ def test_the_session_routes_have_their_scopes():
         ("DELETE", "/api/v1/sessions/{id}"),
     ]:
         assert scopes[key] == USER, key
+
+
+def test_the_setup_user_and_password_routes_have_their_scopes():
+    """Trading the code is open; the rest of setup and the users routes are not."""
+    scopes = {(row.method, row.route): row.scope for row in ROUTES}
+    assert scopes[("POST", "/api/v1/setups")] == ANONYMOUS
+    assert scopes[("GET", "/api/v1/users")] == ADMIN
+    assert scopes[("POST", "/api/v1/users")] == ADMIN
+    assert scopes[("GET", "/api/v1/users/{id}")] == USER
+    assert scopes[("PUT", "/api/v1/passwords/{id}")] == USER
+
+
+def test_only_the_two_setup_writes_may_be_called_with_the_setup_cookie():
+    """The field says a caller with no login may still make the call. It marks
+    the account write and the password write of first-run setup and nothing
+    else: reading users stays a plain administrator route."""
+    marked = [(row.method, row.route) for row in ROUTES if row.setup_grant_may_call]
+    assert sorted(marked) == [
+        ("POST", "/api/v1/users"),
+        ("PUT", "/api/v1/passwords/{id}"),
+    ]
+    scopes = {(row.method, row.route): row.scope for row in ROUTES}
+    assert scopes[("GET", "/api/v1/users")] == ADMIN
+    assert not [
+        row for row in ROUTES if row.setup_grant_may_call and row.frame_may_send
+    ]
+
+
+def test_there_is_no_roles_route():
+    """What a user may do comes from Django's groups and permissions, which have
+    no resource of their own."""
+    assert not [row for row in ROUTES if "/roles" in row.route]
+
+
+def test_every_new_route_is_in_the_manifest_and_nothing_else_is_missing():
+    """The manifest and the real routes list the same methods and paths."""
+    routed, _ = walk_routes()
+    listed = {(row.method, row.route) for row in ROUTES}
+    assert routed - listed == set()
+    assert listed - routed == set()

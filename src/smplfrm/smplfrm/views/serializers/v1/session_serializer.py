@@ -2,7 +2,7 @@
 
 One serializer shapes a session both in the sessions list and in the answer
 to a login, so the two always agree. It never carries the cookie value, its
-hash, the user name or the user's roles.
+hash, the user name or the user's groups.
 """
 
 from django.contrib.auth import get_user_model
@@ -14,6 +14,7 @@ from smplfrm.models import LoginSession
 from smplfrm.views.serializers.v1.image_metadata_serializer import (
     ExternalIdResourceRelatedField,
 )
+from smplfrm.views.serializers.v1.request_fields import StrictTextField
 
 LOGIN_MEMBERS = {"type", "username", "password"}
 
@@ -40,19 +41,6 @@ class SessionSerializer(serializers.ModelSerializer):
         included_resources = []
 
 
-class _StrictTextField(drf_serializers.CharField):
-    """A text field that refuses a number, where DRF's would turn it into text.
-
-    A login with ``"password": 12345678`` is a mistake in the caller, not a
-    password.
-    """
-
-    def to_internal_value(self, data):
-        if not isinstance(data, str):
-            self.fail("invalid")
-        return super().to_internal_value(data)
-
-
 class LoginSerializer(drf_serializers.Serializer):
     """The body of a login request: a user name and a password.
 
@@ -61,8 +49,8 @@ class LoginSerializer(drf_serializers.Serializer):
     refused as a wrong password, not as a missing field.
     """
 
-    username = _StrictTextField(trim_whitespace=False)
-    password = _StrictTextField(trim_whitespace=False)
+    username = StrictTextField()
+    password = StrictTextField()
 
     @staticmethod
     def check_members(data) -> None:

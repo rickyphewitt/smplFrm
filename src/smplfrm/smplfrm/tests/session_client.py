@@ -67,3 +67,20 @@ def login_body(username=SESSION_USERNAME, password=SESSION_PASSWORD):
             "attributes": {"username": username, "password": password},
         }
     }
+
+
+def resource_body(resource_type, attributes=None, id=None, relationships=None):
+    """A JSON:API request document for one resource."""
+    data = {"type": resource_type}
+    if id is not None:
+        data["id"] = id
+    if attributes is not None:
+        data["attributes"] = attributes
+    if relationships is not None:
+        data["relationships"] = relationships
+    return {"data": data}
+
+
+def user_link(user_id):
+    """A to-one `user` relationship naming a user."""
+    return {"user": {"data": {"type": "users", "id": user_id}}}

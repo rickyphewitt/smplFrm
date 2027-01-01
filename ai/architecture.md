@@ -9,7 +9,7 @@ src/smplfrm/accounts/   # Own Django app that holds the user model (accounts.Use
 src/smplfrm/smplfrm/
   models/          # Django models (Config, Image, Task, Frame, FrameGroup, FrameStatus, FrameState, LoginSession, etc.);
                    # a frame's current state is its newest live FrameState row
-  services/        # Core business logic (ImageService, CacheService, SessionService, UserService, etc.);
+  services/        # Core business logic (ImageService, CacheService, SessionService, UserService, SetupService, etc.);
                    # services/exceptions.py is the base for service errors
   middleware/      # Request middleware (frame from its cookie, display status log)
   views/           # Django views and DRF viewsets
@@ -25,9 +25,11 @@ src/smplfrm/smplfrm/
     contract.py    # Theme DOM contract: the hook list, published as docs/Themes.md
   presets/         # Config preset JSON files
   tasks/           # Core Celery tasks (non-plugin)
-  management/      # manage.py commands (wait_for_migrations)
+  management/      # manage.py commands (wait_for_migrations, make_setup_code, reset_password)
   scheduler.py     # Celery beat scheduler that writes the beat heartbeat
   session_access.py  # Login sessions on the wire: cookie authentication, the CSRF and Origin check, the 401 answers
+  setup_access.py  # First-run setup on the wire: the signed setup cookie, who may take part, the call limits
+  login_lock.py    # Counts wrong passwords per user name and locks a name (shared with the password change)
   secret_key.py    # The install's own secret key, made on first start and kept in the db folder
   route_manifest.py  # Access manifest: every route and method with the access level it
                    # should need. Separate from the API contract manifest in ai/api-standards.md
@@ -52,13 +54,23 @@ src/smplfrm/smplfrm/
 - `POST /api/v1/login`, `POST /api/v1/logout`, `GET /api/v1/sessions` and `DELETE /api/v1/sessions/{id}` are the only routes that read the session cookie. Every other route ignores it and answers as before
 - A session is a `LoginSession` row. The browser holds a random value in the HttpOnly cookie `smplfrm_session`; the row holds only its SHA-256 hash. The row's public id (`external_id`) is a different value, so the list never shows a credential
 - A session ends after 7 days unused or at `expires_at`, 30 days after login, whichever comes first; use never moves `expires_at`. The cookie is set once, at login, and lives until `expires_at`. A user holds at most 20 live sessions, and a login over the cap deletes the least recently used one. `SessionService` holds these rules and the numbers; `clear_expired_sessions` is the daily job that deletes ended rows
-- `session_access.py` holds what the four routes share: `LoginSessionAuthentication` finds the caller, `SessionRequired` gives the 401 (`setup_required` while no active user in the `admin` group has a usable password, else `authentication_required`), `CsrfChecked` checks the `X-CSRFToken` header against the `smplfrm_csrf` cookie and a browser's `Origin` header against `SMPL_FRM_ORIGIN` (built in `settings.py` from `SMPL_FRM_PROTOCOL`, `SMPL_FRM_HOST` and `SMPL_FRM_EXTERNAL_PORT`), and `SessionRouteMixin` sets the answer headers
+- `session_access.py` holds what the four routes share: `LoginSessionAuthentication` finds the caller, `SessionRequired` gives the 401 (`setup_required` while no active user who may administer has a usable password, else `authentication_required`), `CsrfChecked` checks the `X-CSRFToken` header against the `smplfrm_csrf` cookie and a browser's `Origin` header against `SMPL_FRM_ORIGIN` (built in `settings.py` from `SMPL_FRM_PROTOCOL`, `SMPL_FRM_HOST` and `SMPL_FRM_EXTERNAL_PORT`), and `SessionRouteMixin` sets the answer headers
 - Tests for these routes use `SessionClient` (`tests/session_client.py`), which enforces CSRF like a browser. Django's and DRF's own test clients skip the CSRF check unless asked
 
 ## Users
-- The user model is `accounts.User` (`AUTH_USER_MODEL`). It lives in its own app because Django ties the user table to the model, so the model has to exist from the first migration that points at it. It extends `ModelBase` and `AbstractUser`: it has a unique 16-character `external_id`, which is the only user id the API shows, and the user name is the email address. Roles are Django groups; the one in use is `admin`
-- `UserService` is the one place that reads users: by public id (`read`), who may log in (`can_log_in`), whether an administrator can log in (`admin_exists`), and the password check (`check_credentials`). `SessionService` and the views go through it
+- The user model is `accounts.User` (`AUTH_USER_MODEL`). It lives in its own app because Django ties the user table to the model, so the model has to exist from the first migration that points at it. It extends `ModelBase` and `AbstractUser`: it has a unique 16-character `external_id`, which is the only user id the API shows, and the user name is the email address. What a user may do comes from Django's own groups and permissions: a user is in groups and a group holds permissions. Administering smplFrm is the custom permission `administer`, declared in the `Meta` of the user model and checked with `user.has_perm("accounts.administer")` (`UserService.is_admin`, `AdminRequired`). The group `admin` holds it and is made, with the permission, at setup step 2. A user who is switched off is no administrator, because `has_perm` is false for them. No superuser flag is used. Nothing here is a role resource: there is no roles route
+- `UserService` is the one place that reads users: by public id (`read`), who may log in (`can_log_in`), whether an administrator can log in (`admin_exists`), the password check (`check_credentials`), the rules for a new password and for a user name, and making the first administrator. `SessionService` and the views go through it
+- `GET /api/v1/users` (administrators only) and `GET /api/v1/users/{id}` (your own, or any for an administrator) share one serializer with the answer that makes the first user. A user shows the user name and `groups`, the names of the groups the user is in. A password is a resource of its own and is never read
 - The Django admin site is not installed and has no route
+
+## First-run Setup
+- Setup is four calls and only the last makes a session: `POST /api/v1/setups` trades the setup code for the setup cookie, `POST /api/v1/users` makes the first account (an administrator with no password yet), `PUT /api/v1/passwords/{id}` sets its password and closes setup, and `POST /api/v1/login` logs in. Setup is open while no active user who may administer has a usable password; once one has, `POST /setups` and `POST /users` answer 403
+- The setup code is made by `manage.py make_setup_code`, which `docker/images/entrypoint.sh` runs once per start of the `web` role and of the all-in-one container, after `migrate` and before Gunicorn. It is printed once to the log. Only its hash is stored (`SetupCode`), so every Gunicorn worker accepts it. It works until setup is finished or the next start makes a new one
+- Everything about a setup that is under way is one `SetupCode` row: the hash of the code, the count of wrong codes with the lock, the account step 2 made (`pending_user`) and the calls used. The cookie `smplfrm_setup` is signed with `django.core.signing` (30 minutes) and holds only the row's public id; nothing about the cookie is stored. It is not a login: it opens only `POST /users` and the setup case of `PUT /passwords/{id}`, at most 10 calls for the whole setup; entering the right setup code again starts that count over, and a wrong code does not. A cookie that is missing, unsigned, altered or older than 30 minutes counts as no cookie (`PUT /passwords/{id}` answers 401). A cookie that is still good but whose setup is over (another browser finished it, or the server started again) opens nothing, and that same `PUT` answers 403. `setup_access.py` holds the checks
+- Wrong setup codes are counted on the `SetupCode` row, in the database and not in the cache, by single SQL statements, so every worker agrees and a cache flush does not end a lock: 5 within 15 minutes of the first lock setup for 15 minutes from the fifth. Making a new setup code (every start of the `web` role) makes a new row, so a start ends a lock and every setup cookie; whoever can restart the container can read the new code anyway. The login lock (`login_lock.py`) and the login bucket (`LoginBucketThrottle`) live in the cache and fail closed: a cache error answers 503
+- The last setup step is `SetupService.complete`: it sets the password, deletes the setup row (which ends every cookie), and approves the frame of the browser that did setup through `FrameService.approve`, in one step. Of two browsers that set up at once the first to set a password wins. The upgrade migration (`0025`) uses the same row and drops the cached copy of each frame it changes, so a frame that was reading photos keeps reading them
+- `manage.py reset_password <username>` sets a password from the host (`UserService.reset_password`), ends that user's sessions and lifts the lock on the name. A logged-in change is `UserService.change_password`. Views keep the protocol checks and the cookies; the steps live in the services
+- Each of these events writes one INFO line with the user's public id (`user=unknown` when there is no account) and no email, code, password or hash: a login lock started, a setup code lock started, setup finished, a password changed, a password reset from the host. A failed login is not logged
 
 ## Plugin System
 Plugins are self-contained modules under `plugins/`. Each plugin:

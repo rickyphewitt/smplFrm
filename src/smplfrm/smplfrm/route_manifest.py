@@ -10,7 +10,8 @@ Access levels (the `scope` of a row):
 - anonymous: anyone, with no login and no frame cookie.
 - display: an approved frame (a browser showing photos), or an administrator.
 - user: any logged-in user, for that user's own records only.
-- admin: a logged-in user who holds the administrator role.
+- admin: a logged-in user who may administer smplFrm (holds the
+  `administer` permission, through the group `admin`).
 
 `own` is set on a `display` row that only lets a frame read its own record
 (for example its own config). The administrator may read any.
@@ -20,6 +21,16 @@ of request body that a frame still has to make. The frame page asks the server
 to preload its photo cache by posting a task of that type, so a rule that only
 read the row would stop frames from preloading. The rows that carry it are
 listed by the access checks so that whoever enforces access has to handle them.
+
+`setup_grant_may_call` is set on a row that a caller with no login may still
+make, as long as that caller holds the setup cookie. First-run setup makes the
+first account and sets its password before anyone can log in, so a rule that
+only read the row's access level would refuse both calls and nobody could ever
+set up. The cookie is what the setup code buys; it is not a login and it
+opens only those two calls, and only while no administrator can log in. The
+rows that carry it are listed by the access checks so that whoever enforces
+access has to handle them.
+
 This file is the access manifest. It is not the API contract manifest named in
 the API standards, which classifies routes by response format.
 
@@ -50,11 +61,15 @@ class Route(NamedTuple):
     scope: str
     own: bool = False
     frame_may_send: tuple = ()
+    setup_grant_may_call: bool = False
 
 
-def _rows(route, scope, methods, own=False, frame_may_send=()):
+def _rows(
+    route, scope, methods, own=False, frame_may_send=(), setup_grant_may_call=False
+):
     return [
-        Route(method, route, scope, own, frame_may_send) for method in methods.split()
+        Route(method, route, scope, own, frame_may_send, setup_grant_may_call)
+        for method in methods.split()
     ]
 
 
@@ -69,6 +84,18 @@ ROUTES = [
     *_rows("/api/v1/logout", USER, "POST"),
     *_rows("/api/v1/sessions", USER, "GET"),
     *_rows("/api/v1/sessions/{id}", USER, "DELETE"),
+    # First-run setup. Trading the setup code is open to anyone while setup is
+    # open (and answers 403 once it is closed). Making the first account is an
+    # administrator action that the cookie bought with the setup code may also
+    # do, while setup is open and nobody else can. Setting a password is a user
+    # route that also accepts that cookie, for the account step 2 made.
+    *_rows("/api/v1/setups", ANONYMOUS, "POST"),
+    # Users. Only the first account can be made, and only through setup. A user
+    # reads their own record; an administrator reads any.
+    *_rows("/api/v1/users", ADMIN, "GET"),
+    *_rows("/api/v1/users", ADMIN, "POST", setup_grant_may_call=True),
+    *_rows("/api/v1/users/{id}", USER, "GET"),
+    *_rows("/api/v1/passwords/{id}", USER, "PUT", setup_grant_may_call=True),
     # Plugin routes. The Spotify callback is the browser coming back from
     # Spotify and finishes the connection for the whole install.
     *_rows("/api/v1/plugins/spotify/auth", ADMIN, "GET"),

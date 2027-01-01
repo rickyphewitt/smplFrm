@@ -179,6 +179,30 @@ class SessionService(BaseService):
             session.user_agent = (user_agent or "")[:MAX_USER_AGENT_LENGTH]
             session.save(update_fields=["last_seen", "ip", "user_agent", "updated"])
 
+    @staticmethod
+    def end_others(user, keep: Optional[LoginSession] = None) -> int:
+        """Ends every session of the user except ``keep``. Returns how many.
+
+        With no ``keep`` every session of the user ends.
+        """
+        sessions = LoginSession.objects.filter(user=user)
+        if keep is not None:
+            sessions = sessions.exclude(pk=keep.pk)
+        deleted, _ = sessions.delete()
+        return deleted
+
+    @staticmethod
+    def renew_cookie(session: LoginSession) -> str:
+        """Gives the session a new cookie value and returns it.
+
+        The public id and the end time stay as they are. The old value stops
+        working at once, so a copy of the old cookie is useless.
+        """
+        token = secrets.token_urlsafe(32)
+        session.token_hash = hash_token(token)
+        session.save(update_fields=["token_hash", "updated"])
+        return token
+
     def list_for(self, user, own: LoginSession) -> QuerySet:
         """The user's live sessions: their own first, then newest use first."""
         own_first = Case(

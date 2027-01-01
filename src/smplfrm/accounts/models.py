@@ -17,7 +17,9 @@ class User(ModelBase, AbstractUser):
     Like every other model it carries a 16-character ``external_id``, which is
     the only id the API shows; the database key never leaves the server. The
     user name is the email address (``username`` keeps Django's field name).
-    Roles are Django groups; the one in use is ``admin``.
+    What the user may do comes from Django's own groups and permissions: a user
+    is in groups, and a group holds permissions. The one permission declared
+    here is ``administer``, held by the group ``admin``.
     """
 
     # A user is found by this id, so it must be unique, which the shared base
@@ -33,3 +35,7 @@ class User(ModelBase, AbstractUser):
     class Meta(AbstractUser.Meta):
         swappable = "AUTH_USER_MODEL"
         db_table = "user"
+        # Who may administer smplFrm. Checked with
+        # ``user.has_perm("accounts.administer")``, which is true for a user
+        # in a group that holds the permission.
+        permissions = [("administer", "Can administer smplFrm")]

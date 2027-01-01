@@ -6,14 +6,17 @@ per-IP) to protect the system from aggregate request flooding:
 - GlobalAnonThrottle: limits anonymous (unauthenticated) requests
 - GlobalAuthenticatedThrottle: limits authenticated requests
 - GlobalTaskThrottle: limits task creation requests regardless of auth status
+- LoginBucketThrottle: limits login attempts regardless of user name
 
-All classes fail open when Redis is unavailable, logging a warning instead of
-blocking requests.
+The first three fail open when Redis is unavailable, logging a warning instead
+of blocking requests. The login bucket fails closed.
 """
 
 import logging
 
 from rest_framework.throttling import SimpleRateThrottle
+
+from smplfrm.jsonapi.exceptions import ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +25,7 @@ _DEFAULT_RATES = {
     "global_anon": "60/minute",
     "global_authenticated": "120/minute",
     "global_task": "10/minute",
+    "login_bucket": "60/minute",
 }
 
 
@@ -102,3 +106,24 @@ class GlobalTaskThrottle(_FailOpenThrottleMixin, SimpleRateThrottle):
 
     def get_cache_key(self, request, view):
         return self.cache_format % {"scope": self.scope, "ident": "global"}
+
+
+class LoginBucketThrottle(SimpleRateThrottle):
+    """One shared bucket for every login attempt, whatever the user name.
+
+    It caps how fast the server hashes passwords for strangers. Unlike the
+    buckets above it fails closed: if the cache cannot be read, the attempt is
+    refused with a 503 instead of being let through.
+    """
+
+    scope = "login_bucket"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": "global"}
+
+    def allow_request(self, request, view):
+        try:
+            return super().allow_request(request, view)
+        except Exception as e:
+            logger.error("Login bucket unreadable", exc_info=True)
+            raise ServiceUnavailableError() from e

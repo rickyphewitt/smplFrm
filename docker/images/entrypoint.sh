@@ -1,7 +1,7 @@
 #!/bin/bash
 # Starts smplFrm. The optional argument picks one role per container:
 #
-#   web     collect static files, migrate, then run Gunicorn
+#   web     collect static files, migrate, make the setup code, then run Gunicorn
 #   worker  run the Celery worker
 #   beat    run Celery beat
 #   (none)  all-in-one: prepare the app, then run the worker, beat and
@@ -16,6 +16,13 @@
 # wait_for_migrations), then start Celery. On timeout they exit 1, so the
 # restart policy tries again. The wait runs under supervise_run so
 # `docker stop` ends it at once.
+#
+# The setup code is made by the web role and the all-in-one role only, once per
+# start, after migrate (it is kept in the database) and before Gunicorn. It is
+# printed once to this container's log. Without an administrator who can log in
+# the first account cannot be made without it, so a start that cannot make it
+# says so and goes on: the app still serves photos, and the next start tries
+# again.
 #
 # The worker always runs with -E (send task events): Celery sends the
 # heartbeat_sent signal, which writes the worker heartbeat that GET /ready
@@ -38,10 +45,16 @@ chown -R smplfrm:smplfrm /app/src/smplfrm/db
 # /app/.venv/bin on PATH (set in the Dockerfile).
 cd /app/src/smplfrm
 
+make_setup_code() {
+    gosu smplfrm python manage.py make_setup_code \
+        || echo "entrypoint: could not create the setup code; start again to retry" >&2
+}
+
 case "$role" in
     web)
         gosu smplfrm python manage.py collectstatic --noinput
         gosu smplfrm python manage.py migrate
+        make_setup_code
         exec gosu smplfrm gunicorn smplfrm.wsgi:application
         ;;
     worker)
@@ -60,6 +73,7 @@ esac
 # here.
 gosu smplfrm python manage.py collectstatic --noinput
 gosu smplfrm python manage.py migrate
+make_setup_code
 
 # Start each process directly so `docker stop` reaches it: gosu execs, so
 # the supervisor signals the process itself.

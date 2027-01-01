@@ -39,6 +39,7 @@ ANONYMOUS_ROUTES = [
     ("GET", "/ready"),
     ("GET", "/static/"),
     ("POST", "/api/v1/login"),
+    ("POST", "/api/v1/setups"),
 ]
 
 APP_ROOT = Path(settings.BASE_DIR) / "smplfrm"
@@ -143,6 +144,11 @@ def test_routes_with_an_exception_are_listed():
         + ", ".join(row.frame_may_send)
         for row in ROUTES
         if row.frame_may_send
+    ]
+    lines += [
+        f"{row.method} {row.route} is {row.scope}, but a setup grant may call it"
+        for row in ROUTES
+        if row.setup_grant_may_call
     ]
     report("routes with an exception", lines)
 

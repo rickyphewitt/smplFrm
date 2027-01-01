@@ -292,6 +292,7 @@ AUTH_PASSWORD_VALIDATORS = [
     },
     {
         "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 12},
     },
     {
         "NAME": "django.contrib.auth.password_validation.CommonPasswordValidator",
@@ -377,6 +378,7 @@ REST_FRAMEWORK = {
         "global_anon": SMPL_FRM_THROTTLE_ANON_RATE,
         "global_authenticated": SMPL_FRM_THROTTLE_USER_RATE,
         "global_task": SMPL_FRM_THROTTLE_TASK_RATE,
+        "login_bucket": "60/minute",
     },
 }
 
