@@ -72,6 +72,14 @@ src/smplfrm/smplfrm/
 - `manage.py reset_password <username>` sets a password from the host (`UserService.reset_password`), ends that user's sessions and lifts the lock on the name. A logged-in change is `UserService.change_password`. Views keep the protocol checks and the cookies; the steps live in the services
 - Each of these events writes one INFO line with the user's public id (`user=unknown` when there is no account) and no email, code, password or hash: a login lock started, a setup code lock started, setup finished, a password changed, a password reset from the host. A failed login is not logged
 
+## Settings Window Login
+- `static/settingsAccess.js` holds the login screen, the three setup steps and the Log out button. Each tap on the settings icon asks `GET /api/v1/sessions` once (the probe) while the page holds no session, and shows the login form, the setup steps or the settings from the answer. The page keeps the session only in a variable; the cookie is the real login and is never read by JavaScript (only `smplfrm_csrf` is)
+- While a login or setup screen shows, the settings panels carry the `hidden` attribute, so the focus trap in `main.js` and screen readers skip them. `base.css` has the `[hidden]` rules that keep their own `display` values from overriding it
+- `static/sessionEnd.js` is the one place that decides, from the status and the error code of a failed answer, that the login ended (401 `authentication_required` or `setup_required`, or 403 `forbidden` on a route that is not one of the account routes) or that the browser is not approved as a frame (401 `frame_not_paired` or `frame_blocked`). `fetchJsonApi` and `taskPollFetch` call it; the window registers the handlers. A 403 `csrf_failed`, a 401 with another code and a 403 on an account route never end the login
+- `resilientFetch` copies the `smplfrm_csrf` cookie into `X-CSRFToken` on every write, reading it on each call because login changes it. A call made with `retry: false` makes one try: login, the setup calls and the probe use it, so a 429 comes back at once with `retryAfter` on the `JsonApiError` and no rate-limit toast
+- Errors on these forms use the `form` channel of `uiErrors.js` with a `region`: a line under the form's fields that stays until the next submit or a field change. Every call site of the screens has a row in the table at the top of `uiErrors.js`
+- `liveSettings.js` shows the "Settings changed elsewhere" notice only while the page holds a session, so it never sits over a login or setup screen
+
 ## Plugin System
 Plugins are self-contained modules under `plugins/`. Each plugin:
 - Extends `BasePlugin` from `plugins/base.py`

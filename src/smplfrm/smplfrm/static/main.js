@@ -20,6 +20,7 @@ import {
 import { initFullscreenButton, initKeepAwake } from './keepAwake.js';
 import { displayStatusHeaders, initDisplayStatus } from './displayStatus.js';
 import { startLiveSettings } from './liveSettings.js';
+import { buildRevealButton, initSettingsAccess } from './settingsAccess.js';
 
 const IMAGE_ID_ATTR = 'image-id';
 const CLOCK_REFRESH_MS = 1000;
@@ -85,6 +86,9 @@ let liveSettings = null;
 
 /** Closes the settings window; set by initSettingsModal(). */
 let closeSettingsWindow = () => {};
+
+/** Login and setup (settingsAccess.js); set by initSettingsModal(). */
+let settingsAccess = null;
 
 /**
  * The config the settings form edits, chosen in the config picker. Each
@@ -363,6 +367,7 @@ export function initFrameLink() {
     readVersion: () => readSettingsVersion(frameId),
     modal: document.getElementById('settings-modal'),
     closeWindow: () => closeSettingsWindow(),
+    hasSession: () => settingsAccess?.hasSession() === true,
   });
   loadFrameTraits(frameId);
 }
@@ -2236,19 +2241,7 @@ async function openPluginDetail(pluginId) {
       input.className = 'select-input';
       input.value = plugin.settings[field.key] || '';
       if (field.type === 'password') {
-        const reveal = document.createElement('button');
-        reveal.type = 'button';
-        reveal.className = 'reveal-btn';
-        setIconText(reveal, 'iconoir-eye');
-        reveal.setAttribute('aria-label', 'Show password');
-        reveal.addEventListener('click', () => {
-          const nowVisible = input.type === 'password';
-          input.type = nowVisible ? 'text' : 'password';
-          reveal.setAttribute(
-            'aria-label',
-            nowVisible ? 'Hide password' : 'Show password',
-          );
-        });
+        const reveal = buildRevealButton(input);
         row.appendChild(input);
         row.appendChild(reveal);
       }
@@ -4084,6 +4077,17 @@ function initSettingsModal() {
   const saveBtn = document.getElementById('save-settings');
   const tabBtns = document.querySelectorAll('.tab-btn');
 
+  settingsAccess = initSettingsAccess({
+    modal,
+    buildApiUrl,
+    // After a login the window opens again as on a fresh tap, on Display.
+    onSignedIn: async () => {
+      document.querySelector('.tab-btn[data-tab="display"]').click();
+      logoIcon.click();
+    },
+    onSessionChange: () => liveSettings?.sessionChanged(),
+  });
+
   logoIcon.addEventListener('click', async () => {
     modal.classList.add('open');
     modal.dataset.changesSaved = 'false';
@@ -4100,6 +4104,15 @@ function initSettingsModal() {
     // visible regardless of which tab or load state is active, so it is a
     // safe first-focus target.
     closeBtn.focus();
+
+    // No admin call is made before a login exists. Without one, the probe
+    // shows the login or setup screen and the form opens the settings.
+    if (
+      !settingsAccess.hasSession() &&
+      !(await settingsAccess.ensureSignedIn())
+    ) {
+      return;
+    }
 
     // Reset plugin detail view
     document.getElementById('plugin-detail-view').style.display = 'none';

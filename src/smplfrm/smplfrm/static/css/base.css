@@ -538,6 +538,55 @@ img {
     margin-bottom: 20px;
 }
 
+/* Shown when a read says this browser is not approved as a frame. It takes
+ * the place of the notice above, so only one of the two shows. */
+#not-approved-notice:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+#not-approved-notice:not([hidden]) + #settings-changed-notice:not([hidden]) {
+    display: none;
+}
+
+/* The Log out button sits next to the close button. */
+.modal-header-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+/* The login and setup screens replace the settings panels. Those panels are
+ * hidden with the hidden attribute, so the focus trap and screen readers skip
+ * them; these rules keep their own display values from overriding it. */
+.modal-tabs[hidden],
+#config-picker-item[hidden],
+.tab-content[hidden],
+.tab-content.active[hidden],
+.modal-actions[hidden] {
+    display: none;
+}
+
+/* A line of plain text on a login or setup form. */
+.auth-line {
+    margin: 0 0 12px;
+}
+
+/* An error line under the fields of a login or setup form. Unlike
+ * #error-message it stays until the next submit or a change in a field. */
+.form-error-line {
+    margin: 12px 0;
+}
+
+#auth-probe-error:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+}
+
 /* Settings that only the default config sets, greyed out while another
  * config is edited, with a hint line under each. */
 #setting-cache-timeout:disabled,

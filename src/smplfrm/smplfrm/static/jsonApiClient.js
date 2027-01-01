@@ -11,6 +11,7 @@
  */
 
 import { resilientFetch } from './resilientFetch.js';
+import { noticeFailure } from './sessionEnd.js';
 
 /**
  * JSON:API media type.
@@ -21,11 +22,13 @@ export const JSONAPI_MEDIA_TYPE = 'application/vnd.api+json';
  * Custom error class for JSON:API errors.
  */
 export class JsonApiError extends Error {
-  constructor(status, errors) {
+  /** `retryAfter`: seconds from the `Retry-After` header, or null. */
+  constructor(status, errors, retryAfter = null) {
     super(errors[0]?.detail || 'An error occurred');
     this.name = 'JsonApiError';
     this.status = status;
     this.errors = errors;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -33,9 +36,13 @@ export class JsonApiError extends Error {
  * Fetch a JSON:API endpoint with proper headers and error handling.
  *
  * Uses resilientFetch under the hood to preserve 429/Retry-After handling.
+ * Pass `retry: false` for a call that must make one try (see resilientFetch).
+ * A failed answer also goes to `noticeFailure`, which tells the settings
+ * window when the login ended or the frame is not approved.
  *
  * @param {string} url - The request URL
- * @param {RequestInit} [options] - Standard fetch options (headers will be merged)
+ * @param {RequestInit & {retry?: boolean}} [options] - Standard fetch options
+ *   (headers will be merged), and `retry`
  * @returns {Promise<Object|null>} - Parsed JSON response, or null for an empty body
  * @throws {JsonApiError} - On non-ok responses with JSON:API errors
  */
@@ -60,7 +67,7 @@ export async function fetchJsonApi(url, options = {}) {
   // still raises, just without a detail to carry.
   if (isEmptyBody(response)) {
     if (!response.ok) {
-      throw new JsonApiError(response.status, []);
+      throw new JsonApiError(response.status, [], readRetryAfter(response));
     }
     return null;
   }
@@ -71,10 +78,17 @@ export async function fetchJsonApi(url, options = {}) {
   // Handle non-ok responses
   if (!response.ok) {
     const errors = unwrapErrors(data);
-    throw new JsonApiError(response.status, errors);
+    noticeFailure(response.status, errors[0]?.code, url);
+    throw new JsonApiError(response.status, errors, readRetryAfter(response));
   }
 
   return data;
+}
+
+/** The `Retry-After` header as seconds, or null when missing or not a number. */
+function readRetryAfter(response) {
+  const value = Number(response.headers?.get?.('Retry-After'));
+  return Number.isFinite(value) && value > 0 ? value : null;
 }
 
 /**

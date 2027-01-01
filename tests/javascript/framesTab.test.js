@@ -1190,6 +1190,12 @@ describe('Frames tab', () => {
     });
 
     it('drops the form bar the moment the window opens again', async () => {
+      // The first tap reads who is logged in before it loads anything; the
+      // tap under test then finds the login and resets the views at once.
+      click($('logo-icon'));
+      await vi.waitFor(() =>
+        expect(document.querySelector('.spinner')).toBeNull(),
+      );
       await openFrame(0);
       click($('logo-icon'));
       // Before the settings finish loading.

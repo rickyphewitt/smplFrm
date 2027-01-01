@@ -1,3 +1,5 @@
+import { noticeFailedResponse } from './sessionEnd.js';
+
 // Module-level state
 export let _rateLimited = false;
 export const MAX_RETRIES = 3;
@@ -112,15 +114,50 @@ export function parseRetryAfter(response) {
   return DEFAULT_RETRY_AFTER_SECONDS;
 }
 
+/** Methods that change nothing, so they never carry the CSRF token. */
+const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+
+/**
+ * Adds the CSRF token to a request that changes something. The server sets
+ * the `smplfrm_csrf` cookie without `HttpOnly` so the page can copy it. It
+ * is read on every call, because login gives it a new value.
+ *
+ * @param {RequestInit} init - Fetch options with plain-object headers
+ */
+function withCsrfHeader(init) {
+  const method = (init.method || 'GET').toUpperCase();
+  const cookie = document.cookie.match(/(?:^|;\s*)smplfrm_csrf=([^;]+)/);
+  if (SAFE_METHODS.includes(method) || !cookie) {
+    return init;
+  }
+  const headers = {
+    ...init.headers,
+    'X-CSRFToken': decodeURIComponent(cookie[1]),
+  };
+  return { ...init, headers };
+}
+
 /**
  * Wraps the browser fetch API with 429 retry/backoff logic.
  *
+ * Adds the CSRF token to every request that changes something. Pass
+ * `retry: false` for a call that must make one try (login, the setup calls,
+ * the probe): a 429 comes back at once, with no wait, no retry and no
+ * rate-limit toast, so the form can say how long to wait.
+ *
  * @param {string} url - The request URL
- * @param {RequestInit} [options] - Standard fetch options
+ * @param {RequestInit & {retry?: boolean}} [options] - Standard fetch
+ *   options, and `retry` (default true)
  * @returns {Promise<Response>} - The final response (success or exhausted 429)
  */
 export async function resilientFetch(url, options = {}) {
-  let response = await fetch(url, options);
+  const { retry = true, ...rest } = options;
+  const init = withCsrfHeader(rest);
+  let response = await fetch(url, init);
+
+  if (response.status === 429 && !retry) {
+    return response;
+  }
 
   if (response.status !== 429) {
     if (_rateLimited) {
@@ -144,7 +181,7 @@ export async function resilientFetch(url, options = {}) {
 
     await sleep(waitSeconds * 1000);
 
-    response = await fetch(url, options);
+    response = await fetch(url, init);
 
     if (response.status !== 429) {
       if (_rateLimited) {
@@ -179,6 +216,10 @@ export async function resilientFetch(url, options = {}) {
  */
 export async function taskPollFetch(url, options = {}) {
   const response = await fetch(url, options);
+
+  if (response.status === 401 || response.status === 403) {
+    await noticeFailedResponse(response, url);
+  }
 
   if (response.status === 429) {
     if (!_rateLimited) {

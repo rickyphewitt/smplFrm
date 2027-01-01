@@ -290,6 +290,132 @@ describe('uiErrors', () => {
     });
   });
 
+  describe('showFormError with a region', () => {
+    beforeEach(() => {
+      document.body.innerHTML =
+        '<div class="error-message" id="error-message"></div>' +
+        '<p id="line" hidden></p><button id="go">Go</button>';
+    });
+
+    it('writes the line, shows it, and leaves it past the 3 second window', () => {
+      const line = document.getElementById('line');
+
+      uiErrors.showFormError('Email or password is incorrect.', {
+        region: line,
+      });
+      vi.advanceTimersByTime(10 * uiErrors.FORM_ERROR_DURATION_MS);
+
+      expect(line.textContent).toBe('Email or password is incorrect.');
+      expect(line.hidden).toBe(false);
+    });
+
+    it('does not touch #error-message or disable a button', () => {
+      const button = document.getElementById('go');
+
+      uiErrors.showFormError('Nope', {
+        region: document.getElementById('line'),
+        disable: button,
+      });
+
+      expect(button.disabled).toBe(false);
+      expect(
+        document.getElementById('error-message').classList.contains('show'),
+      ).toBe(false);
+    });
+
+    it('is emptied and hidden by clearFormError', () => {
+      const line = document.getElementById('line');
+      uiErrors.showFormError('Nope', { region: line });
+
+      uiErrors.clearFormError(line);
+
+      expect(line.textContent).toBe('');
+      expect(line.hidden).toBe(true);
+    });
+
+    it('reaches the line through reportError on the form channel', () => {
+      const line = document.getElementById('line');
+
+      uiErrors.reportError(new JsonApiError(401, [{ detail: 'Wrong.' }]), {
+        channel: 'form',
+        fallback: 'Fallback',
+        region: line,
+      });
+
+      expect(line.textContent).toBe('Wrong.');
+      expect(console.error).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a call that made one try', () => {
+    beforeEach(() => {
+      document.body.innerHTML = '<p id="line" hidden></p><div id="box"></div>';
+    });
+
+    it('shows the wait text on a form line for a 429', () => {
+      const line = document.getElementById('line');
+      const error = new JsonApiError(
+        429,
+        [{ detail: 'Request was throttled.' }],
+        900,
+      );
+
+      uiErrors.reportError(error, {
+        channel: 'form',
+        fallback: 'Fallback',
+        region: line,
+        oneTry: true,
+      });
+
+      expect(line.textContent).toBe(
+        'Too many tries. Try again in about 15 minutes.',
+      );
+    });
+
+    it('shows the server detail for a 429 on a view', () => {
+      const box = document.getElementById('box');
+      const error = new JsonApiError(429, [
+        { detail: 'Request was throttled.' },
+      ]);
+
+      uiErrors.reportError(error, {
+        channel: 'view',
+        fallback: 'Fallback',
+        target: box,
+        oneTry: true,
+      });
+
+      expect(box.textContent).toBe('Request was throttled.');
+    });
+
+    it('is still suppressed for a 429 when the call retried', () => {
+      const line = document.getElementById('line');
+
+      const message = uiErrors.reportError(new JsonApiError(429, [{}], 5), {
+        channel: 'form',
+        fallback: 'Fallback',
+        region: line,
+      });
+
+      expect(message).toBeNull();
+      expect(line.textContent).toBe('');
+    });
+  });
+
+  describe('rateLimitWaitText', () => {
+    it.each([
+      [900, 'Too many tries. Try again in about 15 minutes.'],
+      [901, 'Too many tries. Try again in about 16 minutes.'],
+      [60, 'Too many tries. Try again in about 1 minute.'],
+      [1, 'Too many tries. Try again in about 1 minute.'],
+      [null, 'Too many tries. Try again in about 1 minute.'],
+    ])('turns %s seconds into the words', (seconds, text) => {
+      const error = new JsonApiError(429, [{}], seconds);
+
+      expect(uiErrors.rateLimitWaitText(error)).toBe(text);
+    });
+  });
+
   describe('showViewPlaceholder', () => {
     it('renders a row with the requested colspan into a table body', () => {
       document.body.innerHTML =

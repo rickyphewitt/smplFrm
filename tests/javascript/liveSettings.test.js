@@ -102,6 +102,79 @@ describe('startLiveSettings', () => {
     vi.useRealTimers();
   });
 
+  describe('while the page holds no login', () => {
+    let signedIn;
+
+    async function startWithLogin() {
+      controller = live.startLiveSettings({
+        readVersion,
+        modal,
+        closeWindow,
+        reload,
+        hasSession: () => signedIn,
+      });
+      await flush();
+    }
+
+    beforeEach(() => {
+      signedIn = false;
+      versions = ['v1', 'v2'];
+    });
+
+    it('keeps the notice hidden over the login and setup screens', async () => {
+      await startWithLogin();
+      openWindow();
+      await advance(live.SETTINGS_CHECK_MS);
+
+      expect(notice().hidden).toBe(true);
+    });
+
+    it('shows the notice once the login exists', async () => {
+      await startWithLogin();
+      openWindow();
+      await advance(live.SETTINGS_CHECK_MS);
+
+      signedIn = true;
+      controller.sessionChanged();
+
+      expect(notice().hidden).toBe(false);
+    });
+
+    it('hides the notice again when the login ends', async () => {
+      signedIn = true;
+      await startWithLogin();
+      openWindow();
+      await advance(live.SETTINGS_CHECK_MS);
+      expect(notice().hidden).toBe(false);
+
+      signedIn = false;
+      controller.sessionChanged();
+
+      expect(notice().hidden).toBe(true);
+    });
+
+    it('shows no notice after a login when no reload waits', async () => {
+      versions = ['v1'];
+      await startWithLogin();
+      openWindow();
+      await advance(live.SETTINGS_CHECK_MS);
+
+      signedIn = true;
+      controller.sessionChanged();
+
+      expect(notice().hidden).toBe(true);
+    });
+
+    it('still reloads at the next photo change after the window closes', async () => {
+      await startWithLogin();
+      openWindow();
+      await advance(live.SETTINGS_CHECK_MS);
+      closeTheWindow();
+
+      expect(controller.reloadAtPhotoChange()).toBe(true);
+    });
+  });
+
   it('takes the first read as the baseline and does nothing while it holds', async () => {
     await start();
     await advance(5 * MINUTE);

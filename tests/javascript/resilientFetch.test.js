@@ -285,4 +285,106 @@ describe('resilientFetch', () => {
       expect(mod._rateLimited).toBe(false);
     });
   });
+
+  describe('the CSRF token', () => {
+    const okResponse = () => makeResponse(200, {}, '{}');
+
+    afterEach(() => {
+      document.cookie = 'smplfrm_csrf=; Max-Age=0';
+    });
+
+    it('is sent in X-CSRFToken on a write', async () => {
+      document.cookie = 'smplfrm_csrf=abc123';
+      fetch.mockResolvedValue(okResponse());
+
+      await resilientFetch('/api/v1/tasks', {
+        method: 'POST',
+        headers: { Accept: 'x' },
+      });
+
+      expect(fetch).toHaveBeenCalledWith('/api/v1/tasks', {
+        method: 'POST',
+        headers: { Accept: 'x', 'X-CSRFToken': 'abc123' },
+      });
+    });
+
+    it.each(['PUT', 'DELETE', 'PATCH', 'post'])('is sent on %s', async (m) => {
+      document.cookie = 'smplfrm_csrf=abc123';
+      fetch.mockResolvedValue(okResponse());
+
+      await resilientFetch('/api/v1/tasks', { method: m });
+
+      expect(fetch.mock.calls[0][1].headers['X-CSRFToken']).toBe('abc123');
+    });
+
+    it('is not sent on a read', async () => {
+      document.cookie = 'smplfrm_csrf=abc123';
+      fetch.mockResolvedValue(okResponse());
+
+      await resilientFetch('/api/v1/tasks');
+      await resilientFetch('/api/v1/tasks', { method: 'GET' });
+
+      fetch.mock.calls.forEach(([, options]) =>
+        expect(options?.headers?.['X-CSRFToken']).toBeUndefined(),
+      );
+    });
+
+    it('is left out when the cookie is not set', async () => {
+      fetch.mockResolvedValue(okResponse());
+
+      await resilientFetch('/api/v1/tasks', { method: 'POST' });
+
+      expect(fetch).toHaveBeenCalledWith('/api/v1/tasks', { method: 'POST' });
+    });
+
+    it('is read again on every call, because login changes it', async () => {
+      fetch.mockResolvedValue(okResponse());
+      document.cookie = 'smplfrm_csrf=first';
+      await resilientFetch('/api/v1/tasks', { method: 'POST' });
+      document.cookie = 'smplfrm_csrf=second';
+      await resilientFetch('/api/v1/tasks', { method: 'POST' });
+
+      expect(fetch.mock.calls.map((c) => c[1].headers['X-CSRFToken'])).toEqual([
+        'first',
+        'second',
+      ]);
+    });
+  });
+
+  describe('retry: false', () => {
+    it('returns a 429 at once with no wait, no retry and no toast', async () => {
+      fetch.mockResolvedValue(makeResponse(429, { 'Retry-After': '900' }));
+      document.body.innerHTML = '';
+
+      const response = await resilientFetch('/api/v1/login', {
+        method: 'POST',
+        retry: false,
+      });
+
+      expect(response.status).toBe(429);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(document.getElementById('rate-limit-toast')).toBeNull();
+    });
+
+    it('does not pass the option on to fetch', async () => {
+      fetch.mockResolvedValue(makeResponse(200, {}, '{}'));
+
+      await resilientFetch('/api/v1/login', { method: 'POST', retry: false });
+
+      expect(fetch.mock.calls[0][1]).toEqual({ method: 'POST' });
+    });
+
+    it('leaves every other call on the retry rule', async () => {
+      fetch
+        .mockResolvedValueOnce(makeResponse(429, { 'Retry-After': '1' }))
+        .mockResolvedValueOnce(makeResponse(200, {}, '{}'));
+
+      const pending = resilientFetch('/api/v1/configs');
+      await vi.advanceTimersByTimeAsync(1000);
+      const response = await pending;
+
+      expect(response.status).toBe(200);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+  });
 });

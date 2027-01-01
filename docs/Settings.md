@@ -1,6 +1,6 @@
 # Settings
 
-The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The tabs are a menu down the left side of the window: Display, Images, Library, Filters, Presets, Frames, Groups, Plugins, Tasks, and About. The window reopens on the tab you left it on.
+The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The tabs are a menu down the left side of the window: Display, Images, Library, Filters, Presets, Frames, Groups, Plugins, Tasks, and About. The window reopens on the tab you left it on. Before any of that, the window asks you to [log in](#logging-in).
 
 On a narrow screen, under 768 pixels wide, the menu is one button that shows the name of the tab you are on. Tap it to open the list, then tap a tab to go there and close the list.
 
@@ -11,6 +11,21 @@ The **Editing** picker above the tabs names the config the Display, Images, Libr
 **Cache Timeout** and **Date From File Path** apply to every frame and come from the default config. While another config is picked, they show the default config's values, greyed out, with the line **Set by the default config.** under each. Its **Edit default config** link switches the picker to the default config. If the default config cannot be read, the fields are empty and the line adds **(default config unavailable)**. Saving another config from the settings window leaves these two values as they were.
 
 The mouse cursor hides after 30 seconds without movement and comes back as soon as the mouse moves or clicks. It always stays visible while the settings modal is open.
+
+## Logging in
+
+Tapping the icon first asks the server who you are. While it asks, the window shows only a spinner. What comes next depends on the answer:
+
+- **You are logged in:** the settings open.
+- **The server has an account:** a login form with **Email** and **Password**. A wrong email or password shows the server's message under the fields, and it stays until you change a field or press **Log in** again. After 5 wrong passwords in 15 minutes the email is locked for 15 minutes, and the form says `Too many tries. Try again in about N minutes.`
+- **The server has no account yet:** the setup steps. Step 1 asks for the setup code that the server prints in its log at each start (`docker compose logs smpl_frm`; the code ignores case, spaces and dashes). Step 2 asks for your email address, which is your login name. Step 3 asks for a password; the eye button next to the field shows what you typed. Setup ends at the login form with your email filled in. Reloading the page in the middle of setup starts again at step 1, and so does a step that reports `Setup stopped.`
+- **The server does not answer:** one line and a **Try again** button.
+
+The settings icon is always shown, and the frame keeps showing photos whether or not anyone is logged in. **Log out** sits in the window header next to the close button on every tab once you are logged in. Closing the window does not log you out: a login lasts 7 days unused, or 30 days from the login, so on a wall display tap **Log out** before you leave it.
+
+Opening smplFrm by any address other than the one set in `SMPL_FRM_PROTOCOL`, `SMPL_FRM_HOST` and `SMPL_FRM_EXTERNAL_PORT` (plain `http` while the protocol is `https://`, or an IP address while the host is a name) makes login and setup answer `This address does not match the server's address setting. Open the address you set up.` Open the address you set up and start again. See [Choosing SMPL_FRM_HOST](Environment-Variables#choosing-smpl_frm_host).
+
+Until the older routes are denied in a later release, the login is a gate in the window only: a script can still read and change everything without one.
 
 ## Error Messages
 
