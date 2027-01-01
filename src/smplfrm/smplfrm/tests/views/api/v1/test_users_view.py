@@ -239,6 +239,24 @@ class TestMakeTheFirstAccount:
         # so there is no time to wait.
         assert "Retry-After" not in response
 
+    def test_the_right_setup_code_gives_the_ten_calls_back(self, granted):
+        code = granted.setup_code
+        for _ in range(SETUP_MAX_CALLS):
+            assert make_first_user(granted).status_code == 201
+        assert error(make_first_user(granted))[1] == "rate_limited"
+
+        # A wrong code does not give calls back.
+        _, wrong = start_setup(granted, code="WRONGCOD")
+        assert error(wrong)[1] == "setup_code_invalid"
+        assert error(make_first_user(granted))[1] == "rate_limited"
+
+        _, right = start_setup(granted, code=code)
+        assert right.status_code == 201
+        assert SetupCode.objects.get().calls == 0
+        for _ in range(SETUP_MAX_CALLS):
+            assert make_first_user(granted).status_code == 201
+        assert error(make_first_user(granted))[1] == "rate_limited"
+
     def test_a_refused_call_counts_too(self, granted):
         for _ in range(SETUP_MAX_CALLS):
             assert make_first_user(granted, "nope").status_code == 400

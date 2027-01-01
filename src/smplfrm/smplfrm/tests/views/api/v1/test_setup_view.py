@@ -187,6 +187,21 @@ class TestLock:
 
         assert send_code(browser, code).status_code == 201
 
+    def test_a_right_code_does_not_clear_the_wrong_codes(self, browser, code):
+        self.wrong(browser, 4)
+        assert send_code(browser, code).status_code == 201
+
+        assert error(send_code(browser, "WRONGCOD"))[1] == "setup_code_invalid"
+
+        assert error(send_code(browser, code))[:2] == (429, "rate_limited")
+
+    def test_a_right_code_sets_the_count_of_calls_back_to_zero(self, browser, code):
+        SetupCode.objects.update(calls=7)
+
+        assert send_code(browser, code).status_code == 201
+
+        assert SetupCode.objects.get().calls == 0
+
     def test_the_wait_counts_down_and_the_lock_ends_fifteen_minutes_after_the_fifth(
         self, browser, code
     ):

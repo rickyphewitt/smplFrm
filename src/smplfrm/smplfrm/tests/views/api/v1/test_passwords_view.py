@@ -4,10 +4,12 @@ The routes are held to the rules a browser is: the CSRF token is enforced.
 """
 
 import json
+from datetime import timedelta
 from unittest import mock
 
 import pytest
 from accounts.models import User
+from django.core import signing
 from django.db import DatabaseError
 from django.utils import timezone
 
@@ -281,10 +283,87 @@ class TestWhoIsAllowed:
 
         assert error(response)[:2] == (403, "csrf_failed")
 
-    def test_a_cookie_of_a_closed_setup_counts_as_no_cookie(self, granted, owner):
+    def test_a_cookie_of_a_closed_setup_is_forbidden(self, granted, owner):
         client, user_id = granted
 
         response = set_first_password(client, user_id)
+
+        assert error(response) == (403, "forbidden", "Access denied")
+
+    def test_a_cookie_of_a_setup_that_a_start_replaced_is_forbidden(self, granted):
+        client, user_id = granted
+        SetupService().make_code()
+
+        response = set_first_password(client, user_id)
+
+        assert error(response) == (403, "forbidden", "Access denied")
+
+    def test_a_cookie_of_a_finished_setup_is_forbidden(self, granted):
+        client, user_id = granted
+        value = client.cookies["smplfrm_setup"].value
+        assert set_first_password(client, user_id).status_code == 200
+        # Setup is over and the row is gone. The answer drops the cookie, so a
+        # browser that kept the old value stands in for a second one.
+        assert not SetupCode.objects.exists()
+        client.cookies["smplfrm_setup"] = value
+
+        response = set_first_password(client, user_id)
+
+        assert error(response)[:2] == (403, "forbidden")
+
+    def test_no_cookie_and_no_session_is_unauthorized_before_and_after_setup(
+        self, owner
+    ):
+        client = SessionClient()
+        client.fetch_csrf_cookie()
+        assert error(set_first_password(client, owner.external_id))[:2] == (
+            401,
+            "authentication_required",
+        )
+        User.objects.all().delete()
+        assert error(set_first_password(client, "Abcdefgh12345678"))[:2] == (
+            401,
+            "setup_required",
+        )
+
+    def test_an_unsigned_cookie_is_unauthorized(self, granted):
+        client, user_id = granted
+        assert set_first_password(client, user_id).status_code == 200
+        client.cookies["smplfrm_setup"] = "Abcdefgh12345678"
+
+        response = set_first_password(client, user_id)
+
+        assert error(response)[:2] == (401, "authentication_required")
+
+    def test_an_altered_cookie_is_unauthorized(self, granted):
+        client, user_id = granted
+        value = client.cookies["smplfrm_setup"].value
+        assert set_first_password(client, user_id).status_code == 200
+        client.cookies["smplfrm_setup"] = "Abcdefgh12345678" + value[16:]
+
+        response = set_first_password(client, user_id)
+
+        assert error(response)[:2] == (401, "authentication_required")
+
+    def test_a_cookie_of_another_key_is_unauthorized(self, granted):
+        client, user_id = granted
+        setup = SetupCode.objects.get()
+        assert set_first_password(client, user_id).status_code == 200
+        client.cookies["smplfrm_setup"] = signing.TimestampSigner(
+            key="not the key", salt="smplfrm.setup"
+        ).sign(setup.external_id)
+
+        response = set_first_password(client, user_id)
+
+        assert error(response)[:2] == (401, "authentication_required")
+
+    def test_an_old_cookie_of_a_finished_setup_is_unauthorized(self, granted):
+        client, user_id = granted
+        assert set_first_password(client, user_id).status_code == 200
+
+        later = timezone.now() + timedelta(minutes=31)
+        with mock.patch("time.time", return_value=later.timestamp()):
+            response = set_first_password(client, user_id)
 
         assert error(response)[:2] == (401, "authentication_required")
 
@@ -311,9 +390,9 @@ class TestWhoIsAllowed:
 
         assert set_first_password(client_a, id_a).status_code == 200
 
-        # Setup is over, so the other browser's cookie counts as no cookie.
+        # Setup is over, so the other browser is refused.
         response_b = set_first_password(client_b, id_a)
-        assert error(response_b)[:2] == (401, "authentication_required")
+        assert error(response_b) == (403, "forbidden", "Access denied")
         assert User.objects.get().external_id == id_a
 
     def test_the_setup_of_a_replaced_account_is_forbidden(self, granted):

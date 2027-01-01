@@ -9,13 +9,16 @@ own password.
 The cookie is signed and names the setup row; it is not a session. It does not
 log anyone in and it opens nothing but these writes. It counts only while no
 administrator exists and while the setup it names still exists, so a cookie left
-over from a finished setup is as good as none.
+over from a finished setup opens nothing.
 
 Answers on these routes:
 
 - the first and second write answer 403 when the caller may not make them;
 - the third is a route for logged-in users, so with neither the cookie nor a
-  session it answers 401, like any other such route.
+  session it answers 401, like any other such route. The exception is a
+  caller whose cookie is good but whose setup is over (another browser
+  finished it, or the server started again): that caller answers 403, because
+  it did take part in a setup and may not go on.
 """
 
 from django.conf import settings
@@ -96,12 +99,16 @@ class SessionOrSetupRequired(BasePermission):
     route.
 
     With neither, the answer is 401: ``setup_required`` while no administrator
-    exists, else ``authentication_required``.
+    exists, else ``authentication_required``. A cookie that this server signed
+    and that is still young, but whose setup is over, answers 403 instead. A
+    cookie that is missing, unsigned, altered or too old counts as none.
     """
 
     def has_permission(self, request, view):
         if isinstance(request.auth, LoginSession) or held_setup(request) is not None:
             return True
+        if SetupService.signed_setup_id(request.COOKIES.get(SETUP_COOKIE)):
+            raise PermissionDenied("Access denied")
         raise (
             AuthenticationRequiredError()
             if UserService.admin_exists()
@@ -143,9 +150,10 @@ class SetupLockThrottle(BaseThrottle):
 class SetupCallsThrottle(BaseThrottle):
     """Counts a call of the setup, and refuses it past the limit.
 
-    The count is for the whole setup and not for one cookie. It has no end
-    short of the setup finishing or the server starting again, so the refusal
-    names no time to wait.
+    The count is for the whole setup and not for one cookie. It starts over
+    when the right setup code is entered again, and otherwise has no end short
+    of the setup finishing or the server starting again, so the refusal names
+    no time to wait.
 
     Does nothing when the caller acts as a logged-in user: the count belongs
     to the setup.

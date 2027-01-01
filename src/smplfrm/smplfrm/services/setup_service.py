@@ -45,8 +45,10 @@ COOKIE_LIFETIME = timedelta(minutes=30)
 COOKIE_SALT = "smplfrm.setup"
 # Steps 2 and 3 need a handful of calls, even with a mistake or two. Ten is
 # room for that and stops a stolen cookie from being used for many tries. The
-# count is for the whole setup, not for each cookie, so asking for more cookies
-# does not give more calls.
+# count is for the whole setup, not for each cookie, so a new cookie does not
+# bring more calls. Entering the right setup code again starts the count over,
+# so a person who used the calls up gets back in with the code from the log;
+# someone who has only a cookie cannot.
 SETUP_MAX_CALLS = 10
 # Five wrong codes within fifteen minutes of the first one lock setup for
 # fifteen minutes, counted from the fifth. One lock covers the whole route.
@@ -159,12 +161,16 @@ class SetupService(BaseService):
 
         The caller checks the lock first. A right code is not single use: it
         works again for each new cookie, until setup finishes or the server
-        starts again and makes a new code.
+        starts again and makes a new code. A right code also starts the count
+        of calls over. It leaves the count of wrong codes alone, so the lock
+        cannot be dodged by mixing in a right code.
         """
         setup = SetupCode.objects.first()
         given = hash_secret(normalize_code(code))
         # A compare that takes the same time however many characters match.
         if setup is not None and hmac.compare_digest(setup.code_hash, given):
+            SetupCode.objects.filter(pk=setup.pk).update(calls=0)
+            setup.calls = 0
             return setup
         self._record_failure()
         return None
@@ -247,19 +253,32 @@ class SetupService(BaseService):
         return user
 
     @staticmethod
-    def find_setup(cookie_value: Optional[str]) -> Optional[SetupCode]:
+    def signed_setup_id(cookie_value: Optional[str]) -> Optional[str]:
+        """The setup id in a cookie value that this server signed and that is
+        not older than its lifetime, or None.
+
+        It says nothing about whether that setup still exists: a cookie of a
+        setup that finished, or was replaced by a start, still has a good
+        signature.
+        """
+        if not cookie_value or len(cookie_value) > MAX_COOKIE_LENGTH:
+            return None
+        try:
+            return _signer().unsign(
+                cookie_value, max_age=COOKIE_LIFETIME.total_seconds()
+            )
+        except signing.BadSignature:
+            return None
+
+    @classmethod
+    def find_setup(cls, cookie_value: Optional[str]) -> Optional[SetupCode]:
         """The setup row a cookie value names, or None.
 
         A value that is missing, not signed by this server, altered, older than
         its lifetime, or for a setup that has ended counts as no cookie.
         """
-        if not cookie_value or len(cookie_value) > MAX_COOKIE_LENGTH:
-            return None
-        try:
-            ext_id = _signer().unsign(
-                cookie_value, max_age=COOKIE_LIFETIME.total_seconds()
-            )
-        except signing.BadSignature:
+        ext_id = cls.signed_setup_id(cookie_value)
+        if ext_id is None:
             return None
         return SetupCode.objects.filter(external_id=ext_id).first()
 

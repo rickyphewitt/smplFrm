@@ -42,6 +42,7 @@ class SetupCode(ModelBase):
         related_name="+",
     )
     # Calls to the two setup writes, counted whether they succeed or not.
+    # Entering the right setup code again sets it back to 0.
     calls = models.PositiveSmallIntegerField(default=0)
 
     class JSONAPIMeta:

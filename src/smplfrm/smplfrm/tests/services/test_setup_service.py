@@ -231,6 +231,47 @@ class TestCookie:
         ):
             assert service.find_setup(value) is None
 
+    def test_the_signed_id_is_read_without_asking_whether_the_setup_exists(
+        self, service
+    ):
+        setup = service.create({})
+        value = service.sign_cookie(setup)
+        assert service.signed_setup_id(value) == setup.external_id
+
+        service.finish()
+
+        assert service.signed_setup_id(value) == setup.external_id
+        assert service.find_setup(value) is None
+
+    def test_a_cookie_of_a_replaced_setup_still_has_a_signed_id(self, service):
+        first = service.create({})
+        value = service.sign_cookie(first)
+
+        service.create({})
+
+        assert service.signed_setup_id(value) == first.external_id
+
+    @pytest.mark.parametrize("value", [None, "", "x" * 300, "unknown", "a:b:c"])
+    def test_no_signed_id_in_a_missing_or_made_up_value(self, service, value):
+        assert service.signed_setup_id(value) is None
+
+    def test_no_signed_id_in_a_value_of_another_key_an_altered_or_an_old_one(
+        self, service
+    ):
+        setup = service.create({})
+        value = service.sign_cookie(setup)
+        forged = signing.TimestampSigner(key="other", salt="smplfrm.setup").sign(
+            setup.external_id
+        )
+        now = timezone.now().timestamp()
+
+        assert service.signed_setup_id(forged) is None
+        assert service.signed_setup_id("Abcdefgh12345678" + value[16:]) is None
+        with mock.patch(
+            "time.time", return_value=now + COOKIE_LIFETIME.total_seconds() + 5
+        ):
+            assert service.signed_setup_id(value) is None
+
     def test_a_new_start_ends_every_cookie(self, service):
         value = service.sign_cookie(service.create({}))
 
@@ -256,14 +297,42 @@ class TestCalls:
         assert results == [True] * SETUP_MAX_CALLS + [False]
         assert SetupCode.objects.get().calls == SETUP_MAX_CALLS
 
-    def test_a_new_cookie_does_not_give_more_calls(self, service):
+    def test_the_right_code_starts_the_count_over(self, service):
+        setup = service.create({})
+        for _ in range(SETUP_MAX_CALLS):
+            service.count_call(setup)
+        assert service.count_call(setup) is False
+
+        again = service.redeem(setup.plain_code)
+
+        assert again.calls == 0
+        assert SetupCode.objects.get().calls == 0
+        assert service.count_call(again) is True
+
+    def test_a_wrong_code_does_not_start_the_count_over(self, service):
         setup = service.create({})
         for _ in range(SETUP_MAX_CALLS):
             service.count_call(setup)
 
-        again = service.redeem(setup.plain_code)
+        assert service.redeem("WRONGCOD") is None
 
-        assert service.count_call(again) is False
+        assert SetupCode.objects.get().calls == SETUP_MAX_CALLS
+
+    def test_the_right_code_leaves_the_wrong_code_count_and_lock_alone(self, service):
+        setup = service.create({})
+        for _ in range(3):
+            service.redeem("WRONGCOD")
+        before = SetupCode.objects.values(
+            "failed_count", "window_started", "locked_until"
+        ).get()
+        assert before["failed_count"] == 3
+
+        assert service.redeem(setup.plain_code) is not None
+
+        after = SetupCode.objects.values(
+            "failed_count", "window_started", "locked_until"
+        ).get()
+        assert after == before
 
 
 class TestBaseMethods:
