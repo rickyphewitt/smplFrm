@@ -365,16 +365,16 @@ wheels = [
 
 [[package]]
 name = "djangorestframework-jsonapi"
-version = "9.0.0"
+version = "9.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
     { name = "djangorestframework" },
     { name = "inflection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e5/9a/515d9dd4ca90fef46fefdcdcc674ace548b50194c688b8d4eabcb987c6b2/djangorestframework_jsonapi-9.0.0.tar.gz", hash = "sha256:b0e0d2b31ad07cefae6475a267be82de48a563d26678c5c9da0b97221641c8ba", size = 81678, upload-time = "2026-10-27T18:28:42.972Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/95/8b/1b482b58b8bb9457b05cb69727b2dabd3600f4eb9789baf0067e628b6410/djangorestframework_jsonapi-9.0.1.tar.gz", hash = "sha256:aa585fe3f6e70a954874942182dd6ff002952d66bcb19893d96d4447bf8a3da2", size = 83074, upload-time = "2026-12-27T21:51:34.025Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ae/65/9227b1e3eaf21b572f3b4ceeada5f8ac54019ba0379c7678732d91edc39d/djangorestframework_jsonapi-9.0.0-py2.py3-none-any.whl", hash = "sha256:95581dfb9c23dcd6c26df4f214df928cfd5cad98342c82b534e1e0ebdfc3c3e7", size = 195577, upload-time = "2026-10-27T18:28:40.962Z" },
+    { url = "https://files.pythonhosted.org/packages/3a/fc/048f528881eea753fb2f9024d20f63612a6094230254b9ef60ed6dff9845/djangorestframework_jsonapi-9.0.1-py2.py3-none-any.whl", hash = "sha256:444f1b7346ef9ddda9a999667e92ca4826e89ae61316acc0e010f1f7619b7b63", size = 196179, upload-time = "2026-12-27T21:51:32.574Z" },
 ]
 
 [[package]]
@@ -950,14 +950,14 @@ requires-dist = [
     { name = "django", specifier = "~=6.0.11" },
     { name = "django-celery-beat", specifier = "~=2.9.0" },
     { name = "django-redis", specifier = "~=7.0.0" },
-    { name = "djangorestframework-jsonapi", specifier = "==9.0.0" },
+    { name = "djangorestframework-jsonapi", specifier = "==9.0.1" },
     { name = "gunicorn", specifier = "~=27.0.1" },
     { name = "open-meteo", specifier = "~=1.0.1" },
     { name = "opencv-python-headless", specifier = "~=5.1.0.95" },
     { name = "pillow", specifier = "~=13.0.0" },
     { name = "python-dateutil", specifier = "~=4.0.0" },
     { name = "redis", specifier = "~=8.2.1" },
-    { name = "spotipy", specifier = "~=2.26.0" },
+    { name = "spotipy", specifier = "~=2.26.1" },
     { name = "ua-parser", specifier = "~=1.0.2" },
     { name = "whitenoise", specifier = "~=6.12.0" },
 ]
@@ -971,16 +971,16 @@ dev = [
 
 [[package]]
 name = "spotipy"
-version = "2.26.0"
+version = "2.26.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "redis" },
     { name = "requests" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/88/00/2de6f99c9b8e5fd519fd55b11ec94b8e97a51e8a9fdf546edfe6aaf8727b/spotipy-2.26.0.tar.gz", hash = "sha256:df6a25d8209072efa8cea165608ee644884e3804f8762b6d8e06ca1a5c7f8a63", size = 45292, upload-time = "2026-03-03T16:37:39.367Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4f/cf/ce7d7b4462702d5e8c681be44ce666b17556ca08ffdca4faa04d69ab99a1/spotipy-2.26.1.tar.gz", hash = "sha256:e35b423ac1b60d0e47a5ed83d89d8f6f76c48dbc8c3b8ca7781dbc1624434c94", size = 49393, upload-time = "2026-12-28T12:45:39.206Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f5/ff/594b82c19b3291eb3f9454beba7f74f19753035fb9b3e54eebd5ae5013a6/spotipy-2.26.0-py3-none-any.whl", hash = "sha256:2726854ddfa0e5624aada592e737832ec75bdc00ae12c102779f8bd995329d49", size = 31985, upload-time = "2026-03-03T16:37:38.225Z" },
+    { url = "https://files.pythonhosted.org/packages/98/15/fa83776083972d5a02cea6e601a19ab591e80e8420932610cea504ee78e7/spotipy-2.26.1-py3-none-any.whl", hash = "sha256:cf10f2dac85868a400d3da0b60d7ca53dcb65ff42b2eef67a8a9342bf7dff648", size = 34533, upload-time = "2026-12-28T12:45:38.022Z" },
 ]
 
 [[package]]
