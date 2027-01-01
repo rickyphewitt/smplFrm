@@ -161,6 +161,7 @@
                 <button class="tab-btn" data-tab="groups">Groups</button>
                 <button class="tab-btn" data-tab="plugins">Plugins</button>
                 <button class="tab-btn" data-tab="tasks">Tasks</button>
+                <button class="tab-btn" data-tab="account">Account</button>
                 <button class="tab-btn" data-tab="about">About</button>
             </div>
         </div>
@@ -576,6 +577,59 @@
             </div>
         </div>
         
+        <div class="tab-content" id="tab-account">
+            <div class="settings-section">
+                <h3>Account</h3>
+                <div id="account-summary">
+                    <p id="account-name"></p>
+                    <p id="account-groups"></p>
+                </div>
+            </div>
+
+            <form class="settings-section" id="password-form" novalidate>
+                <h3>Change password</h3>
+                <div class="setting-item">
+                    <label for="password-current">Current password</label>
+                    <input type="password" id="password-current" class="select-input">
+                </div>
+                <div class="setting-item">
+                    <label for="password-new">New password</label>
+                    <div class="field-row">
+                        <input type="password" id="password-new" class="select-input">
+                    </div>
+                </div>
+                <p class="auth-line" id="password-status" role="status" hidden></p>
+                <p class="form-error-line" id="password-error" role="alert" hidden></p>
+                <button type="submit" class="btn btn-primary" id="password-submit">Change password</button>
+            </form>
+
+            <div class="settings-section" id="session-list-view">
+                <h3>Sessions</h3>
+                <div id="session-end-confirm" role="alert" hidden>
+                    <span id="session-end-confirm-text">End this session? If it is the one you are using, you are logged out here.</span>
+                    <button type="button" class="btn btn-secondary btn-sm" id="session-end-confirm-yes">End session</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="session-end-confirm-no">Keep session</button>
+                </div>
+                <table class="task-table">
+                    <thead>
+                        <tr>
+                            <th title="When this session last made a request">Last seen</th>
+                            <th title="When this session was started by a login">Created</th>
+                            <th title="The address the session came from. Behind a proxy this is the proxy's address">IP</th>
+                            <th title="The browser text the session sent">Browser</th>
+                            <th title="End this session">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="session-list-body"></tbody>
+                </table>
+                <div class="task-pagination">
+                    <button class="btn btn-secondary btn-sm" id="session-page-prev" disabled>&laquo; Prev</button>
+                    <span id="session-page-info"></span>
+                    <button class="btn btn-secondary btn-sm" id="session-page-next" disabled>Next &raquo;</button>
+                </div>
+            </div>
+        </div>
+
         <div class="tab-content" id="tab-about">
             <div class="settings-section">
                 <h3>smplFrm</h3>

@@ -777,7 +777,8 @@ input:checked + .slider:before {
     color: var(--faint);
 }
 
-#group-delete-confirm:not([hidden]) {
+#group-delete-confirm:not([hidden]),
+#session-end-confirm:not([hidden]) {
     padding: 11px 13px;
     font-size: 13px;
     color: var(--text);

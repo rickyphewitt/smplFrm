@@ -30,7 +30,7 @@
  *   `resilientFetch.js`): it raised no toast, so its 429 is reported like any
  *   other 4xx. On the `form` channel the text says how long to wait.
  * - **A form `region`** is an error line under the form's own fields (login,
- *   the setup steps). It shows the message until the
+ *   the setup steps, the password change). It shows the message until the
  *   next submit or until a field changes, with no timer and no disabled
  *   button. Without a region `form` keeps `#error-message` and its 3 seconds.
  *
@@ -43,8 +43,8 @@
  * ## Call-site enumeration
  *
  * All 30 logical fetch call sites in `main.js` (34 raw `fetchJsonApi` /
- * `resilientFetch` / `taskPollFetch` invocations), and the 6 call sites of
- * the login and setup screens in `settingsAccess.js`. This table is the channel
+ * `resilientFetch` / `taskPollFetch` invocations), and the 10 call sites of
+ * the login, setup and account screens in `settingsAccess.js`. This table is the channel
  * assignment of record for every one of them, including any that do not yet
  * route through this module. A new call site is unassigned until it appears
  * here.
@@ -87,6 +87,10 @@
  * | setup email                 | `form` with a region |
  * | setup password              | `form` with a region |
  * | log out                     | `action`    |
+ * | password change             | `form` with a region |
+ * | end a session               | `action`    |
+ * | sessions list               | `view`      |
+ * | account (user read)         | `view`      |
  *
  * `pollTask` is the one site that does not call `reportError`. It already meets
  * the silent contract — console only, no DOM change on failure — and its

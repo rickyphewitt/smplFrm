@@ -28,6 +28,7 @@ const TABS = [
   'groups',
   'plugins',
   'tasks',
+  'account',
   'about',
 ];
 

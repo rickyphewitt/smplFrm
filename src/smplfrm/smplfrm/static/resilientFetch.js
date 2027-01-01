@@ -142,7 +142,7 @@ function withCsrfHeader(init) {
  *
  * Adds the CSRF token to every request that changes something. Pass
  * `retry: false` for a call that must make one try (login, the setup calls,
- * the probe): a 429 comes back at once, with no wait, no retry and no
+ * the password change, the probe): a 429 comes back at once, with no wait, no retry and no
  * rate-limit toast, so the form can say how long to wait.
  *
  * @param {string} url - The request URL

@@ -569,12 +569,12 @@ img {
     display: none;
 }
 
-/* A line of plain text on a login or setup form. */
+/* A line of plain text on a login, setup or Account form. */
 .auth-line {
     margin: 0 0 12px;
 }
 
-/* An error line under the fields of a login or setup form. Unlike
+/* An error line under the fields of a login, setup or Account form. Unlike
  * #error-message it stays until the next submit or a change in a field. */
 .form-error-line {
     margin: 12px 0;
@@ -585,6 +585,14 @@ img {
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
+}
+
+/* The browser text of a session is long; the full text is in its title. */
+.session-browser {
+    max-width: 14ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* Settings that only the default config sets, greyed out while another
@@ -1047,6 +1055,18 @@ input:checked + .slider:before {
     align-items: center;
     gap: 12px;
     margin-bottom: 15px;
+}
+
+#session-end-confirm:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 15px;
+}
+
+#session-end-confirm-text {
+    flex: 1 1 100%;
 }
 
 #group-delete-confirm-text {

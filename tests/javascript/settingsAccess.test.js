@@ -1,5 +1,5 @@
 /**
- * Login, first-run setup and log out in the settings window.
+ * Login, first-run setup, log out and the Account tab of the settings window.
  *
  * Uses the real template markup and main.js, with a small in-memory fake of
  * the server's account routes. Each case checks what the screen shows and
@@ -260,7 +260,7 @@ function createServer() {
   return { state, fetchImpl, refuseNext, hold, calls };
 }
 
-describe('Login, setup and log out', () => {
+describe('Login, setup and the Account tab', () => {
   let window, document, server, mod;
 
   const $ = (id) => document.getElementById(id);
@@ -277,6 +277,9 @@ describe('Login, setup and log out', () => {
       new window.Event('submit', { bubbles: true, cancelable: true }),
     );
   const settle = () => new Promise((done) => setTimeout(done, 0));
+  const rows = () => Array.from($('session-list-body').querySelectorAll('tr'));
+  const cells = (row) =>
+    Array.from(row.querySelectorAll('td')).map((c) => c.textContent.trim());
   const screens = () =>
     [
       'auth-probe',
@@ -309,6 +312,12 @@ describe('Login, setup and log out', () => {
   async function openLoggedIn() {
     await tap();
     await logIn();
+  }
+
+  async function openAccount() {
+    click(tab('account'));
+    await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect($('account-name').textContent).not.toBe(''));
   }
 
   /** Walks setup steps 1 to 3 as far as asked. */
@@ -529,9 +538,12 @@ describe('Login, setup and log out', () => {
     });
 
     it('gives every other form no autocomplete value but the same hints', () => {
-      ['setup-email', 'setup-password'].forEach((id) =>
-        expect($(id).hasAttribute('autocomplete')).toBe(false),
-      );
+      [
+        'setup-email',
+        'password-current',
+        'password-new',
+        'setup-password',
+      ].forEach((id) => expect($(id).hasAttribute('autocomplete')).toBe(false));
       ['setup-code-form', 'setup-email-form', 'setup-password-form'].forEach(
         (id) => expect($(id).hasAttribute('novalidate')).toBe(true),
       );
@@ -539,12 +551,17 @@ describe('Login, setup and log out', () => {
       expect($('setup-email').getAttribute('autocapitalize')).toBe('off');
       expect($('setup-email').getAttribute('autocorrect')).toBe('off');
       expect($('setup-email').getAttribute('spellcheck')).toBe('false');
-      expect($('setup-password').type).toBe('password');
+      ['setup-password', 'password-current', 'password-new'].forEach((id) =>
+        expect($(id).type).toBe('password'),
+      );
     });
 
-    it('has no show-password button on the login field', () => {
+    it('has no show-password button on the login or current-password field', () => {
       expect(
         $('login-password').parentElement.querySelector('.reveal-btn'),
+      ).toBeNull();
+      expect(
+        $('password-current').parentElement.querySelector('.reveal-btn'),
       ).toBeNull();
     });
 
@@ -1083,6 +1100,24 @@ describe('Login, setup and log out', () => {
       expect(tab('groups').classList.contains('active')).toBe(false);
     });
 
+    it('keeps no field and opens on Display after the next login', async () => {
+      await openLoggedIn();
+      await openAccount();
+      type('password-new', 'half typed');
+      server.state.loggedIn = false;
+      server.refuseNext('GET', 'sessions', 401, 'authentication_required', 'x');
+      click($('session-page-next'));
+      click(tab('account'));
+      await vi.waitFor(() => expect(visible('login-form')).toBe(true));
+
+      expect($('password-new').value).toBe('');
+      expect(rows()).toHaveLength(0);
+      await logIn();
+
+      expect(tab('display').classList.contains('active')).toBe(true);
+      expect(tab('account').classList.contains('active')).toBe(false);
+    });
+
     it('probes again on the way, once', async () => {
       await endedBy(401, 'authentication_required', 'x');
       await vi.waitFor(() => expect(visible('login-form')).toBe(true));
@@ -1238,13 +1273,13 @@ describe('Login, setup and log out', () => {
     });
   });
 
-  describe('the header', () => {
+  describe('the header and the Account tab', () => {
     it('puts Log out next to the close button, shown on every tab once logged in', async () => {
       await openLoggedIn();
 
       const controls = $('logout-btn').parentElement;
       expect(controls).toBe($('close-modal').parentElement);
-      for (const name of ['display', 'frames', 'plugins', 'about']) {
+      for (const name of ['display', 'frames', 'plugins', 'account', 'about']) {
         click(tab(name));
         await settle();
         expect($('logout-btn').hidden).toBe(false);
@@ -1264,6 +1299,47 @@ describe('Login, setup and log out', () => {
       click($('close-modal'));
       await tap();
       expect($('logout-btn').hidden).toBe(true);
+    });
+
+    it('puts the Account tab before About and hides the config picker on it', async () => {
+      expect(tab('account').nextElementSibling).toBe(tab('about'));
+      await openLoggedIn();
+
+      await openAccount();
+
+      expect($('config-picker-item').style.display).toBe('none');
+    });
+
+    it('shows the name and the group names read from the user', async () => {
+      await openLoggedIn();
+
+      await openAccount();
+
+      expect(server.calls('GET', `users/${USER_ID}`)).toHaveLength(1);
+      expect($('account-name').textContent).toBe(`Signed in as ${EMAIL}`);
+      expect($('account-groups').textContent).toBe('Groups: admin');
+    });
+
+    it('loads the Account tab again when the window opens on it', async () => {
+      await openLoggedIn();
+      await openAccount();
+      click($('close-modal'));
+
+      click($('logo-icon'));
+      await vi.waitFor(() =>
+        expect(server.calls('GET', `users/${USER_ID}`)).toHaveLength(2),
+      );
+
+      expect($('account-name').textContent).toBe(`Signed in as ${EMAIL}`);
+    });
+
+    it('reads the user id from the session rows when the probe found the login', async () => {
+      server.state.loggedIn = true;
+      await tap();
+
+      await openAccount();
+
+      expect(server.calls('GET', `users/${USER_ID}`)).toHaveLength(1);
     });
 
     it('logs out with one POST, forgets the session and shows the login form', async () => {
@@ -1298,6 +1374,304 @@ describe('Login, setup and log out', () => {
 
       expect($('app-toast').textContent).toBe('Failed to log out.');
       expect(settingsShown()).toBe(true);
+    });
+  });
+
+  describe('the sessions list', () => {
+    beforeEach(() => {
+      server.state.sessions = [
+        OWN_SESSION,
+        'Se5sAb8Cd1Ef4Gh2',
+        'Se5sAb8Cd1Ef4Gh3',
+      ];
+    });
+
+    it('has the columns Last seen, Created, IP and Browser', async () => {
+      await openLoggedIn();
+
+      await openAccount();
+
+      const headers = Array.from(
+        document.querySelectorAll('#session-list-view th'),
+      ).map((th) => th.textContent);
+      expect(headers).toEqual([
+        'Last seen',
+        'Created',
+        'IP',
+        'Browser',
+        'Actions',
+      ]);
+      expect(rows()).toHaveLength(3);
+      const first = cells(rows()[0]);
+      expect(first.slice(0, 4)).toEqual([
+        new Date('2026-12-20T11:00:00Z').toLocaleString(),
+        new Date('2026-12-20T10:00:00Z').toLocaleString(),
+        '192.168.1.1',
+        AGENT,
+      ]);
+    });
+
+    it('keeps the full browser text in a title, with no parsing', async () => {
+      await openLoggedIn();
+
+      await openAccount();
+
+      const browser = rows()[0].querySelector('.session-browser');
+      expect(browser.title).toBe(AGENT);
+      expect(browser.textContent).toBe(AGENT);
+    });
+
+    it('pages five at a time', async () => {
+      server.state.sessions = [
+        OWN_SESSION,
+        ...Array.from({ length: 6 }, (_, i) => `Se5sAb8Cd1Ef4Gh${i}`),
+      ];
+      await openLoggedIn();
+
+      await openAccount();
+
+      expect(rows()).toHaveLength(5);
+      expect($('session-page-info').textContent).toBe('Page 1 of 2');
+      expect($('session-page-prev').disabled).toBe(true);
+      click($('session-page-next'));
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+      expect($('session-page-info').textContent).toBe('Page 2 of 2');
+    });
+
+    it('asks first, with the safe answer focused, and sends nothing until yes', async () => {
+      await openLoggedIn();
+      await openAccount();
+
+      click(rows()[1].querySelector('.session-end-btn'));
+
+      expect($('session-end-confirm').hidden).toBe(false);
+      expect($('session-end-confirm-text').textContent).toBe(
+        'End this session? If it is the one you are using, you are logged out here.',
+      );
+      expect(document.activeElement).toBe($('session-end-confirm-no'));
+      expect(server.calls('DELETE', 'sessions/Se5sAb8Cd1Ef4Gh2')).toHaveLength(
+        0,
+      );
+    });
+
+    it('sends nothing when the answer is keep', async () => {
+      await openLoggedIn();
+      await openAccount();
+      const button = rows()[1].querySelector('.session-end-btn');
+      click(button);
+
+      click($('session-end-confirm-no'));
+
+      expect($('session-end-confirm').hidden).toBe(true);
+      expect(document.activeElement).toBe(button);
+      expect(
+        server.state.calls.filter((c) => c.method === 'DELETE'),
+      ).toHaveLength(0);
+    });
+
+    it('ends the row on yes and reads the list again', async () => {
+      await openLoggedIn();
+      await openAccount();
+      click(rows()[1].querySelector('.session-end-btn'));
+
+      click($('session-end-confirm-yes'));
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+
+      expect(server.calls('DELETE', 'sessions/Se5sAb8Cd1Ef4Gh2')).toHaveLength(
+        1,
+      );
+      expect($('session-end-confirm').hidden).toBe(true);
+      expect(visible('login-form')).toBe(false);
+    });
+
+    it('shows the login form when the row ended was the one in use', async () => {
+      await openLoggedIn();
+      await openAccount();
+      click(rows()[0].querySelector('.session-end-btn'));
+
+      click($('session-end-confirm-yes'));
+      await vi.waitFor(() => expect(visible('login-form')).toBe(true));
+
+      expect($('login-notice').textContent).toBe(
+        'You were logged out. Log in again.',
+      );
+    });
+
+    it('is not a session end when the row is already gone (403)', async () => {
+      await openLoggedIn();
+      await openAccount();
+      click(rows()[1].querySelector('.session-end-btn'));
+      server.state.sessions = server.state.sessions.filter(
+        (id) => id !== 'Se5sAb8Cd1Ef4Gh2',
+      );
+
+      click($('session-end-confirm-yes'));
+      await vi.waitFor(() => expect(rows()).toHaveLength(2));
+
+      expect(visible('login-form')).toBe(false);
+      expect(settingsShown()).toBe(true);
+      expect($('app-toast')).toBeNull();
+    });
+
+    it('shows a toast and keeps the list when ending fails', async () => {
+      await openLoggedIn();
+      await openAccount();
+      click(rows()[1].querySelector('.session-end-btn'));
+      server.refuseNext(
+        'DELETE',
+        'sessions/Se5sAb8Cd1Ef4Gh2',
+        500,
+        'server_error',
+        'Internal',
+      );
+
+      click($('session-end-confirm-yes'));
+      await vi.waitFor(() => expect($('app-toast')).not.toBeNull());
+
+      expect($('app-toast').textContent).toBe('Failed to end the session.');
+      expect(rows()).toHaveLength(3);
+    });
+
+    it('goes back to page 1 when ending the last row empties the page', async () => {
+      server.state.sessions = [
+        OWN_SESSION,
+        ...Array.from({ length: 5 }, (_, i) => `Se5sAb8Cd1Ef4Gh${i}`),
+      ];
+      await openLoggedIn();
+      await openAccount();
+      click($('session-page-next'));
+      await vi.waitFor(() => expect(rows()).toHaveLength(1));
+      click(rows()[0].querySelector('.session-end-btn'));
+
+      click($('session-end-confirm-yes'));
+      await vi.waitFor(() => expect(rows()).toHaveLength(5));
+
+      expect($('session-page-info').textContent).toBe('Page 1 of 1');
+    });
+  });
+
+  describe('changing the password', () => {
+    async function openChange() {
+      await openLoggedIn();
+      await openAccount();
+    }
+
+    it('has one new-password field with the eye button and none on the current one', async () => {
+      await openChange();
+
+      expect(
+        $('password-new').parentElement.querySelector('.reveal-btn'),
+      ).not.toBeNull();
+      expect(
+        $('password-current').parentElement.querySelector('.reveal-btn'),
+      ).toBeNull();
+      expect(document.querySelectorAll('#password-form input')).toHaveLength(2);
+    });
+
+    it('sends both passwords in one PUT with the user, and clears the fields', async () => {
+      await openChange();
+      type('password-current', PASSWORD);
+      type('password-new', 'a brand new passphrase');
+
+      submit('password-form');
+      await vi.waitFor(() => expect($('password-status').hidden).toBe(false));
+
+      expect(server.calls('PUT', `passwords/${USER_ID}`)[0].body).toEqual({
+        data: {
+          type: 'passwords',
+          id: USER_ID,
+          attributes: {
+            current_password: PASSWORD,
+            new_password: 'a brand new passphrase',
+          },
+          relationships: { user: { data: { type: 'users', id: USER_ID } } },
+        },
+      });
+      expect($('password-status').textContent).toBe('Password changed.');
+      expect($('password-current').value).toBe('');
+      expect($('password-new').value).toBe('');
+      expect(settingsShown()).toBe(true);
+    });
+
+    it('reads the sessions list again after a change', async () => {
+      await openChange();
+      const before = server.calls('GET', 'sessions').length;
+      type('password-current', PASSWORD);
+      type('password-new', 'a brand new passphrase');
+
+      submit('password-form');
+      await vi.waitFor(() =>
+        expect(server.calls('GET', 'sessions').length).toBe(before + 1),
+      );
+    });
+
+    it('disables the button while the call runs', async () => {
+      await openChange();
+      const release = server.hold('PUT', `passwords/${USER_ID}`);
+      type('password-current', PASSWORD);
+      type('password-new', 'a brand new passphrase');
+
+      submit('password-form');
+      expect($('password-submit').disabled).toBe(true);
+      release();
+      await vi.waitFor(() => expect($('password-submit').disabled).toBe(false));
+    });
+
+    it('shows the server text for a wrong current password and stays', async () => {
+      await openChange();
+      type('password-current', 'not it');
+      type('password-new', 'a brand new passphrase');
+
+      submit('password-form');
+      await vi.waitFor(() => expect($('password-error').hidden).toBe(false));
+
+      expect($('password-error').textContent).toBe(
+        'The current password is wrong.',
+      );
+      expect($('password-status').hidden).toBe(true);
+      expect($('password-submit').disabled).toBe(false);
+      expect($('password-current').value).toBe('not it');
+    });
+
+    it('shows the wait text for a 429, after one try, and the button works again', async () => {
+      await openChange();
+      server.refuseNext(
+        'PUT',
+        `passwords/${USER_ID}`,
+        429,
+        'throttled',
+        'x',
+        900,
+      );
+      type('password-current', PASSWORD);
+      type('password-new', 'a brand new passphrase');
+
+      submit('password-form');
+      await vi.waitFor(() => expect($('password-error').hidden).toBe(false));
+
+      expect($('password-error').textContent).toBe(
+        'Too many tries. Try again in about 15 minutes.',
+      );
+      expect(server.calls('PUT', `passwords/${USER_ID}`)).toHaveLength(1);
+      expect($('password-submit').disabled).toBe(false);
+      expect(document.getElementById('rate-limit-toast')).toBeNull();
+    });
+
+    it('reads the token again after the change, because the cookie changes', async () => {
+      window.document.cookie = 'smplfrm_csrf=before';
+      await openChange();
+      window.document.cookie = 'smplfrm_csrf=after';
+
+      click(rows()[0].querySelector('.session-end-btn'));
+      click($('session-end-confirm-yes'));
+      await vi.waitFor(() =>
+        expect(server.state.calls.some((c) => c.method === 'DELETE')).toBe(
+          true,
+        ),
+      );
+
+      const del = server.state.calls.find((c) => c.method === 'DELETE');
+      expect(del.headers['X-CSRFToken']).toBe('after');
     });
   });
 

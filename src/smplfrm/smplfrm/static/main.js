@@ -115,6 +115,7 @@ const CONFIG_PICKER_HIDDEN_TABS = [
   'frames',
   'groups',
   'tasks',
+  'account',
   'about',
 ];
 
@@ -4150,6 +4151,8 @@ function initSettingsModal() {
     // The section restore above also revealed every Filters and Frames view.
     showFilterView('list');
     openFramesView();
+    // The Account tab has its own reads, made when the tab opens.
+    if (activeTab.id === 'tab-account') await settingsAccess.loadAccount();
   });
 
   const closeModal = () => {
@@ -4299,6 +4302,10 @@ function initSettingsModal() {
         await loadPresets();
         spinner.remove();
         sections.forEach((s) => (s.style.display = ''));
+      }
+
+      if (tabName === 'account') {
+        await settingsAccess.loadAccount();
       }
 
       if (tabName === 'plugins') {
