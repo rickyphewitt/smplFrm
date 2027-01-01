@@ -964,6 +964,51 @@ describe('Login, setup and log out', () => {
       expect(screens()).toEqual(['setup-code-form']);
     });
 
+    it('stays on step 1 with the one-minute text for a 429 with no wait there', async () => {
+      await tap();
+      server.refuseNext('POST', 'setups', 429, 'throttled', 'x');
+      type('setup-code', SETUP_CODE);
+
+      submit('setup-code-form');
+      await vi.waitFor(() => expect($('setup-code-error').hidden).toBe(false));
+
+      expect($('setup-code-error').textContent).toBe(
+        'Too many tries. Try again in about 1 minute.',
+      );
+      expect(screens()).toEqual(['setup-code-form']);
+    });
+
+    it.each([
+      ['2', 'POST', 'users', 'setup-email-form', 1, 'setup-email', EMAIL],
+      [
+        '3',
+        'PUT',
+        `passwords/${USER_ID}`,
+        'setup-password-form',
+        2,
+        'setup-password',
+        PASSWORD,
+      ],
+    ])(
+      'shows the wait text and stays on step %s for a 429 that carries a wait',
+      async (_, method, path, formId, upTo, field, value) => {
+        await tap();
+        await runSetup(upTo);
+        server.refuseNext(method, path, 429, 'throttled', 'x', 120);
+        type(field, value);
+
+        submit(formId);
+        await vi.waitFor(() =>
+          expect($(`${formId.replace('-form', '')}-error`).hidden).toBe(false),
+        );
+
+        expect($(`${formId.replace('-form', '')}-error`).textContent).toBe(
+          'Too many tries. Try again in about 2 minutes.',
+        );
+        expect(screens()).toEqual([formId]);
+      },
+    );
+
     it('takes the code box back at once after a right code sets the count to 0', async () => {
       await tap();
       await runSetup(2);
