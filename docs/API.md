@@ -4,6 +4,8 @@ smplFrm exposes a REST API under `/api/v1/` following **JSON:API 1.1 with a docu
 
 **NOTE: These API standards are for internal API's used by the smplFrm frontend and not intended for external api client use. Breaking changes will occur without warning.**
 
+Planned (design, not built yet): every route except the [anonymous list](#anonymous-routes) will need a login session, or an approved frame for the routes a frame page reads. See [Authentication](#authentication).
+
 
 ## Profile Summary
 
@@ -109,6 +111,150 @@ Writable relationships are part of the complete representation too: a config `PU
 - Request bodies must use `Content-Type: application/vnd.api+json`
 - Exempt endpoints (binary, OAuth) use their native media types
 
+## Authentication
+
+> **Design, not built yet.** This section describes the planned access rules. Today no route needs a login: every route answers as the rest of this document says. Cookies, headers, error codes and limits marked "new" below do not exist yet. This banner is removed when the feature ships.
+
+Once this is built, every route has one scope. A route needs a login session, or an approved frame for the routes a frame page reads, unless it is on the [anonymous list](#anonymous-routes). A route that declares no scope needs the `admin` role, so a forgotten route is closed, not open.
+
+### Scopes
+
+| Scope | Who passes | How |
+|-------|------------|-----|
+| `anonymous` | Anyone | Nothing. The list is short and fixed (see [Anonymous routes](#anonymous-routes)). |
+| `display` | An active frame, or a session whose user has the `admin` role | Cookie `smplfrm_frame` names an active frame. A session with the `admin` role also passes when the request has no frame cookie that names a live frame, so the settings window and scripts can read display data. Reads cover the caller's own frame, config and filter only. |
+| `user` | Any logged-in user | Cookie `smplfrm_session`. Own records only: the caller's own sessions, password and user record. Another id answers `403`. |
+| `admin` | A logged-in user who has the `admin` role | The same session cookie. The role is read at every request. |
+
+`admin` is the only role for now. More roles can be added later.
+
+The username is an email address, at most 150 characters, stored in lower case so login ignores case. The first account is created by `POST /api/v1/users` under the setup grant (see [Setup (first run)](#setup-first-run)). It gets the `admin` role at once and sets its password at the next setup step.
+
+### Anonymous routes
+
+| Route | Notes |
+|-------|-------|
+| `GET /` | The frame page. Always `200`, never `401`. It sets the `smplfrm_csrf` cookie, and for a browser without a frame cookie it registers a pending frame. |
+| Static files | Unchanged. |
+| `GET /health`, `GET /ready` | Unchanged. See [Health checks](Docker#health-checks). |
+| `POST /api/v1/login` | Starts a session. `POST` only; there is no `GET` on this URL. |
+| `POST /api/v1/setups` | Setup step 1: trades the setup code for a setup grant. It needs only the code. It works only while no admin exists and answers `403` `forbidden` after that. |
+| `POST /api/v1/users` | Setup step 2. Not anonymous: it needs the setup grant. Every other caller gets `403` `forbidden`. |
+| `PUT /api/v1/passwords/{id}` | Setup step 3, under the setup grant, for the user the grant created. Not anonymous: with neither a session nor a grant it answers `401`. |
+
+Setup takes four calls: the setup code (`POST /api/v1/setups`), the email address (`POST /api/v1/users`), the password (`PUT /api/v1/passwords/{id}`) and then login. The setup code is printed once in the server log and proves access to the server. Setup creates no session. Login starts a session for an existing account. All of them are documented with the resources, setup under [Setup (first run)](#setup-first-run).
+
+Closed setup answers `403` `forbidden`, not `404` and not `401`. This is a stated exception to the rule that a call with no session gets `401`: setup is anonymous only while no admin exists.
+
+### Cookies
+
+Four cookies. All use `SameSite=Lax` and `Path=/`. `Secure` is set only when `SMPL_FRM_PROTOCOL=https://`. It follows that setting, not the request.
+
+| Cookie | Today | Set by | Lifetime | `HttpOnly` | Purpose |
+|--------|-------|--------|----------|------------|---------|
+| `smplfrm_frame` | Exists. The lifetime changes. | `GET /`. Set again on any response when the cookie is older than 1 day. | 400 days (`Max-Age=34560000`). Today the cookie is set for 10 years. | Yes | The frame credential: a 43-character random token. The server keeps only its SHA-256 hash. |
+| `smplfrm_session` | New | Login only. Setup makes no session. | 7 days idle (`Max-Age=604800`). Set again at most once a day while the session is used. | Yes | The login session: a 43-character random token. The server keeps only its SHA-256 hash. |
+| `smplfrm_csrf` | New | `GET /`, every `401` of a protected route, and login. Setup does not change it. | One year (Django's default `CSRF_COOKIE_AGE`) | No, the page script reads it | The CSRF secret. It is not a login credential. |
+| `smplfrm_setup` | New | `POST /api/v1/setups` | 30 minutes (`Max-Age=1800`), fixed, never extended. Cleared when the password step of setup succeeds. | Yes | The setup grant: a 43-character random token. The server keeps only its SHA-256 hash. It is not a session. It opens only `POST /api/v1/users` and `PUT /api/v1/passwords/{id}` for its own user, while no admin exists. |
+
+- `smplfrm_session` is cleared by logout, by deleting the caller's own session, and by any `401` that finds the cookie unknown or expired.
+- On plain http (`SMPL_FRM_PROTOCOL=http://`) login works, and the cookies cross the network in clear text. On https, a visit by plain http gets no cookies, because browsers drop `Secure` cookies on http.
+- The names differ from Django's `sessionid` and `csrftoken` on purpose. Cookies are not separated by port, so another app on the same host would overwrite them.
+- Spotify authorization also uses Django's `sessionid` cookie for its OAuth `state`. That cookie is not a login.
+
+### CSRF token and Origin
+
+| Header | When | If missing or wrong |
+|--------|------|---------------------|
+| `X-CSRFToken: <value of the smplfrm_csrf cookie>` | Every `POST`, `PUT`, `PATCH` and `DELETE` sent with `smplfrm_session`, and login and the three setup writes. Never on `GET`, `HEAD` or `OPTIONS`. | `403` `csrf_failed` |
+| `Origin` | Browsers send it on writes. Scripts need not add it. | When present on any `POST`, `PUT`, `PATCH` or `DELETE`, it must match `SMPL_FRM_PROTOCOL` + `SMPL_FRM_HOST` + `SMPL_FRM_EXTERNAL_PORT`, or the answer is `403` `csrf_failed`. Absent: allowed. |
+
+- The token is the value of the `smplfrm_csrf` cookie, copied into the header. The value changes at login, so read the cookie again after it. Setup does not change it.
+- A write sent with only the frame cookie (the image preload task) needs no token. That cookie is `SameSite=Lax` and the JSON media type forces a preflight. It still gets the `Origin` check, so a wrong proxy setting also stops the frame's preload.
+- A script gets its first `smplfrm_csrf` cookie from the `401` of its first call.
+- The three setup writes (`POST /api/v1/setups`, `POST /api/v1/users`, `PUT /api/v1/passwords/{id}` under the grant) check the CSRF token and the `Origin` as any write does. `POST /api/v1/setups` and `POST /api/v1/users` then check the setup state or the grant, and answer `403` `forbidden`, never `401`.
+- Order of checks on a write: media type, query, authentication (`401`), CSRF (`403`), scope (`403`), throttle (`429`), body (`400`). A caller with no session gets `401` before the CSRF check, so a script learns "log in" first.
+
+### Who gets which answer
+
+Each cell is a status and a code. A frame row means a frame cookie that names a live frame and no session. `display` routes and the state of the caller's own frame are the routes a frame page reads.
+
+| Caller | `anonymous` routes | `user` routes | `admin` routes | `display` routes | State of the caller's own frame (`frame_states`) |
+|--------|--------------------|---------------|----------------|------------------|--------------------------------------------------|
+| No cookie | `200` | `401` `authentication_required` | `401` `authentication_required` | `401` `frame_not_registered` | `401` `frame_not_registered` |
+| Frame cookie that names no live frame | `200` | `401` `authentication_required` | `401` `authentication_required` | `401` `frame_not_registered` | `401` `frame_not_registered` |
+| `active` frame | `200` | `401` `authentication_required` | `403` `forbidden` | `200` | `200` |
+| `pending` frame | `200` | `401` `authentication_required` | `403` `forbidden` | `401` `frame_not_paired` | `200` |
+| `blocked` frame | `200` | `401` `authentication_required` | `403` `forbidden` | `401` `frame_blocked` | `200` |
+| Session, no `admin` role | `200` | `200`, own records. Another id: `403` `forbidden` | `403` `forbidden` | A live frame cookie decides (see below). Otherwise `401` `frame_not_registered` | `200` for its own live frame in any state. Otherwise `401` `frame_not_registered` |
+| Setup grant holder, no admin exists yet | `200` | `401` `setup_required`, except `PUT /api/v1/passwords/{id}` for the grant's own user: `200` | `401` `setup_required`, except `POST /api/v1/users`: `201` | Decided by its frame cookie, as in the rows above | Decided by its frame cookie, as in the rows above |
+| Session with the `admin` role | `200` | `200`, own records | `200` | A live frame cookie decides (see below). Otherwise `200` | `200`, any frame |
+
+- **Before the first admin exists.** While no admin exists (no user has the `admin` role together with a usable password), the `user` and `admin` columns answer `401` `setup_required` instead of `401` `authentication_required`. A frame cookie of any kind on an `admin` route also answers `401` `setup_required`, not `403`. The `403` for a frame on an `admin` route applies only once an admin exists. The `display` column does not change, so active frames keep working. The page uses the code to show the setup steps instead of the login form.
+- **A session and a frame cookie together.** On `display` routes, a cookie that names a live frame decides by that frame's state, even when the request also carries a session: `active` gives `200`, `pending` gives `401` `frame_not_paired`, `blocked` gives `401` `frame_blocked`. A block therefore stops a frame at once, also in a browser where an admin is logged in. With no cookie for a live frame, the role decides, as in the table. On `user` and `admin` routes the session decides.
+- **When the check cannot run.** If the server cannot check who the caller is (a database or cache error), every protected route answers `503` `service_unavailable` instead of any cell above. This comes before any `401` or `403`.
+- **Setup grant.** The `smplfrm_setup` cookie is not a session. It opens only `POST /api/v1/users` and `PUT /api/v1/passwords/{id}` for its own user, while no admin exists. `POST /api/v1/users` answers `403` `forbidden` to every other caller: no credential, a frame cookie, a session, or an admin session.
+- **One `403` for three cases.** No scope, another record's id and an unknown id all answer the same `403` `forbidden` document, detail `Access denied`. The scope check runs before the lookup, so a caller cannot learn which ids exist.
+- **Block and removal.** A block or removal of a frame takes effect on its next request.
+- **Image bytes.** `GET /api/v1/images/{id}/display` gives the same statuses, but its `401` has an empty body (see [Protocol Exemptions](#protocol-exemptions)).
+- **User records.** The `admin` role may also read any user record. The users list is an `admin` route.
+
+### Headers on 401 and 403
+
+- Every `401` of a protected route carries `WWW-Authenticate: Session realm="smplfrm"` and `Cache-Control: no-store`, and sets the `smplfrm_csrf` cookie. This holds for the JSON answers, the frame codes, the empty image `401` and the HTML page of the Spotify callback. An existing cookie value is reused, so repeating the call is safe. `Session` is not a scheme browsers know, so they show no password box.
+- The `401` `invalid_credentials` of a wrong login is not on a protected route. It has no `WWW-Authenticate` header.
+- A `403` carries no extra header and does not set `smplfrm_csrf`. Its caller already holds the cookie from the page load or the login.
+
+### Shared answers
+
+Every protected route can give these. The bodies are in [Error Handling](#authentication-and-access-errors).
+
+| Status | Code | When |
+|--------|------|------|
+| `401` | `authentication_required` | A `user` route with no valid session, whatever frame cookie is present. An `admin` route with no session and no frame cookie that names a live frame. A session cookie that is unknown or expired. |
+| `401` | `setup_required` | A `user` or `admin` route with no valid session while no admin exists (no user has the `admin` role together with a usable password). |
+| `401` | `frame_not_registered`, `frame_not_paired`, `frame_blocked` | A `display` route, or the state of the caller's own frame, as in the table above. |
+| `403` | `forbidden` | Valid credentials with too little scope, another record's id, or an unknown id. Also: setup when an admin already exists, and `POST /api/v1/users` without a valid setup grant. |
+| `403` | `csrf_failed` | A missing or wrong `X-CSRFToken`, or a wrong `Origin`. |
+| `429` | `rate_limited` | A limit in the next section. `Retry-After` gives the wait. |
+| `503` | `service_unavailable` | The login counters cannot be read, or the credential check cannot run. The request is refused, never let through. |
+
+### Rate limits
+
+| Limit | Applies to | Rate | Today |
+|-------|-----------|------|-------|
+| Callers with no session | Every caller with no session, frames included. One shared bucket. | `SMPL_FRM_THROTTLE_ANON_RATE`, default 500/minute | Exists |
+| Callers with a session | Every caller with a session. One shared bucket. | `SMPL_FRM_THROTTLE_USER_RATE`, default 120/minute | Exists |
+| Wrong passwords per username | Login, and a password change with a wrong current password | After 5 wrong passwords in 15 minutes the username is locked for 15 minutes, counted from the 5th failure. The 6th try answers `429`, even with the right password. | New |
+| Login, all usernames | Login | 60 per minute | New |
+| Wrong setup codes | `POST /api/v1/setups` | After 5 wrong codes in 15 minutes setup is locked for 15 minutes, counted from the 5th failure. One counter for the whole route. The 6th try answers `429`, even with the right code. | New |
+| Setup grant calls | `POST /api/v1/users` and `PUT /api/v1/passwords/{id}` under one setup grant | 10 calls per grant, whether they succeed or not. The 11th answers `429`. `Retry-After` is the seconds until the grant ends (30 minutes at most). | New |
+| Frame pairing | Approving a frame by its code | `SMPL_FRM_THROTTLE_PAIRING_RATE`, 10/minute | New |
+| Task creation | `POST /api/v1/tasks` | `SMPL_FRM_THROTTLE_TASK_RATE`, default 10/minute | Exists |
+
+- A refusal answers `429` with `Retry-After: <whole seconds>`. For a lock, the value is the seconds until the lock ends: 900 right after the lock, then counting down. The body says only `Request was throttled.`. The wait time is in the header only.
+- The key of the username lock is the lower-cased email address, so a username that does not exist is counted like a real one.
+- The login-type counters (wrong passwords per username, login for all usernames, wrong setup codes) and the setup grant call count fail closed. If the cache or the count cannot be read, the route answers `503`. The other limits fail open, as they do today.
+- Login limits do not affect display requests.
+- A `401` does not use up a bucket, because permission checks run before limits.
+- No `X-RateLimit-*` header is sent.
+
+### Settings window flow
+
+The frame page always answers `200` and sets `smplfrm_csrf`, so the settings window loads on every frame, also one that is not approved yet.
+
+1. The user opens the settings window. If the page holds no session, it calls `GET /api/v1/sessions` as a probe.
+2. `200`: the user is logged in and the settings show.
+3. `401` `authentication_required`: an admin exists, so the window shows the login form. The page sends `POST /api/v1/login` with `X-CSRFToken`. The `201` sets `smplfrm_session` and a new `smplfrm_csrf`.
+4. `401` `setup_required`: no admin exists, so the window shows the setup steps. (a) The setup code from the server log: the page sends `POST /api/v1/setups`, and the `201` sets the `smplfrm_setup` cookie. (b) The email address: `POST /api/v1/users`. An address that is already in use answers `400` `username_invalid` and the user picks another. (c) The password: `PUT /api/v1/passwords/{id}`. The `200` closes setup and approves this browser's frame if it is still pending. No session exists yet. (d) The window shows the login form and the user logs in as in step 3. A reload in the middle of setup goes back to the code step. The grant cookie is `HttpOnly`, so the page cannot tell which step it was on and does not try to resume.
+5. `429` or `503`: the window shows the error and offers a retry.
+6. A later `401`, or a `403` on an `admin` call, means the session ended. The page goes back to step 1.
+7. Log out: `POST /api/v1/logout` answers `204` and the window shows the login form.
+
+A frame needs no login. An unapproved frame loads the page with its pairing card, and its own API calls answer `401` `frame_not_paired` until an admin approves it. The routes in this flow are documented with the resources.
+
+A script calls any protected route first, for example `GET /api/v1/sessions`, and keeps the `smplfrm_csrf` cookie of the `401`. It then sends `POST /api/v1/login` with that cookie and `X-CSRFToken`, and calls any route with the session cookie.
+
 ## Strict Query Policy
 
 The API enforces a closed query surface:
@@ -151,6 +297,134 @@ Related resources are expressed as identifier-only linkage objects:
 - No raw exceptions, filesystem paths, database details, tokens, or secrets in error responses
 - Unexpected server errors return a generic `500` with a stable code
 
+### Authentication and access errors
+
+> **Design, not built yet.** The codes below marked "new" do not exist today. `forbidden` and `rate_limited` exist today. The detail of `rate_limited` changes: it no longer names the wait time. Who gets which code is in [Authentication](#authentication).
+
+- Every `401` of a protected route carries `WWW-Authenticate: Session realm="smplfrm"` and `Cache-Control: no-store`, and sets the `smplfrm_csrf` cookie. The `401` `invalid_credentials` of a wrong login is not on a protected route and has none of these.
+- A `403` carries no extra header.
+- If the server cannot check a credential (a database or cache error), every protected route answers `503` `service_unavailable`, before any `401` or `403`. The weather route keeps its own `503` for a missing or failing weather service.
+- All bodies use `Content-Type: application/vnd.api+json`, except the bodyless `401` of the image bytes route (see [Protocol Exemptions](#protocol-exemptions)).
+
+| Status | Code | Detail | Returned by |
+|--------|------|--------|-------------|
+| `401` | `authentication_required` (new) | `Authentication Required` | A protected route with no valid session |
+| `401` | `setup_required` (new) | `No account exists yet. Create the first account with the setup code from the server log.` | A `user` or `admin` route while no admin exists |
+| `401` | `frame_not_registered` (new) | `This browser is not registered as a frame. Reload the page.` | A `display` route with no frame cookie, or one that names no live frame |
+| `401` | `frame_not_paired` (new) | `This frame is not approved yet. Enter its pairing code in settings.` | A `display` route called by a `pending` frame |
+| `401` | `frame_blocked` (new) | `This frame has been blocked.` | A `display` route called by a `blocked` frame |
+| `401` | `invalid_credentials` (new) | `The username or password is wrong.` | Login: a wrong username, a wrong password, no such account, a user with no usable password, or a username that is not an email address. One document for all of them |
+| `403` | `forbidden` | `Access denied` | Too little scope, another record's id, or an unknown id. Also closed setup, and `POST /api/v1/users` without a valid setup grant |
+| `403` | `csrf_failed` (new) | `CSRF check failed. Reload the page and try again.` | A missing or wrong `X-CSRFToken`, or a wrong `Origin` |
+| `403` | `setup_code_invalid` (new) | `The setup code is wrong.` | `POST /api/v1/setups`, with a wrong setup code |
+| `400` | `username_invalid` (new) | `Enter a valid email address.` | `POST /api/v1/users`, when the username is not an email address or is longer than 150 characters |
+| `400` | `username_invalid` (new) | `This email address is already in use.` | `POST /api/v1/users`, when the lower-cased address belongs to another user |
+| `400` | `password_invalid` (new) | The message of the failed password rule, one error per rule | The setup password step and a password change, with a password that breaks the rules |
+| `400` | `current_password_invalid` (new) | `The current password is wrong.` | Password change, with a wrong current password |
+| `400` | `pairing_code_invalid` (new) | `The pairing code is wrong or has expired.` | Frame pairing, with a wrong, malformed, expired or used code |
+| `429` | `rate_limited` | `Request was throttled.` | A rate limit. The wait time is in the `Retry-After` header only |
+| `503` | `service_unavailable` (new) | `The server cannot check this request right now. Try again later.` | The login counters cannot be read, or the credential check cannot run |
+
+The routes named in the last column are documented with the resources. The setup routes are under [Setup (first run)](#setup-first-run).
+
+Example bodies, one per code:
+
+`authentication_required`
+
+```json
+{ "errors": [ { "status": "401", "code": "authentication_required", "detail": "Authentication Required" } ] }
+```
+
+`setup_required`
+
+```json
+{ "errors": [ { "status": "401", "code": "setup_required", "detail": "No account exists yet. Create the first account with the setup code from the server log." } ] }
+```
+
+`frame_not_registered`
+
+```json
+{ "errors": [ { "status": "401", "code": "frame_not_registered", "detail": "This browser is not registered as a frame. Reload the page." } ] }
+```
+
+`frame_not_paired`
+
+```json
+{ "errors": [ { "status": "401", "code": "frame_not_paired", "detail": "This frame is not approved yet. Enter its pairing code in settings." } ] }
+```
+
+`frame_blocked`
+
+```json
+{ "errors": [ { "status": "401", "code": "frame_blocked", "detail": "This frame has been blocked." } ] }
+```
+
+`invalid_credentials`
+
+```json
+{ "errors": [ { "status": "401", "code": "invalid_credentials", "detail": "The username or password is wrong." } ] }
+```
+
+`forbidden`
+
+```json
+{ "errors": [ { "status": "403", "code": "forbidden", "detail": "Access denied" } ] }
+```
+
+`csrf_failed`
+
+```json
+{ "errors": [ { "status": "403", "code": "csrf_failed", "detail": "CSRF check failed. Reload the page and try again." } ] }
+```
+
+`setup_code_invalid`
+
+```json
+{ "errors": [ { "status": "403", "code": "setup_code_invalid", "detail": "The setup code is wrong.", "source": { "pointer": "/data/attributes/setup_code" } } ] }
+```
+
+`username_invalid`
+
+```json
+{ "errors": [ { "status": "400", "code": "username_invalid", "detail": "Enter a valid email address.", "source": { "pointer": "/data/attributes/username" } } ] }
+```
+
+`username_invalid` (address already in use)
+
+```json
+{ "errors": [ { "status": "400", "code": "username_invalid", "detail": "This email address is already in use.", "source": { "pointer": "/data/attributes/username" } } ] }
+```
+
+`password_invalid` (the pointer is `/data/attributes/new_password` on a password change)
+
+```json
+{ "errors": [ { "status": "400", "code": "password_invalid", "detail": "This password is too common.", "source": { "pointer": "/data/attributes/password" } } ] }
+```
+
+`current_password_invalid`
+
+```json
+{ "errors": [ { "status": "400", "code": "current_password_invalid", "detail": "The current password is wrong.", "source": { "pointer": "/data/attributes/current_password" } } ] }
+```
+
+`pairing_code_invalid`
+
+```json
+{ "errors": [ { "status": "400", "code": "pairing_code_invalid", "detail": "The pairing code is wrong or has expired." } ] }
+```
+
+`rate_limited` (with the header `Retry-After: 900` right after a lock)
+
+```json
+{ "errors": [ { "status": "429", "code": "rate_limited", "detail": "Request was throttled." } ] }
+```
+
+`service_unavailable`
+
+```json
+{ "errors": [ { "status": "503", "code": "service_unavailable", "detail": "The server cannot check this request right now. Try again later." } ] }
+```
+
 ## Protocol Exemptions
 
 The following routes retain their native protocol and bypass JSON:API negotiation:
@@ -159,7 +433,9 @@ The following routes retain their native protocol and bypass JSON:API negotiatio
 |-------|----------|--------|
 | `/api/v1/images/{id}/display` | Binary `image/jpeg` | Frame image delivery with resize parameters |
 | `/api/v1/images/{id}/display` (`403`) | Empty body | Anti-enumeration: unknown `external_id` and a missing source file are collapsed into one indistinguishable, bodyless `403` because the route is consumed as an `<img>` source that cannot read a response body. The `400` dimension-validation response on this same route remains JSON:API (`errors` array, `application/vnd.api+json`) and is not exempt. |
+| `/api/v1/images/{id}/display` (`401`) | Empty body | Planned, not built yet. A caller with no frame cookie, one whose cookie names no live frame, or a `pending` or `blocked` frame gets a bodyless `401`, because the route is consumed as an `<img>` source that cannot read a response body. The status is the signal. It carries the same headers as every `401` of a protected route (see [Authentication](#authentication)). The bodyless `403` for an unknown id stays. |
 | `/api/v1/plugins/spotify/callback` | OAuth2 redirect/HTML | OAuth code/state exchange and error recovery |
+| `/api/v1/plugins/spotify/callback` (`401`) | HTML recovery page | Planned, not built yet. A callback with no login session answers `401` with the existing HTML recovery page and the text "Log in to smplFrm, then connect Spotify again." It carries the same headers as every `401` of a protected route. |
 | Any `204` response | Empty body | Delete confirmations and similar |
 | `/health`, `/ready` | Plain JSON, `200` or `503` | Docker health probes outside `/api/v1`, with no login and no rate limit. See [Health checks](Docker#health-checks). |
 
@@ -1484,3 +1760,189 @@ Handles OAuth2 callback from Spotify. Returns HTML page or redirect on success.
 - `403 Forbidden` — Invalid state parameter (HTML error page)
 - `412 Precondition Failed` — Plugin not configured, or off in the asking frame's config (HTML error page)
 - `500 Internal Server Error` — Token exchange failed (HTML error page)
+
+### Setup (first run)
+
+> **Design, not built yet.** Today there is no setup flow. None of the routes below exists yet.
+
+The first account is made in four calls. Setup makes no session. Login is the only route that makes one, so more first-run steps can be added later without forcing a login.
+
+| Step | Call | Who | Result |
+|------|------|-----|--------|
+| 1 | `POST /api/v1/setups` with `setup_code` | Anyone, while no admin exists | `201` `setups` with `expires`. Sets the `smplfrm_setup` cookie (the setup grant). No user, no session. |
+| 2 | `POST /api/v1/users` with `username` | The holder of a valid grant | `201` `users`. The user has no password yet and has the `admin` role at once. |
+| 3 | `PUT /api/v1/passwords/{id}` with `new_password` | The holder of the same grant | `200` `passwords`. The password is set, the grant ends and setup is closed. The caller is not logged in. |
+| 4 | `POST /api/v1/login` | Anyone | `201` `sessions`. |
+
+**No admin exists** means that no user has the `admin` role together with a usable password. The role is given at step 2, so a run that stops before step 3 would leave an admin with no password. Such a user does not count as an admin:
+- Steps 1 to 3 stay open, and step 2 deletes the passwordless user of an abandoned run before it makes the new one.
+- Login refuses a user with no usable password with `401` `invalid_credentials`, the same answer as a wrong password.
+- `user` and `admin` routes keep answering `401` `setup_required`.
+- If two browsers run setup at the same time, the grant whose user was replaced fails at step 3 with `403` `forbidden`.
+
+**The setup grant** is the `smplfrm_setup` cookie:
+- A 43-character random value. The server keeps only its SHA-256 hash. `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` only when `SMPL_FRM_PROTOCOL=https://`.
+- It lasts 30 minutes from step 1 (`Max-Age=1800`) and is never extended. It ends when step 3 succeeds, when the 30 minutes pass, or when its user is deleted or replaced.
+- It is not a session: there is no session row and no `smplfrm_session` cookie. It opens only `POST /api/v1/users` and `PUT /api/v1/passwords/{id}` for the user it created, and only while no admin exists.
+- It allows 10 calls to those two routes, whether they succeed or not. The 11th answers `429` `rate_limited`, with `Retry-After` set to the seconds until the grant ends.
+- All three setup writes need `X-CSRFToken` and pass the `Origin` check (see [Authentication](#authentication)).
+
+**A page reload in the middle of setup** goes back to the code step. The grant cookie is `HttpOnly`, so the page cannot read it and does not try to resume. A new `POST /api/v1/setups` with the right code makes a new grant, and step 2 replaces the passwordless user of the old run.
+
+**The setup code.** A short random code that proves the person at the setup screen can read the server's log, so that person controls the host. The web service makes it at each start while no admin exists. It has at least 8 characters from the pairing alphabet, and the database keeps only a hash, so every worker accepts it. The service prints the code once in its log. Each new start prints a new code, and the old one stops working. Find it with `docker compose logs smpl_frm`. If the line has scrolled away, `docker compose restart smpl_frm` prints a new one. After an admin exists, no code is made. The field is `setup_code`, not `code`, because the pairing code is a different secret.
+
+#### Create Setup (POST)
+
+`POST /api/v1/setups` trades the setup code for a setup grant. Scope: `anonymous`, only while no admin exists. The request needs `X-CSRFToken` and the `smplfrm_csrf` cookie.
+
+```http
+POST /api/v1/setups
+Accept: application/vnd.api+json
+Content-Type: application/vnd.api+json
+X-CSRFToken: 6gYk…
+```
+
+```json
+{
+  "data": {
+    "type": "setups",
+    "attributes": {
+      "setup_code": "K7Q4MZ2P"
+    }
+  }
+}
+```
+
+**Response (201 Created):** sets `smplfrm_setup` (`Max-Age=1800`) and sends `Cache-Control: no-store`. It sets no `smplfrm_session` and does not change `smplfrm_csrf`.
+
+```json
+{
+  "data": {
+    "type": "setups",
+    "id": "Gr4nTAb9Cd2Ef5Gh",
+    "attributes": {
+      "expires": "2026-12-29T22:11:07Z"
+    }
+  }
+}
+```
+
+| Attribute | Type | Access | Description |
+|-----------|------|--------|-------------|
+| `setup_code` | string | write-only | The code from the server log. Case, spaces and dashes are ignored. The only attribute the request may carry. Never returned. |
+| `expires` | string | read-only | When the grant ends: 30 minutes after the call, in UTC. |
+| `id` | string | read-only | A 16-character random id of the grant. It is not the cookie value. |
+
+**Errors:**
+
+| Status | Code | When |
+|--------|------|------|
+| `400` | `validation_error` | `setup_code` is missing or blank, or another member is present. Not counted as a wrong code. |
+| `403` | `setup_code_invalid` | The code is wrong. After 5 wrong codes in 15 minutes setup is locked for 15 minutes. |
+| `403` | `csrf_failed` | A missing or wrong `X-CSRFToken`, or a wrong `Origin`. |
+| `403` | `forbidden` | An admin exists, so setup is closed. This is `403`, not `404`, and not `401`: setup is anonymous only while no admin exists. |
+| `429` | `rate_limited` | The 6th try during the lock. `Retry-After` is 900 right after the lock, then counts down. |
+| `503` | `service_unavailable` | The counter cannot be read. |
+
+Order of checks: media type, query, CSRF, closed, rate limit, body shape, setup code.
+
+#### Create the First User (POST)
+
+`POST /api/v1/users` creates the first user and gives it the `admin` role in one transaction. Scope: the setup grant only. Every other caller, a logged-in admin and a call with no credential included, gets `403` `forbidden`. An admin adding more users is not built. The request needs `X-CSRFToken` and the cookies `smplfrm_csrf` and `smplfrm_setup`.
+
+```json
+{
+  "data": {
+    "type": "users",
+    "attributes": {
+      "username": "admin@example.com"
+    }
+  }
+}
+```
+
+**Response (201 Created):** sends `Cache-Control: no-store` and sets no session cookie. The user has no usable password until step 3.
+
+```json
+{
+  "data": {
+    "type": "users",
+    "id": "Us4rAb9Cd2Ef5GhJ",
+    "attributes": {
+      "username": "admin@example.com"
+    },
+    "relationships": {
+      "roles": {
+        "data": [{ "type": "roles", "id": "admin" }]
+      }
+    }
+  }
+}
+```
+
+`username` is an email address of at most 150 characters, stored in lower case. The role cannot be sent: `id`, `relationships` and any other attribute, a `password` included, answer `400` `validation_error`.
+
+| Status | Code | When |
+|--------|------|------|
+| `400` | `validation_error` | `username` is missing or blank, or another member is present. |
+| `400` | `username_invalid` | The value is not an email address or is longer than 150 characters (`Enter a valid email address.`), or the lower-cased address belongs to another user (`This email address is already in use.`). The passwordless user of an abandoned run is not another user: it is replaced. The answer changes nothing. |
+| `403` | `forbidden` | No valid grant: no cookie, a wrong, expired or deleted grant, or an admin exists. |
+| `403` | `csrf_failed` | A missing or wrong `X-CSRFToken`, or a wrong `Origin`. |
+| `405` | `method_not_allowed` | `PUT`, `PATCH` and `DELETE` on the collection. |
+| `429` | `rate_limited` | The grant has made 10 calls. `Retry-After` is set. |
+| `503` | `service_unavailable` | The grant's call count cannot be read. |
+
+Order of checks: media type, query, CSRF, grant, rate limit, body shape, username rules, address in use.
+
+#### Set the First Password (PUT)
+
+`PUT /api/v1/passwords/{id}` under the setup grant sets the password of the user the grant created. `{id}` is that user's id. Any other id, or a grant with no user yet, answers `403` `forbidden`. The request is a complete `PUT`: `type`, `id`, `new_password` and the `user` relationship are required, and `user` must equal `{id}`. A change of password by a logged-in user is documented later.
+
+```http
+PUT /api/v1/passwords/Us4rAb9Cd2Ef5GhJ
+Accept: application/vnd.api+json
+Content-Type: application/vnd.api+json
+X-CSRFToken: 6gYk…
+```
+
+```json
+{
+  "data": {
+    "type": "passwords",
+    "id": "Us4rAb9Cd2Ef5GhJ",
+    "attributes": {
+      "new_password": "correct horse battery staple"
+    },
+    "relationships": {
+      "user": { "data": { "type": "users", "id": "Us4rAb9Cd2Ef5GhJ" } }
+    }
+  }
+}
+```
+
+**Response (200 OK):** sends `Cache-Control: no-store` and clears the grant cookie (`Max-Age=0`). The caller is not logged in. The `passwords` resource has no attributes, because both password attributes are write-only.
+
+```json
+{
+  "data": {
+    "type": "passwords",
+    "id": "Us4rAb9Cd2Ef5GhJ",
+    "relationships": {
+      "user": { "data": { "type": "users", "id": "Us4rAb9Cd2Ef5GhJ" } }
+    }
+  }
+}
+```
+
+- `new_password` is 12 to 256 characters and passes the password validators. A weak password answers `400` `password_invalid` with the pointer `/data/attributes/new_password`.
+- `current_password` is not accepted here: it answers `400` `validation_error` (`Unknown attribute.`).
+- If the request carries `smplfrm_frame` naming a live `pending` frame, that frame becomes `active`. In any other case the frame is not touched and the call still succeeds.
+- A request that carries a valid session follows the rules of a logged-in password change, and the grant is ignored.
+- With neither a session nor a grant the answer is `401`, as for any `user` route.
+
+Order of checks: media type, query, CSRF, grant and `{id}`, rate limit, body shape, password rules.
+
+#### Notes
+
+- Never returned: the setup code, the grant value or its hash, a password or a hash.
+- A wrong code is the only thing that counts toward the setup lock. Calls under a grant count toward its 10-call limit.
