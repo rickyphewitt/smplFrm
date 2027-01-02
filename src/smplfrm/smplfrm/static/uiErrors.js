@@ -340,6 +340,7 @@ export function clearViewPlaceholder(target) {
  * @param {Element} [options.target] - Required for the 'view' channel
  * @param {Element} [options.disable] - Optional submit button for 'form'
  * @param {Element} [options.region] - The form's own error line for 'form'
+ * @param {string} [options.message] - Text to show in place of the derived one
  * @param {boolean} [options.oneTry] - The call made one try (no retry, no
  *   toast), so a 429 is reported here. On 'form' its text is the wait text
  * @param {number} [options.colspan] - Column count for 'view'
@@ -355,9 +356,10 @@ export function reportError(error, options = {}) {
   const { channel, fallback, target, disable, region, colspan, onDegrade } =
     options;
   const message =
-    isSuppressed(error) && channel === 'form'
+    options.message ??
+    (isSuppressed(error) && channel === 'form'
       ? rateLimitWaitText(error)
-      : deriveErrorMessage(error, fallback);
+      : deriveErrorMessage(error, fallback));
   const quiet = channel === 'silent' || channel === 'indicator';
 
   if (quiet) {

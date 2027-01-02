@@ -37,6 +37,7 @@ export const SETUP_STOPPED_TEXT = 'Setup stopped. Enter the setup code again.';
 export const LOGGED_OUT_TEXT = 'You were logged out. Log in again.';
 export const ACCOUNT_CREATED_TEXT = 'Account created. Log in.';
 const PASSWORD_CHANGED_TEXT = 'Password changed.';
+const FAILED_END_TEXT = 'Failed to end the session.';
 
 /** The login and setup screens, by element id. */
 const SCREENS = [
@@ -104,6 +105,7 @@ export function initSettingsAccess({
   let setupUserId = null;
   let setupEmail = '';
   let sessionPage = 1;
+  let sessionsToken = 0;
   let sessionToEnd = null;
   let sessionEndTrigger = null;
 
@@ -160,8 +162,25 @@ export function initSettingsAccess({
     byId('account-groups').textContent = '';
     byId('session-list-body').replaceChildren();
     hideEndConfirm();
+    viewChanged();
+    clearPasswordForm();
+  }
+
+  /** A sessions list read that is still running no longer belongs to the view. */
+  function viewChanged() {
+    sessionsToken += 1;
+  }
+
+  /**
+   * Empties the change-password form and hides the new password again, so a
+   * half-typed password is not left for the next person at the screen.
+   */
+  function clearPasswordForm() {
     change.current.value = '';
     change.input.value = '';
+    if (change.input.type === 'text') {
+      change.input.parentElement.querySelector('.reveal-btn').click();
+    }
     change.status.hidden = true;
     clearFormError(change.error);
   }
@@ -356,9 +375,15 @@ export function initSettingsAccess({
     return row;
   }
 
-  /** Reads one page of the sessions list and shows it. */
+  /**
+   * Reads one page of the sessions list and shows it. An answer that arrives
+   * after a newer read, or after the list was emptied, is dropped.
+   *
+   * @returns {Promise<boolean>} true when this call drew the list
+   */
   async function loadSessions(page = 1) {
     sessionPage = page;
+    const token = (sessionsToken += 1);
     hideEndConfirm();
     const listBody = byId('session-list-body');
     byId('session-page-prev').disabled = true;
@@ -367,14 +392,16 @@ export function initSettingsAccess({
       const { resources, meta, links } = unwrapResourceList(
         await fetchJsonApi(buildApiUrl(`sessions?page[number]=${page}`)),
       );
+      if (token !== sessionsToken) return false;
       if (session && !session.userId) session.userId = userIdOf(resources[0]);
       listBody.replaceChildren(...resources.map(buildSessionRow));
       byId('session-page-info').textContent =
         `Page ${page} of ${meta.pagination?.pages || 1}`;
       byId('session-page-prev').disabled = !links.prev;
       byId('session-page-next').disabled = !links.next;
+      return true;
     } catch (error) {
-      if (error?.status === 401) return;
+      if (token !== sessionsToken || error?.status === 401) return false;
       // Ending the last row of the last page leaves that page empty.
       if (error?.status === 404 && page > 1) return loadSessions(1);
       byId('session-page-prev').disabled = page <= 1;
@@ -384,6 +411,7 @@ export function initSettingsAccess({
         fallback: 'Failed to load sessions',
         colspan: 5,
       });
+      return false;
     }
   }
 
@@ -409,20 +437,32 @@ export function initSettingsAccess({
     try {
       await fetchJsonApi(buildApiUrl(`sessions/${encodeURIComponent(id)}`), {
         method: 'DELETE',
+        retry: false,
       });
     } catch (error) {
       if (error?.status === 401) return;
-      // A 403 means the row is already gone; the list read below shows that.
-      if (error?.status !== 403) {
+      // Only a 403 `forbidden` means the row is already gone; the list read
+      // below shows that. Any other failure (a stale token, a 429, a server
+      // fault, no answer) leaves the session alive, so it is said, in one
+      // fixed text.
+      const gone =
+        error?.status === 403 && error.errors?.[0]?.code === 'forbidden';
+      if (!gone) {
         reportError(error, {
           channel: 'action',
-          fallback: 'Failed to end the session.',
+          message: FAILED_END_TEXT,
+          oneTry: true,
         });
         return;
       }
     }
     // A 401 on this read means the session that just ended was this one.
-    await loadSessions(sessionPage);
+    if (!(await loadSessions(sessionPage))) return;
+    // The confirm box held the focus; put it back inside the list.
+    (
+      byId('session-list-body').querySelector('button') ??
+      byId('session-list-title')
+    ).focus();
   }
 
   /**
@@ -516,6 +556,12 @@ export function initSettingsAccess({
 
   onSubmit(change, async () => {
     change.status.hidden = true;
+    if (!session?.userId) {
+      showFormError('Could not load your account. Reload the tab.', {
+        region: change.error,
+      });
+      return;
+    }
     try {
       await send(
         `passwords/${encodeURIComponent(session.userId)}`,
@@ -588,6 +634,13 @@ export function initSettingsAccess({
 
   return {
     hasSession: () => session !== null,
+    /** Called when the window closes: nothing typed stays in the form. */
+    windowClosed() {
+      viewChanged();
+      clearPasswordForm();
+    },
+    /** Called when another tab opens: a sessions list still on its way is dropped. */
+    viewChanged,
     /** Called on each tap: one probe while no session, none with one. */
     async ensureSignedIn() {
       return session !== null || probe();
@@ -595,6 +648,7 @@ export function initSettingsAccess({
     /** Reads the Account tab: the sessions list, then the user. */
     async loadAccount() {
       if (session === null) return;
+      clearPasswordForm();
       await loadSessions(1);
       await loadUser();
     },

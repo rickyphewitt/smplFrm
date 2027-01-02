@@ -4162,6 +4162,7 @@ function initSettingsModal() {
     } else {
       modal.classList.remove('open');
       liveSettings?.windowClosed();
+      settingsAccess.windowClosed();
       // Focus returns to the control that opened the modal.
       logoIcon.focus();
     }
@@ -4210,6 +4211,7 @@ function initSettingsModal() {
   tabBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const tabName = btn.dataset.tab;
+      if (tabName !== 'account') settingsAccess.viewChanged();
 
       const leftTab = document.querySelector('.tab-btn.active')?.dataset.tab;
       tabBtns.forEach((b) => b.classList.remove('active'));
