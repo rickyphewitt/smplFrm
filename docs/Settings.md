@@ -1,6 +1,6 @@
 # Settings
 
-The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The tabs are a menu down the left side of the window: Display, Images, Library, Filters, Presets, Frames, Groups, Plugins, Tasks, and About. The window reopens on the tab you left it on. Before any of that, the window asks you to [log in](#logging-in).
+The settings modal is opened by clicking the SmplFrm icon on the display, or by pressing Tab to focus it and then Enter. Where the icon sits depends on the active theme (see [Available themes](#display)): bottom-right in Gallery, where it is faint until you hover over or focus it. The tabs are a menu down the left side of the window: Display, Images, Library, Filters, Presets, Frames, Groups, Plugins, Tasks, Account, and About. The window reopens on the tab you left it on. Before any of that, the window asks you to [log in](#logging-in).
 
 On a narrow screen, under 768 pixels wide, the menu is one button that shows the name of the tab you are on. Tap it to open the list, then tap a tab to go there and close the list.
 
@@ -348,6 +348,20 @@ A nightly run that finds no photos while the frame has some hides nothing and sh
 Only one scan runs at a time. If a scan is already running, the nightly run is skipped and the server log says `Library scan skipped`. A **Rescan Library** clicked while a scan runs shows the duplicate error; if one still slips in, its task shows **failed** with "Skipped: another library scan was already running."
 
 A scan cut off by a crash or restart is marked **failed** when the next scan starts. The next scan can start once the old one's lock expires, at most 10 minutes after the crash. So after an unclean stop (a kill, an out-of-memory stop or a power cut during a scan), the scan at worker start can be skipped, and the old task can show **running** until the next scan. To scan sooner, delete the old task, wait 10 minutes, then click **Rescan Library**; or wait for the nightly run. A clean stop releases the lock, so the start scan runs as usual.
+
+## Account
+
+The Account tab shows who you are logged in as and the groups you are in.
+
+### Change password
+
+Enter the current password and a new one, then **Change password**. The new password field has the eye button. If the server refuses a password, it says why under the fields. The button is off while the request runs. After a change, every other login of yours ends.
+
+### Sessions
+
+The list shows each login of yours, five to a page: when it was **Last seen** and **Created**, the **IP** address it came from, and the **Browser** text it sent (long text is cut off; hold the pointer over it for the whole text). Behind a reverse proxy every IP is the proxy's. You can have 20 logins at most; starting a 21st ends the one unused longest.
+
+**End** asks first. Ending the session you are using logs you out here, and the window shows the login form. There is no mark on your own row, so the text in the question is the warning.
 
 ## About
 

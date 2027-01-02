@@ -115,6 +115,7 @@ const CONFIG_PICKER_HIDDEN_TABS = [
   'frames',
   'groups',
   'tasks',
+  'account',
   'about',
 ];
 
@@ -4150,6 +4151,8 @@ function initSettingsModal() {
     // The section restore above also revealed every Filters and Frames view.
     showFilterView('list');
     openFramesView();
+    // The Account tab has its own reads, made when the tab opens.
+    if (activeTab.id === 'tab-account') await settingsAccess.loadAccount();
   });
 
   const closeModal = () => {
@@ -4159,6 +4162,7 @@ function initSettingsModal() {
     } else {
       modal.classList.remove('open');
       liveSettings?.windowClosed();
+      settingsAccess.windowClosed();
       // Focus returns to the control that opened the modal.
       logoIcon.focus();
     }
@@ -4207,6 +4211,7 @@ function initSettingsModal() {
   tabBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const tabName = btn.dataset.tab;
+      if (tabName !== 'account') settingsAccess.viewChanged();
 
       const leftTab = document.querySelector('.tab-btn.active')?.dataset.tab;
       tabBtns.forEach((b) => b.classList.remove('active'));
@@ -4299,6 +4304,10 @@ function initSettingsModal() {
         await loadPresets();
         spinner.remove();
         sections.forEach((s) => (s.style.display = ''));
+      }
+
+      if (tabName === 'account') {
+        await settingsAccess.loadAccount();
       }
 
       if (tabName === 'plugins') {
