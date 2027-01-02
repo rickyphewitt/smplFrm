@@ -76,11 +76,73 @@
     <div class="modal-content">
         <div class="modal-header">
             <h2 id="settings-modal-title">Settings</h2>
-            <button class="close-btn" id="close-modal" aria-label="Close settings">&times;</button>
+            <div class="modal-header-controls">
+                <button type="button" class="btn btn-secondary btn-sm" id="logout-btn" hidden>Log out</button>
+                <button class="close-btn" id="close-modal" aria-label="Close settings">&times;</button>
+            </div>
         </div>
+        <div id="not-approved-notice" role="status" hidden>This browser is not approved as a frame yet. Approve it in the Frames tab, then reload.</div>
         <div id="settings-changed-notice" role="status" hidden>
             <span>Settings changed elsewhere</span>
             <button class="btn btn-primary" id="settings-reload-now">Reload now</button>
+        </div>
+
+        <div id="auth-panel" hidden>
+            <div class="settings-section" id="auth-probe" hidden>
+                <div id="auth-probe-error" role="alert" hidden>
+                    <button type="button" class="btn btn-secondary btn-sm" id="auth-retry">Try again</button>
+                </div>
+            </div>
+
+            <form class="settings-section" id="login-form" novalidate hidden>
+                <h3>Log in</h3>
+                <p class="auth-line" id="login-notice" role="status" hidden></p>
+                <div class="setting-item">
+                    <label for="login-email">Email</label>
+                    <input type="email" id="login-email" name="username" class="select-input" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
+                </div>
+                <div class="setting-item">
+                    <label for="login-password">Password</label>
+                    <input type="password" id="login-password" name="password" class="select-input" autocomplete="current-password">
+                </div>
+                <p class="form-error-line" id="login-error" role="alert" hidden></p>
+                <button type="submit" class="btn btn-primary" id="login-submit">Log in</button>
+            </form>
+
+            <form class="settings-section" id="setup-code-form" novalidate hidden>
+                <h3>Set up smplFrm</h3>
+                <p class="auth-line">Enter the setup code from the server log.</p>
+                <div class="setting-item">
+                    <label for="setup-code">Setup code</label>
+                    <input type="text" id="setup-code" class="select-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+                </div>
+                <p class="form-error-line" id="setup-code-error" role="alert" hidden></p>
+                <button type="submit" class="btn btn-primary" id="setup-code-submit">Continue</button>
+            </form>
+
+            <form class="settings-section" id="setup-email-form" novalidate hidden>
+                <h3>Set up smplFrm</h3>
+                <p class="auth-line">Enter your email address. You will use it to log in.</p>
+                <div class="setting-item">
+                    <label for="setup-email">Email</label>
+                    <input type="email" id="setup-email" class="select-input" autocapitalize="off" autocorrect="off" spellcheck="false">
+                </div>
+                <p class="form-error-line" id="setup-email-error" role="alert" hidden></p>
+                <button type="submit" class="btn btn-primary" id="setup-email-submit">Continue</button>
+            </form>
+
+            <form class="settings-section" id="setup-password-form" novalidate hidden>
+                <h3>Set up smplFrm</h3>
+                <p class="auth-line">Choose a password.</p>
+                <div class="setting-item">
+                    <label for="setup-password">New password</label>
+                    <div class="field-row">
+                        <input type="password" id="setup-password" class="select-input">
+                    </div>
+                </div>
+                <p class="form-error-line" id="setup-password-error" role="alert" hidden></p>
+                <button type="submit" class="btn btn-primary" id="setup-password-submit">Save password</button>
+            </form>
         </div>
         <div class="setting-item" id="config-picker-item">
             <label for="setting-config-picker" title="Choose which config these settings change. This frame keeps showing its own config">Editing</label>

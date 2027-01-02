@@ -679,7 +679,8 @@ input:checked + .slider:before {
     border-top: 1px solid var(--line);
 }
 
-#settings-changed-notice:not([hidden]) {
+#settings-changed-notice:not([hidden]),
+#not-approved-notice:not([hidden]) {
     flex: none;
     grid-column: 1 / -1;
     grid-row: 2;
@@ -689,6 +690,33 @@ input:checked + .slider:before {
     color: var(--text);
     background: var(--raised);
     border-left: 2px solid var(--accent);
+}
+
+#not-approved-notice:not([hidden]) {
+    border-left-color: var(--warn);
+}
+
+/* The login and setup screens take the place of the tabs and their panel. */
+#auth-panel {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 30px 36px;
+    scrollbar-color: var(--line-strong) transparent;
+}
+
+.auth-line {
+    font-size: 14px;
+    color: var(--faint);
+}
+
+.form-error-line {
+    padding: 11px 13px;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--bad-wash);
+    border-left: 2px solid var(--bad);
 }
 
 #config-picker-item {
@@ -971,6 +999,7 @@ input:checked + .slider:before {
     .modal-header,
     .modal-tabs,
     .tab-content,
+    #auth-panel,
     .modal-actions {
         padding-left: 20px;
         padding-right: 20px;

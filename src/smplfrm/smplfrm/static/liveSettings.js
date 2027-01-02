@@ -17,6 +17,9 @@
  * the next photo. After a save from this window the notice is not shown:
  * closing the window reloads the page anyway.
  *
+ * The notice shows only while the page holds a login. Over the login and
+ * setup screens it stays hidden; after login it shows as usual.
+ *
  * shortcut: the baseline is the first read after load, not a value in the
  * page. A save in the moment between the page render and that first read
  * gives a new baseline for an old page, so this frame misses that change
@@ -43,14 +46,17 @@ const INPUT_EVENTS = ['pointerdown', 'pointermove', 'keydown', 'touchstart'];
  * @param {HTMLElement} options.modal - the settings window
  * @param {() => void} options.closeWindow - closes the settings window
  * @param {() => void} [options.reload] - reloads the page
+ * @param {() => boolean} [options.hasSession] - true while the page holds a
+ *   login; the notice shows only then (default: always)
  * @returns {{ reloadAtPhotoChange: () => boolean, windowOpened: () => void,
- *   windowClosed: () => void, stop: () => void }}
+ *   windowClosed: () => void, sessionChanged: () => void, stop: () => void }}
  */
 export function startLiveSettings({
   readVersion,
   modal,
   closeWindow,
   reload = () => location.reload(),
+  hasSession = () => true,
 }) {
   const notice = document.getElementById('settings-changed-notice');
   const reloadNow = document.getElementById('settings-reload-now');
@@ -67,7 +73,7 @@ export function startLiveSettings({
   }
 
   function showNotice(show) {
-    if (notice) notice.hidden = !show;
+    if (notice) notice.hidden = !(show && hasSession());
   }
 
   function stopIdleTimer() {
@@ -145,6 +151,13 @@ export function startLiveSettings({
       windowOpen = false;
       showNotice(false);
       stopIdleTimer();
+    },
+    /**
+     * Called when the page gains or loses its login. The notice follows: it
+     * shows when a reload waits behind an open window, and hides otherwise.
+     */
+    sessionChanged() {
+      showNotice(windowOpen && reloadDue && !savedFromThisWindow());
     },
     stop,
   };

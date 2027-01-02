@@ -1,6 +1,8 @@
 import logging
 
 from django.conf import settings
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.generic import TemplateView
 from smplfrm.services.frame_settings_resolver import FrameSettingsResolver
 from smplfrm.services.frame_service import (
@@ -32,9 +34,12 @@ def format_image_formats(formats: list[str]) -> str:
 logger = logging.getLogger(__name__)
 
 
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class IndexView(TemplateView):
     """The frame page. A browser without a valid frame cookie is registered
-    here as a new pending frame and given its cookie.
+    here as a new pending frame and given its cookie. The page also sets the
+    CSRF cookie, so the settings window can send its token on its first write
+    even when the browser holds a login but lost that one cookie.
 
     Registering runs the same anonymous throttle as the API first: over the
     rate, the page still renders, but no frame is created and no cookie is

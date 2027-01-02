@@ -11,7 +11,7 @@
  * | Channel     | Trigger context                                            | Presentation                                  |
  * | ----------- | ---------------------------------------------------------- | --------------------------------------------- |
  * | `action`    | Discrete user action outside a form (activate/delete/start) | `#app-toast`, owned by this module            |
- * | `form`      | Submission from a form with an adjacent error region        | `#error-message`, 3s auto-hide, button disable |
+ * | `form`      | Submission from a form with an adjacent error region        | `#error-message`, 3s auto-hide, button disable; or the form's own `region` line, which stays |
  * | `view`      | Failure to populate a view region (list, detail, settings)  | Inline placeholder in the target element      |
  * | `silent`    | Background operation that genuinely retries on a later cycle| Console only, no DOM change                   |
  * | `indicator` | Small persistent kiosk status indicator                     | Caller-supplied `onDegrade` renders in place  |
@@ -26,6 +26,13 @@
  * - **HTTP 429 is suppressed entirely**: no log, no DOM mutation, no channel
  *   output. `resilientFetch.js` already owns `#rate-limit-toast` and reports
  *   that condition globally, so a per-call-site message would double-report it.
+ *   The one exception is a call that made one try (`oneTry: true`, see
+ *   `resilientFetch.js`): it raised no toast, so its 429 is reported like any
+ *   other 4xx. On the `form` channel the text says how long to wait.
+ * - **A form `region`** is an error line under the form's own fields (login,
+ *   the setup steps). It shows the message until the
+ *   next submit or until a field changes, with no timer and no disabled
+ *   button. Without a region `form` keeps `#error-message` and its 3 seconds.
  *
  * ## Logging
  *
@@ -36,7 +43,8 @@
  * ## Call-site enumeration
  *
  * All 30 logical fetch call sites in `main.js` (34 raw `fetchJsonApi` /
- * `resilientFetch` / `taskPollFetch` invocations). This table is the channel
+ * `resilientFetch` / `taskPollFetch` invocations), and the 6 call sites of
+ * the login and setup screens in `settingsAccess.js`. This table is the channel
  * assignment of record for every one of them, including any that do not yet
  * route through this module. A new call site is unassigned until it appears
  * here.
@@ -73,6 +81,12 @@
  * | `displayWeather`            | `indicator` |
  * | `getNowPlaying`             | `indicator` |
  * | `showSpotifyAuthorization`  | `indicator` |
+ * | sign-in check (probe)       | `view`      |
+ * | login                       | `form` with a region |
+ * | setup code                  | `form` with a region |
+ * | setup email                 | `form` with a region |
+ * | setup password              | `form` with a region |
+ * | log out                     | `action`    |
  *
  * `pollTask` is the one site that does not call `reportError`. It already meets
  * the silent contract — console only, no DOM change on failure — and its
@@ -191,17 +205,25 @@ export function showActionToast(message) {
 }
 
 /**
- * Shows the inline form error in `#error-message`.
+ * Shows the inline form error in `#error-message`, or on a form's own line.
  *
- * Shows the region, disables the submit button for the display window, then
- * restores both — the behavior the settings form relies on.
+ * Without `region`: shows `#error-message`, disables the submit button for
+ * the display window, then restores both — the behavior the settings form
+ * relies on. With `region`: writes the message on that line and leaves it
+ * there until `clearFormError` runs. No timer, and the button stays on.
  *
  * @param {string} message - Already-derived, user-facing message
  * @param {Object} [options]
  * @param {Element} [options.disable] - Submit button to disable for the window
+ * @param {Element} [options.region] - The form's own error line
  * @returns {boolean} - False when `#error-message` is absent
  */
-export function showFormError(message, { disable } = {}) {
+export function showFormError(message, { disable, region: ownLine } = {}) {
+  if (ownLine) {
+    ownLine.textContent = message;
+    ownLine.hidden = false;
+    return true;
+  }
   const region = document.querySelector('#error-message');
   if (!region) {
     return false;
@@ -225,6 +247,20 @@ export function showFormError(message, { disable } = {}) {
   }, FORM_ERROR_DURATION_MS);
 
   return true;
+}
+
+/** Empties a form's own error line and hides it. */
+export function clearFormError(region) {
+  region.textContent = '';
+  region.hidden = true;
+}
+
+/** The text for a 429 on a call that made one try; a missing wait counts as one minute. */
+export function rateLimitWaitText(error) {
+  const minutes = Math.max(1, Math.ceil((error.retryAfter ?? 0) / 60));
+  return `Too many tries. Try again in about ${minutes} ${
+    minutes === 1 ? 'minute' : 'minutes'
+  }.`;
 }
 
 /**
@@ -299,17 +335,25 @@ export function clearViewPlaceholder(target) {
  * @param {string} options.fallback - Static message for the non-4xx case
  * @param {Element} [options.target] - Required for the 'view' channel
  * @param {Element} [options.disable] - Optional submit button for 'form'
+ * @param {Element} [options.region] - The form's own error line for 'form'
+ * @param {boolean} [options.oneTry] - The call made one try (no retry, no
+ *   toast), so a 429 is reported here. On 'form' its text is the wait text
  * @param {number} [options.colspan] - Column count for 'view'
  * @param {Function} [options.onDegrade] - Invoked for 'indicator'
  * @returns {string|null} - The derived message, or null when suppressed
  */
 export function reportError(error, options = {}) {
-  if (isSuppressed(error)) {
+  const { oneTry } = options;
+  if (isSuppressed(error) && !oneTry) {
     return null;
   }
 
-  const { channel, fallback, target, disable, colspan, onDegrade } = options;
-  const message = deriveErrorMessage(error, fallback);
+  const { channel, fallback, target, disable, region, colspan, onDegrade } =
+    options;
+  const message =
+    isSuppressed(error) && channel === 'form'
+      ? rateLimitWaitText(error)
+      : deriveErrorMessage(error, fallback);
   const quiet = channel === 'silent' || channel === 'indicator';
 
   if (quiet) {
@@ -323,7 +367,7 @@ export function reportError(error, options = {}) {
       showActionToast(message);
       break;
     case 'form':
-      showFormError(message, { disable });
+      showFormError(message, { disable, region });
       break;
     case 'view':
       showViewPlaceholder(target, message, colspan);
